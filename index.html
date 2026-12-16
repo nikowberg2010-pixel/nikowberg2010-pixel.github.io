@@ -654,7 +654,7 @@ function inside(px,py,obj,ang){
  // NACA-like airfoil thickness, chord 290, camber
  const t=(lx+145)/290;
  if(t>=0&&t<=1){const yt=5*.14*(0.2969*Math.sqrt(Math.max(t,0))-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;
-   const cam=14*Math.sin(Math.PI*t);let hit=Math.abs(ly-cam)<Math.max(yt,2.5);
+   const cam=-14*Math.sin(Math.PI*t);let hit=Math.abs(ly-cam)<Math.max(yt,2.5);
    if(obj==='jet'){hit=hit||(lx>-70&&lx<-42&&Math.abs(ly)>18&&Math.abs(ly)<78)||(lx>-145&&lx<-95&&Math.abs(ly)<20)||(lx>95&&lx<150&&Math.abs(ly)<13);}
    return hit;}
  if(obj==='jet')return (lx>-70&&lx<-42&&Math.abs(ly)>18&&Math.abs(ly)<78);
@@ -702,14 +702,14 @@ function sample(px,py){
 }
 function arrow(x1,y1,x2,y2,col,label){x.strokeStyle=col;x.fillStyle=col;x.lineWidth=4;x.beginPath();x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke();const a=Math.atan2(y2-y1,x2-x1);x.beginPath();x.moveTo(x2,y2);x.lineTo(x2-14*Math.cos(a-.45),y2-14*Math.sin(a-.45));x.lineTo(x2-14*Math.cos(a+.45),y2-14*Math.sin(a+.45));x.fill();x.font='bold 18px sans-serif';x.fillText(label,x2+8,y2);}
 function drawObject(obj,ang){
- x.save();x.translate(450,140);x.rotate(-ang*Math.PI/180);x.fillStyle='#1e293b';
+ x.save();x.translate(450,140);x.rotate(ang*Math.PI/180);x.fillStyle='#1e293b';
  if(obj==='sphere'){x.beginPath();x.arc(0,0,55,0,7);x.fill();}
  else if(obj==='box'){x.fillRect(-70,-45,140,90);}
  else if(obj==='cylinder'){x.fillRect(-34,-70,68,140);}
  else if(obj==='car'){x.fillRect(-110,-33,220,56);x.fillRect(-60,-62,110,42);}
- else{x.beginPath();for(let n=0;n<=40;n++){const t=n/40,lx=-145+290*t;const yt=5*.14*(0.2969*Math.sqrt(t)-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;const cam=14*Math.sin(Math.PI*t);if(n===0)x.moveTo(lx,cam-yt);else x.lineTo(lx,cam-yt);}for(let n=40;n>=0;n--){const t=n/40,lx=-145+290*t;const yt=5*.14*(0.2969*Math.sqrt(t)-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;const cam=14*Math.sin(Math.PI*t);x.lineTo(lx,cam+yt);}x.closePath();x.fill();
+ else{x.beginPath();for(let n=0;n<=40;n++){const t=n/40,lx=-145+290*t;const yt=5*.14*(0.2969*Math.sqrt(t)-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;const cam=-14*Math.sin(Math.PI*t);if(n===0)x.moveTo(lx,cam-yt);else x.lineTo(lx,cam-yt);}for(let n=40;n>=0;n--){const t=n/40,lx=-145+290*t;const yt=5*.14*(0.2969*Math.sqrt(t)-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;const cam=-14*Math.sin(Math.PI*t);x.lineTo(lx,cam+yt);}x.closePath();x.fill();
   if(obj==='jet'){x.fillRect(-70,-78,28,60);x.fillRect(-70,18,28,60);x.fillRect(-145,-20,50,40);}}
- x.restore();
+ x.restore();if(obj==='airfoil'||obj==='jet'){x.fillStyle='#0f172a';x.font='bold 13px sans-serif';x.fillText('leading edge',300,105);x.fillText('trailing edge',565,190);x.fillText('airflow ->',28,24);}
 }
 function draw(){
  const obj=document.getElementById('wtObject').value,sp=+document.getElementById('wtSpeed').value,ang=angleState;
