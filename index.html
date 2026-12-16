@@ -615,6 +615,34 @@ const ex=[0,1,0,-1,0,1,-1,-1,1],ey=[0,0,1,0,-1,1,1,-1,-1],w=[4/9,1/9,1/9,1/9,1/9
 let f=new Float32Array(N*9),g=new Float32Array(N*9),solid=new Uint8Array(N),ux=new Float32Array(N),uy=new Float32Array(N),spd=new Float32Array(N);
 let curKey='',frame=0,angleState=6,lastObj='';
 const data={airfoil:[.0315,.658],jet:[.0434,.48],car:[.32,0],sphere:[.47,0],cylinder:[1.1,0],box:[1.05,0]};
+
+const RHO=1.225,MU=1.81e-5; // sea level air density kg/m3, dynamic viscosity Pa s
+// Reference areas m2 and characteristic lengths m, stated in readout so numbers are checkable
+const geom={airfoil:{A:2.0,L:1.0},jet:{A:2.0,L:1.0},car:{A:2.2,L:4.5},sphere:{A:0.785,L:1.0},cylinder:{A:1.0,L:1.0},box:{A:1.0,L:1.0}};
+function aero(obj,spKmh,angDeg){
+ const v=spKmh/3.6,alpha=angDeg*Math.PI/180,q=0.5*RHO*v*v;
+ let A=geom[obj].A,L=geom[obj].L,cd,cl;
+ const ca=Math.abs(Math.cos(alpha)),sa=Math.abs(Math.sin(alpha));
+ if(obj==='airfoil'||obj==='jet'){
+  // Thin airfoil theory pre-stall: Cl = 2 pi alpha (alpha in radians), stall near 15 deg, then Cl falls
+  const stall=15*Math.PI/180;
+  if(Math.abs(alpha)<=stall)cl=2*Math.PI*alpha;
+  else cl=Math.sign(alpha)*Math.max(0.35,2*Math.PI*stall-(Math.abs(alpha)-stall)*1.1);
+  // Cd: profile + induced (k Cl^2) + separation growth past stall
+  cd=(obj==='jet'?0.035:0.008)+0.045*cl*cl+Math.max(0,Math.abs(angDeg)-15)*0.016+Math.max(0,Math.abs(angDeg)-45)*0.02;
+  A=geom[obj].A; // planform area, standard for lift
+ }else{
+  cl=0;
+  if(obj==='sphere'){cd=0.47;}
+  else if(obj==='cylinder'){cd=1.1;A=geom[obj].A*(ca+0.49*sa);} // projected area grows as it turns side-on
+  else if(obj==='box'){cd=1.05;A=geom[obj].A*(ca+0.64*sa);}
+  else if(obj==='car'){cd=0.32+0.55*sa*sa;A=geom[obj].A*(ca+1.9*sa);} // side view is much bigger than front
+  cd=Math.min(cd,2.0);
+ }
+ const lift=q*cl*A,drag=q*cd*A,Re=RHO*v*L/MU;
+ return {v,q,A,L,cd,cl,lift,drag,Re};
+}
+if(typeof window!=='undefined')window.__wtAero=aero;
 function feq(i,u,v){const eu=ex[i]*u+ey[i]*v;return w[i]*(1+3*eu+4.5*eu*eu-1.5*(u*u+v*v));}
 function inside(px,py,obj,ang){
  const a=-ang*Math.PI/180,dx=px-450,dy=py-140;
@@ -691,9 +719,7 @@ function draw(){
  if(key!==curKey){const objChanged=obj!==lastObj;lastObj=obj;curKey=key;buildMask(obj,ang);if(objChanged){reset(u0);for(let s=0;s<260;s++)step(u0,tau);}else{for(let s=0;s<25;s++)step(u0,tau);}}
  for(let s=0;s<7;s++)step(u0,tau);
  frame++;
- const v=sp/3.6,q=.5*1.225*v*v;let cd=data[obj][0],cl=data[obj][1];
- if(obj==='airfoil'||obj==='jet'){cl=Math.max(-.4,Math.min(1.5,.11*ang));if(ang>14){cl=Math.max(-.2,1.54-(ang-14)*.07);cd+=(ang-14)*.018;}if(ang<-14){cl=Math.min(.2,-1.54-(ang+14)*.07);cd+=(-ang-14)*.018;}cd+=Math.max(0,Math.abs(ang)-8)*.004;cl=Math.max(-1.6,Math.min(1.6,cl));cd=Math.min(cd,1.9);}
- const drag=q*cd*2,lift=q*cl*2;
+ const ar=aero(obj,sp,ang),cd=ar.cd,cl=ar.cl,drag=ar.drag,lift=ar.lift;
  const grad=x.createLinearGradient(0,0,900,0);grad.addColorStop(0,'#dbeafe');grad.addColorStop(1,'#eff6ff');x.fillStyle=grad;x.fillRect(0,0,900,280);
  // smoke rake: continuous streamlines traced through solved velocity field, RK2
  x.lineCap='round';
@@ -713,11 +739,11 @@ function draw(){
   }
  }
  drawObject(obj,ang);
- if(lift>10)arrow(450,112,450,Math.max(24,112-Math.min(82,lift/20)),'#16a34a','LIFT');
+ if(Math.abs(lift)>10)arrow(450,140,450,140-Math.sign(lift)*Math.min(95,25+Math.abs(lift)/45),'#16a34a','LIFT');
  arrow(515,168,515+Math.min(150,35+drag/25),168,'#dc2626','DRAG');
  x.fillStyle='#334155';x.font='bold 14px sans-serif';
  x.fillText('D2Q9 lattice Boltzmann flow solver: continuous streamlines, green smooth, red slow wake',24,266);
- document.getElementById('wtOut').textContent=obj+' at '+sp+' km/h, angle '+ang+' degrees: lift about '+lift.toFixed(0)+' N, drag about '+drag.toFixed(0)+' N, Cd '+cd.toFixed(3)+', Cl '+cl.toFixed(2)+(ang>=15&&(obj==='airfoil'||obj==='jet')?', stall warning, separated wake grows and drag jumps':'')+'. Flow field solved live on a 180 by 56 grid. Qualitative educational solver, not validated CFD.';
+ document.getElementById('wtOut').textContent=obj+' at '+sp+' km/h ('+ar.v.toFixed(1)+' m/s), angle '+ang+' degrees: lift '+lift.toFixed(0)+' N, drag '+drag.toFixed(0)+' N, Cd '+cd.toFixed(3)+', Cl '+cl.toFixed(2)+', Reynolds '+ar.Re.toExponential(2)+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?', stall region, Cl falling and Cd rising from separation':'')+'. Math: q = 0.5 x rho x v^2 = '+ar.q.toFixed(0)+' Pa, lift = q x Cl x A, drag = q x Cd x A, with rho = 1.225 kg/m3, A = '+ar.A.toFixed(2)+' m2, characteristic length = '+ar.L.toFixed(1)+' m, mu = 1.81e-5 Pa s. Doubling speed quadruples both forces. Qualitative educational solver, not validated CFD.';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=Math.round(ang)+' degrees';
  requestAnimationFrame(draw);
 }
