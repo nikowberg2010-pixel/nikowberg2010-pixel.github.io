@@ -1,0 +1,19 @@
+# Satellite Tracker
+
+A Python and Flask app that fetches current two line element orbital data from
+CelesTrak, propagates it with the SGP4 model, plots the next three hours of
+ground track, and predicts passes above 10 degrees for an observer location.
+The default observer is Chantilly, Virginia.
+
+Run on Windows by double clicking `run_windows.bat`, then open
+http://127.0.0.1:5002 if the browser does not open. Live data needs internet.
+
+Experiments to make it yours:
+1. Add a satellite you care about by NORAD catalogue number.
+2. Go outside for a predicted ISS pass and compare the prediction with reality.
+3. Add a compass direction for each pass.
+4. Explain why old TLE data becomes inaccurate.
+
+Resume bullet after you run and change it: Built a Python satellite tracker
+using live CelesTrak orbital data and SGP4 propagation to plot ground tracks
+and predict visible passes.

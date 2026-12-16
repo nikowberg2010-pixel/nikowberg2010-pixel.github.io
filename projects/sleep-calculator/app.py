@@ -1,0 +1,80 @@
+"""Sleep Calculator. Run python app.py, open http://127.0.0.1:5004"""
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+from flask import Flask, jsonify, request
+app=Flask(__name__); DATA=Path(__file__).resolve().parent/'data'; DATA.mkdir(exist_ok=True)
+LOG=DATA/'sleep_log.json'
+
+def parse_time(value):
+    return datetime.strptime(value,'%H:%M')
+def fmt(dt): return dt.strftime('%I:%M %p').lstrip('0')
+def calculate(data):
+    mode=data.get('mode','wake'); latency=int(data.get('latency',15)); age=int(data.get('age',16))
+    target=9 if age<18 else 8
+    options=[]
+    if mode=='wake':
+        wake=parse_time(data['wake_time'])
+        for cycles in range(4,8):
+            sleep_min=cycles*90; bed=wake-timedelta(minutes=sleep_min+latency)
+            options.append({'cycles':cycles,'sleep_hours':sleep_min/60,'bedtime':fmt(bed),'wake_time':fmt(wake),
+                            'label':'Best for teens' if age<18 and cycles==6 else 'Good option' if cycles>=5 else 'Too little for most teens'})
+        recommended=next((o for o in options if o['cycles']==(6 if age<18 else 5)),options[-1])
+    else:
+        bed=parse_time(data['bedtime'])
+        for cycles in range(4,8):
+            sleep_min=cycles*90; wake=bed+timedelta(minutes=sleep_min+latency)
+            options.append({'cycles':cycles,'sleep_hours':sleep_min/60,'bedtime':fmt(bed),'wake_time':fmt(wake),
+                            'label':'Best for teens' if age<18 and cycles==6 else 'Good option' if cycles>=5 else 'Too little for most teens'})
+        recommended=next((o for o in options if o['cycles']==(6 if age<18 else 5)),options[-1])
+    bed_dt=parse_time(datetime.strptime(recommended['bedtime'],'%I:%M %p').strftime('%H:%M'))
+    return {'options':options,'recommended':recommended,'target_hours':target,
+      'wind_down':fmt(bed_dt-timedelta(minutes=60)),'screens_dim':fmt(bed_dt-timedelta(minutes=30)),
+      'caffeine_cutoff':fmt(bed_dt-timedelta(hours=8)),
+      'note':'Sleep cycles vary. Use this as a planning guide and adjust by how rested you feel.'}
+def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
+@app.get('/')
+def index(): return HTML
+@app.post('/api/calculate')
+def api():
+    try: return jsonify(calculate(request.get_json(force=True)))
+    except Exception as exc: return jsonify(error=str(exc)),400
+@app.get('/api/log')
+def get_log():
+    rows=load_log(); avg=round(sum(r['hours'] for r in rows[-7:])/len(rows[-7:]),2) if rows else 0
+    return jsonify(rows=rows[-14:],average_7=avg)
+@app.post('/api/log')
+def add_log():
+    data=request.get_json(force=True); rows=load_log()
+    rows.append({'date':data['date'],'hours':float(data['hours']),'rested':int(data.get('rested',3))})
+    LOG.write_text(json.dumps(rows)); return get_log()
+HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sleep Calculator</title>
+<style>body{font-family:Arial;background:#0c1220;color:#eef2ff;margin:0}main{max-width:1000px;margin:auto;padding:20px}.card{background:#16203a;border:1px solid #2c3d66;border-radius:14px;padding:16px;margin:14px 0}
+input,select{padding:10px;border-radius:8px;border:1px solid #46609b;background:#0c1220;color:white;margin:4px}button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer;margin:4px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.big{font-size:34px;font-weight:800}.best{outline:3px solid #f5c518}.muted{color:#b9c6e8}</style>
+<main><h1>Sleep Calculator</h1><p class="muted">Plan bedtime around full sleep cycles so you wake up feeling more rested.</p>
+<section class="card"><h2>Plan tonight</h2>
+<label>I know my <select id="mode"><option value="wake">wake up time</option><option value="bed">bedtime</option></select></label>
+<label>Wake up <input id="wake" type="time" value="06:30"></label>
+<label>Bedtime <input id="bed" type="time" value="22:30"></label>
+<label>Age <input id="age" type="number" value="16"></label>
+<label>Minutes to fall asleep <input id="latency" type="number" value="15"></label>
+<button onclick="calculate()">Calculate</button></section>
+<section class="card" id="results" style="display:none"><h2>Your options</h2><div class="cards" id="options"></div><div id="plan"></div></section>
+<section class="card"><h2>Sleep log</h2><label>Date <input id="logDate" type="date"></label>
+<label>Hours slept <input id="logHours" type="number" step="0.1" value="8.5"></label>
+<label>Rested 1 to 5 <input id="logRested" type="number" min="1" max="5" value="4"></label>
+<button onclick="addLog()">Save night</button><div id="log"></div></section></main>
+<script>const $=id=>document.getElementById(id);$('logDate').value=new Date().toISOString().slice(0,10);
+async function calculate(){const body={mode:$('mode').value,wake_time:$('wake').value,bedtime:$('bed').value,age:+$('age').value,latency:+$('latency').value};
+ const r=await fetch('/api/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();
+ if(data.error)return alert(data.error);$('results').style.display='block';
+ $('options').innerHTML=data.options.map(o=>`<div class="card ${o.cycles===data.recommended.cycles?'best':''}"><div class="big">${o.bedtime}</div>
+ <p>Bedtime for ${o.sleep_hours} hours<br>${o.cycles} sleep cycles<br>Wake ${o.wake_time}<br><b>${o.label}</b></p></div>`).join('');
+ $('plan').innerHTML=`<p><b>Recommended:</b> in bed by ${data.recommended.bedtime} for ${data.recommended.sleep_hours} hours.</p>
+ <p>Wind down at ${data.wind_down}. Dim screens at ${data.screens_dim}. Avoid caffeine after ${data.caffeine_cutoff}.</p><p class="muted">${data.note}</p>`;}
+async function loadLog(){const data=await(await fetch('/api/log')).json();
+ $('log').innerHTML=data.rows.length?`<p>Last 7 nights average: <b>${data.average_7} hours</b></p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
+async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value})});loadLog();}
+calculate();loadLog();</script>'''
+if __name__=='__main__': app.run(host='127.0.0.1',port=5004)

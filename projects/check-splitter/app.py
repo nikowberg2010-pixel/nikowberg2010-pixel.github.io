@@ -1,0 +1,124 @@
+"""Check Splitter: split a restaurant bill fairly.
+
+Run python app.py, then open http://127.0.0.1:5003
+Supports itemized items, shared items, tax, tip, discount, who paid,
+and the fewest payments needed to settle up. Money is calculated in cents
+so totals always add up exactly.
+"""
+import csv, io, json, time, uuid
+from pathlib import Path
+from flask import Flask, jsonify, request, send_file
+app=Flask(__name__)
+DATA=Path(__file__).resolve().parent/'data'; DATA.mkdir(exist_ok=True)
+
+def cents(value): return int(round(float(value)*100))
+def money(c): return round(c/100,2)
+
+def split_bill(data):
+    people=[p.strip() for p in data['people'] if p.strip()]
+    if len(people)<2: raise ValueError('Add at least two people.')
+    if len(set(people))!=len(people): raise ValueError('Each person needs a different name.')
+    subtotal={p:0 for p in people}; item_rows=[]
+    for item in data.get('items',[]):
+        price=cents(item['price']); qty=int(item.get('quantity',1)); total=price*qty
+        shared=[p for p in item.get('shared_by',people) if p in people] or people
+        share,extra=divmod(total,len(shared))
+        for i,person in enumerate(shared):
+            subtotal[person]+=share+(1 if i<extra else 0)
+        item_rows.append({'name':item.get('name','Item'),'quantity':qty,'price':money(price),
+                          'total':money(total),'shared_by':shared})
+    items_total=sum(subtotal.values())
+    if items_total<=0: raise ValueError('Add at least one item with a price.')
+    tax=cents(data.get('tax',0)); discount=min(cents(data.get('discount',0)),items_total)
+    tip_percent=float(data.get('tip_percent',18))
+    tip_base=items_total-discount
+    tip=int(round(tip_base*tip_percent/100))
+    # Allocate tax, discount and tip in proportion to each person's subtotal,
+    # fixing rounding cents on the largest shares so the total is exact.
+    def allocate(amount):
+        raw={p:amount*subtotal[p]/items_total for p in people}
+        out={p:int(raw[p]) for p in people}; left=amount-sum(out.values())
+        for p in sorted(people,key=lambda p:raw[p]-out[p],reverse=True)[:left]: out[p]+=1
+        return out
+    tax_share,discount_share,tip_share=allocate(tax),allocate(discount),allocate(tip)
+    owed={p:subtotal[p]+tax_share[p]-discount_share[p]+tip_share[p] for p in people}
+    payer=data.get('payer') if data.get('payer') in people else people[0]
+    total=sum(owed.values())
+    payments=[{'from':p,'to':payer,'amount':money(owed[p])} for p in people if p!=payer and owed[p]>0]
+    return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,'items':item_rows,
+      'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
+                 'discount':money(discount_share[p]),'tip':money(tip_share[p]),'total':money(owed[p])} for p in people],
+      'summary':{'items_total':money(items_total),'tax':money(tax),'discount':money(discount),
+                 'tip_percent':tip_percent,'tip':money(tip),'grand_total':money(total)},
+      'payments':payments}
+
+@app.get('/')
+def index(): return HTML
+@app.post('/api/split')
+def api():
+    try: result=split_bill(request.get_json(force=True))
+    except Exception as exc: return jsonify(error=str(exc)),400
+    (DATA/f"{result['id']}.json").write_text(json.dumps(result)); return jsonify(result)
+@app.post('/api/export')
+def export():
+    result=request.get_json(force=True); out=io.StringIO(); w=csv.writer(out)
+    w.writerow(['person','subtotal','tax','discount','tip','total'])
+    for p in result['people']: w.writerow([p['name'],p['subtotal'],p['tax'],p['discount'],p['tip'],p['total']])
+    w.writerow([]); w.writerow(['from','to','amount'])
+    for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
+    return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
+HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Check Splitter</title>
+<style>body{font-family:Arial;background:#101613;color:#eef5ef;margin:0}main{max-width:1050px;margin:auto;padding:20px}.card{background:#18231c;border:1px solid #2d4636;border-radius:14px;padding:16px;margin:14px 0}
+input,select{padding:10px;border-radius:8px;border:1px solid #466653;background:#0d1512;color:white;margin:3px}button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer;margin:4px}
+button.secondary{background:#284434;color:white}.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.person{cursor:pointer}.person.off{opacity:.35}
+table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #2d4636;text-align:left}.stat{font-size:32px;font-weight:800}.muted{color:#b7c9bb}</style>
+<main><h1>Check Splitter</h1><p class="muted">Split items fairly, including shared food, tax, tip and discounts. Tap names on an item to choose who shared it.</p>
+<section class="card"><h2>1. People</h2><div class="row"><input id="newPerson" placeholder="Name"><button onclick="addPerson()">Add person</button></div>
+<div id="people"></div><label>Who paid the whole check? <select id="payer"></select></label></section>
+<section class="card"><h2>2. Items</h2><div id="items"></div><button class="secondary" onclick="addItem()">Add item</button></section>
+<section class="card"><h2>3. Tax, tip and discount</h2>
+<label>Tax $ <input id="tax" type="number" step="0.01" value="4.80"></label>
+<label>Tip % <input id="tip" type="number" step="1" value="18"></label>
+<label>Discount $ <input id="discount" type="number" step="0.01" value="0"></label>
+<div class="row"><button class="secondary" onclick="setTip(15)">15%</button><button class="secondary" onclick="setTip(18)">18%</button><button class="secondary" onclick="setTip(20)">20%</button><button class="secondary" onclick="setTip(25)">25%</button></div>
+<button onclick="calculate()">Split the check</button></section>
+<section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
+<table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Total</th></tr></thead><tbody id="rows"></tbody></table>
+<h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
+<script>
+let people=['Niko','Alex','Sam'],items=[
+ {name:'Burger',price:16.50,quantity:1,shared_by:['Niko']},
+ {name:'Pasta',price:18,quantity:1,shared_by:['Alex']},
+ {name:'Salad',price:13,quantity:1,shared_by:['Sam']},
+ {name:'Fries to share',price:9,quantity:1,shared_by:['Niko','Alex','Sam']},
+ {name:'Sodas',price:3.50,quantity:3,shared_by:['Niko','Alex','Sam']}];
+let result=null;const $=id=>document.getElementById(id);
+function renderPeople(){$('people').innerHTML=people.map((p,i)=>`<button class="secondary" onclick="removePerson(${i})">${p} ×</button>`).join('');
+ $('payer').innerHTML=people.map(p=>`<option>${p}</option>`).join('');renderItems();}
+function addPerson(){const name=$('newPerson').value.trim();if(!name||people.includes(name))return;people.push(name);
+ items.forEach(item=>item.shared_by.push(name));$('newPerson').value='';renderPeople();}
+function removePerson(i){const name=people[i];people.splice(i,1);items.forEach(item=>item.shared_by=item.shared_by.filter(p=>p!==name));renderPeople();}
+function renderItems(){$('items').innerHTML=items.map((item,i)=>`<div class="card"><div class="row">
+ <input value="${item.name}" onchange="items[${i}].name=this.value" placeholder="Item">
+ <label>$ <input type="number" step="0.01" value="${item.price}" onchange="items[${i}].price=+this.value"></label>
+ <label>Qty <input type="number" min="1" value="${item.quantity}" onchange="items[${i}].quantity=+this.value"></label>
+ <button class="secondary" onclick="items.splice(${i},1);renderItems()">Remove</button></div>
+ <div>Shared by: ${people.map(p=>`<button class="person ${item.shared_by.includes(p)?'':'secondary off'}" onclick="toggleShare(${i},'${p}')">${p}</button>`).join('')}</div></div>`).join('');}
+function toggleShare(i,person){const list=items[i].shared_by;const at=list.indexOf(person);
+ if(at>=0)list.splice(at,1);else list.push(person);renderItems();}
+function addItem(){items.push({name:'',price:0,quantity:1,shared_by:[...people]});renderItems();}
+function setTip(value){$('tip').value=value;}
+async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value};
+ const r=await fetch('/api/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
+ if(result.error)return alert(result.error);$('results').style.display='block';
+ $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}</p>`;
+ $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${p.name===result.payer?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td></tr>`).join('');
+ $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
+async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
+ const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}
+async function copySummary(){const text='Check split\n'+result.payments.map(p=>`${p.from} pays ${p.to} $${p.amount.toFixed(2)}`).join('\n');
+ await navigator.clipboard.writeText(text);alert('Copied. Paste it into your group chat.');}
+renderPeople();calculate();
+</script>'''
+if __name__=='__main__': app.run(host='127.0.0.1',port=5003)

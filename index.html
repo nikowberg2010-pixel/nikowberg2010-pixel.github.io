@@ -942,5 +942,31 @@
   $("mcCalc").addEventListener("click", runMacro);
 })();
 </script>
+
+<script>
+(function(){
+  var downloads={
+    'Pitch Replay Stats':'pitch-replay-stats',
+    'Rocket Flight Simulator':'rocket-flight-simulator',
+    'Satellite Tracker':'satellite-tracker',
+    'Check Splitter':'check-splitter',
+    'Sleep Calculator':'sleep-calculator',
+    'Muscle Macro Planner':'muscle-macro-planner'
+  };
+  var style=document.createElement('style');
+  style.textContent='.download-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.download-btn{display:inline-block;padding:10px 14px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none}.code-btn{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #f5c518;color:#f5c518;font-weight:700;text-decoration:none}';
+  document.head.appendChild(style);
+  document.querySelectorAll('h2,h3').forEach(function(h){
+    var folder=downloads[h.textContent.trim()];
+    if(!folder)return;
+    var card=h.closest('article,section,div');
+    if(!card||card.querySelector('.download-row'))return;
+    var row=document.createElement('div');row.className='download-row';
+    row.innerHTML='<a class="download-btn" href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip">Download project files (.zip)</a>'+
+      '<a class="code-btn" target="_blank" rel="noopener" href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/'+folder+'">View source code</a>';
+    card.appendChild(row);
+  });
+})();
+</script>
 </body>
 </html>

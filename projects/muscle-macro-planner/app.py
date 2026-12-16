@@ -1,0 +1,93 @@
+"""Muscle Macro Planner. Run python app.py, open http://127.0.0.1:5005
+
+Estimates maintenance calories with Mifflin St Jeor and activity level,
+then adds a modest surplus for lean muscle gain. This is a planning
+estimate, not medical advice. Adjust from weekly weight trends.
+"""
+import csv, io, json, time, uuid
+from pathlib import Path
+from flask import Flask, jsonify, request, send_file
+app=Flask(__name__); DATA=Path(__file__).resolve().parent/'data'; DATA.mkdir(exist_ok=True)
+ACTIVITY={'sedentary':1.35,'light':1.5,'moderate':1.65,'athlete':1.8,'very_active':1.95}
+
+def plan(data):
+    sex=data.get('sex','male'); age=float(data['age']); weight_lb=float(data['weight_lb'])
+    target_lb=float(data.get('target_lb',weight_lb+15)); height_in=float(data['height_in'])
+    activity=ACTIVITY.get(data.get('activity','athlete'),1.8)
+    gain_rate=float(data.get('gain_rate_lb_week',0.35)); meals=int(data.get('meals',4))
+    if not (80<=weight_lb<=400 and 48<=height_in<=84 and 10<=age<=80): raise ValueError('Check age, weight and height.')
+    # Keep the surplus sensible, especially for a teenager.
+    gain_rate=max(0.1,min(gain_rate,0.75))
+    kg=weight_lb*0.453592; cm=height_in*2.54
+    bmr=10*kg+6.25*cm-5*age+(5 if sex=='male' else -161)
+    maintenance=bmr*activity
+    surplus=gain_rate*3500/7
+    calories=int(round((maintenance+surplus)/10)*10)
+    protein_g=int(round(max(weight_lb*0.85,min(target_lb,weight_lb+20)*0.9)))
+    fat_g=int(round(max(weight_lb*0.35,calories*0.25/9)))
+    carb_g=int(round(max(0,calories-protein_g*4-fat_g*9)/4))
+    actual_calories=protein_g*4+fat_g*9+carb_g*4
+    gain=max(0,target_lb-weight_lb); weeks=gain/gain_rate if gain else 0
+    return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
+      'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
+                'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals},
+      'bmr':round(bmr),'maintenance_calories':round(maintenance),'surplus_calories':round(surplus),
+      'calories':actual_calories,'protein_g':protein_g,'fat_g':fat_g,'carbs_g':carb_g,
+      'protein_per_lb':round(protein_g/weight_lb,2),'weeks_to_target':round(weeks,1),
+      'months_to_target':round(weeks/4.345,1),'gain_lb':round(gain,1),
+      'per_meal':{'calories':round(actual_calories/meals),'protein_g':round(protein_g/meals),
+                  'fat_g':round(fat_g/meals),'carbs_g':round(carb_g/meals)},
+      'adjustment':'Weigh yourself 3 to 4 mornings per week and compare weekly averages. '
+                   'If you gain slower than planned for 2 weeks, add 150 calories. '
+                   'If you gain much faster than planned, remove 150 calories.',
+      'note':'Most of a 15 lb gain will not be pure muscle. A slower gain usually means less fat to lose later.'}
+@app.get('/')
+def index(): return HTML
+@app.post('/api/plan')
+def api():
+    try: result=plan(request.get_json(force=True))
+    except Exception as exc: return jsonify(error=str(exc)),400
+    (DATA/f"{result['id']}.json").write_text(json.dumps(result)); return jsonify(result)
+@app.post('/api/export')
+def export():
+    r=request.get_json(force=True); out=io.StringIO(); w=csv.writer(out)
+    w.writerow(['metric','value'])
+    for key in ('maintenance_calories','surplus_calories','calories','protein_g','carbs_g','fat_g','weeks_to_target'):
+        w.writerow([key,r[key]])
+    return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='muscle-macro-plan.csv')
+HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Muscle Macro Planner</title>
+<style>body{font-family:Arial;background:#121410;color:#f2f5ee;margin:0}main{max-width:1050px;margin:auto;padding:20px}.card{background:#1b2118;border:1px solid #39462f;border-radius:14px;padding:16px;margin:14px 0}
+input,select{padding:10px;border-radius:8px;border:1px solid #5b6b4d;background:#121410;color:white;margin:4px}button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer;margin:4px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.big{font-size:36px;font-weight:800}.muted{color:#c3cdb8}label{display:inline-block;margin:6px}</style>
+<main><h1>Muscle Macro Planner</h1><p class="muted">Estimate calories, protein, carbs and fat for gaining muscle without gaining too much fat.</p>
+<section class="card"><h2>Your numbers</h2>
+<label>Sex <select id="sex"><option value="male">Male</option><option value="female">Female</option></select></label>
+<label>Age <input id="age" type="number" value="16"></label>
+<label>Current weight lb <input id="weight" type="number" value="160"></label>
+<label>Target weight lb <input id="target" type="number" value="175"></label>
+<label>Height inches <input id="height" type="number" value="70"></label>
+<label>Activity <select id="activity"><option value="sedentary">Mostly sitting</option><option value="light">Light training</option>
+<option value="moderate">Training 3 to 5 days</option><option value="athlete" selected>Athlete, soccer and swim</option>
+<option value="very_active">Very active, two sessions some days</option></select></label>
+<label>Gain rate <select id="rate"><option value="0.25">Slow and lean, 0.25 lb/week</option>
+<option value="0.35" selected>Balanced, 0.35 lb/week</option><option value="0.5">Faster, 0.5 lb/week</option></select></label>
+<label>Meals per day <input id="meals" type="number" min="2" max="6" value="4"></label>
+<button onclick="calculate()">Build my plan</button></section>
+<section class="card" id="results" style="display:none"><h2>Daily targets</h2><div class="cards" id="cards"></div><div id="details"></div>
+<button onclick="exportCsv()">Export CSV</button></section></main>
+<script>let result=null;const $=id=>document.getElementById(id);
+async function calculate(){const body={sex:$('sex').value,age:+$('age').value,weight_lb:+$('weight').value,target_lb:+$('target').value,
+ height_in:+$('height').value,activity:$('activity').value,gain_rate_lb_week:+$('rate').value,meals:+$('meals').value};
+ const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
+ if(result.error)return alert(result.error);$('results').style.display='block';
+ $('cards').innerHTML=[['Calories',result.calories],['Protein',result.protein_g+' g'],['Carbs',result.carbs_g+' g'],['Fat',result.fat_g+' g']]
+ .map(([k,v])=>`<div class="card"><div class="big">${v}</div>${k} per day</div>`).join('');
+ $('details').innerHTML=`<p>Estimated maintenance: <b>${result.maintenance_calories} calories</b>. Surplus: <b>+${result.surplus_calories}</b>.</p>
+ <p>Protein is ${result.protein_per_lb} g per lb of current body weight.</p>
+ <p>At this rate, gaining ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
+ <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
+ <p>${result.adjustment}</p><p class="muted">${result.note}</p>`;}
+async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
+ const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='muscle-macro-plan.csv';a.click();}
+calculate();</script>'''
+if __name__=='__main__': app.run(host='127.0.0.1',port=5005)

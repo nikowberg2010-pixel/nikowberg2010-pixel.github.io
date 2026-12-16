@@ -1,0 +1,102 @@
+"""Satellite Tracker. Run python app.py, open http://127.0.0.1:5002
+
+Uses current two line element data from CelesTrak and the SGP4 orbit model.
+If the internet is unavailable it falls back to a bundled sample TLE and
+labels it clearly, because old orbital data becomes inaccurate.
+"""
+import math, urllib.request
+from datetime import datetime, timedelta, timezone
+from flask import Flask, jsonify, request
+from sgp4.api import Satrec, jday
+app=Flask(__name__)
+SATELLITES={'ISS (ZARYA)':25544,'NOAA 19':33591,'TERRA':25994,'AQUA':27424,'SUOMI NPP':37849}
+SAMPLE_TLE=("1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9000",
+            "2 25544  51.6400 208.9163 0006703  69.9862  25.2906 15.49560532    10")
+
+def fetch_tle(norad):
+    url=f"https://celestrak.org/NORAD/elements/gp.php?CATNR={norad}&FORMAT=TLE"
+    with urllib.request.urlopen(url,timeout=10) as response:
+        lines=[line.strip() for line in response.read().decode().splitlines() if line.strip()]
+    tle=[line for line in lines if line.startswith(('1 ','2 '))]
+    if len(tle)!=2: raise ValueError('CelesTrak did not return a TLE')
+    return tle[0],tle[1],'Live CelesTrak TLE'
+
+def gmst(dt):
+    jd=dt.timestamp()/86400+2440587.5; t=(jd-2451545)/36525
+    return math.radians((280.46061837+360.98564736629*(jd-2451545)+0.000387933*t*t)%360)
+
+def position(sat,dt):
+    jd,fr=jday(dt.year,dt.month,dt.day,dt.hour,dt.minute,dt.second+dt.microsecond/1e6)
+    err,r,v=sat.sgp4(jd,fr)
+    if err: raise ValueError(f'SGP4 error {err}')
+    theta=gmst(dt); x=math.cos(theta)*r[0]+math.sin(theta)*r[1]; y=-math.sin(theta)*r[0]+math.cos(theta)*r[1]; z=r[2]
+    lon=math.degrees(math.atan2(y,x)); p=math.hypot(x,y); lat=math.atan2(z,p); 
+    for _ in range(5):
+        n=6378.137/math.sqrt(1-0.00669438*math.sin(lat)**2); lat=math.atan2(z+0.00669438*n*math.sin(lat),p)
+    alt=p/math.cos(lat)-6378.137/math.sqrt(1-0.00669438*math.sin(lat)**2)
+    return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
+            'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
+
+def elevation(pos,obs_lat,obs_lon):
+    lat1,lon1,lat2,lon2=map(math.radians,[obs_lat,obs_lon,pos['lat'],pos['lon']])
+    central=math.acos(max(-1,min(1,math.sin(lat1)*math.sin(lat2)+math.cos(lat1)*math.cos(lat2)*math.cos(lon2-lon1))))
+    re=6371; rs=re+pos['alt_km']
+    return math.degrees(math.atan2(math.cos(central)-re/rs,math.sin(central))) if central>1e-6 else 90
+
+def track(name,obs_lat,obs_lon):
+    norad=SATELLITES[name]
+    try: line1,line2,source=fetch_tle(norad)
+    except Exception: line1,line2,source=(*SAMPLE_TLE,'Bundled sample TLE, connect to internet for live data')
+    sat=Satrec.twoline2rv(line1,line2); now=datetime.now(timezone.utc)
+    current=position(sat,now); current['elevation_deg']=round(elevation(current,obs_lat,obs_lon),1)
+    ground=[]; passes=[]; in_pass=None
+    for minute in range(0,24*60,2):
+        dt=now+timedelta(minutes=minute); pos=position(sat,dt); el=elevation(pos,obs_lat,obs_lon)
+        if minute<=180: ground.append({'t':dt.isoformat(),'lat':pos['lat'],'lon':pos['lon'],'alt_km':pos['alt_km']})
+        if el>10 and in_pass is None: in_pass={'start':dt,'max_el':el,'max_time':dt}
+        elif in_pass and el>in_pass['max_el']: in_pass.update(max_el=el,max_time=dt)
+        elif in_pass and el<=10:
+            passes.append({'start':in_pass['start'].isoformat(),'end':dt.isoformat(),
+                           'max_elevation_deg':round(in_pass['max_el'],1),'peak':in_pass['max_time'].isoformat()}); in_pass=None
+            if len(passes)>=5: break
+    return {'name':name,'norad':norad,'source':source,'tle_epoch':line1[18:32].strip(),
+            'observer':{'lat':obs_lat,'lon':obs_lon},'current':current,'ground_track':ground,'passes':passes}
+
+@app.get('/')
+def index(): return HTML
+@app.get('/api/track')
+def api():
+    name=request.args.get('satellite','ISS (ZARYA)')
+    if name not in SATELLITES: return jsonify(error='Unknown satellite'),400
+    return jsonify(track(name,float(request.args.get('lat',38.8943)),float(request.args.get('lon',-77.4311))))
+HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Satellite Tracker</title>
+<style>body{font-family:Arial;background:#08111d;color:#eef5ff;margin:0}main{max-width:1100px;margin:auto;padding:20px}.card{background:#102038;border:1px solid #28466e;border-radius:14px;padding:16px;margin:14px 0}
+button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer}select,input{padding:10px;border-radius:8px}canvas{width:100%;background:#0a2a4a;border-radius:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.stat{font-size:28px;font-weight:800}</style>
+<main><h1>Satellite Tracker</h1><p>Live orbital data from CelesTrak, propagated with SGP4. Default observer is Chantilly, Virginia.</p>
+<section class="card"><label>Satellite <select id="sat"><option>ISS (ZARYA)</option><option>NOAA 19</option><option>TERRA</option><option>AQUA</option><option>SUOMI NPP</option></select></label>
+<label>Latitude <input id="lat" value="38.8943"></label><label>Longitude <input id="lon" value="-77.4311"></label>
+<button onclick="load()">Track satellite</button> <span id="status"></span></section>
+<section class="card"><canvas id="map" width="1050" height="525"></canvas><div class="cards" id="stats"></div></section>
+<section class="card"><h2>Next passes above 10 degrees</h2><div id="passes"></div><p id="source"></p></section></main>
+<script>
+let data=null;
+async function load(){document.getElementById('status').textContent='Loading orbital data...';
+ const q=new URLSearchParams({satellite:sat.value,lat:lat.value,lon:lon.value});
+ data=await(await fetch('/api/track?'+q)).json();document.getElementById('status').textContent='';draw();render();}
+function xy(lat,lon){return [(lon+180)/360*1050,(90-lat)/180*525]}
+function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fillStyle='#0a2a4a';x.fillRect(0,0,1050,525);
+ x.strokeStyle='rgba(255,255,255,.25)';for(let lon=-180;lon<=180;lon+=30){let [px]=xy(0,lon);x.beginPath();x.moveTo(px,0);x.lineTo(px,525);x.stroke()}
+ for(let lat=-60;lat<=60;lat+=30){let [,py]=xy(lat,0);x.beginPath();x.moveTo(0,py);x.lineTo(1050,py);x.stroke()}
+ x.strokeStyle='#f5c518';x.lineWidth=3;x.beginPath();let last=null;
+ data.ground_track.forEach(p=>{const [px,py]=xy(p.lat,p.lon);if(last===null||Math.abs(px-last)>500)x.moveTo(px,py);else x.lineTo(px,py);last=px});x.stroke();
+ let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
+ [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
+function render(){const c=data.current;document.getElementById('stats').innerHTML=[
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°']]
+ .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
+load();setInterval(load,60000);
+</script>'''
+if __name__=='__main__': app.run(host='127.0.0.1',port=5002)
