@@ -307,7 +307,7 @@
       <div>
         <div class="sec-index">PROJECTS</div>
         <h2 class="sec-title">Everything in one place</h2>
-        <p class="sec-sub">Six projects, each one built to solve a specific problem. Five are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between the two groups.</p>
+        <p class="sec-sub">Seven projects, each one built to solve a specific problem. Six are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between the two groups.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -586,7 +586,7 @@
   <section class="block" id="about" style="padding-top:36px">
     <div class="sec-head">
       <div>
-        <div class="sec-index">ABOUT</div>
+        <div class="sec-index">AEROSPACE</div>
         
 <section id="wind-tunnel-demo" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #d7e3f4;border-radius:18px">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
@@ -1177,16 +1177,19 @@ draw();
 </script>
 <script>
 (function(){var c=document.getElementById('pitchCanvas');if(!c)return;var x=c.getContext('2d');var W=c.width,H=c.height;var running=true,t0=performance.now(),last=performance.now();
-var players=[];for(var i=0;i<22;i++){var team=i<11?0:1;players.push({x:80+(i%11)*78+Math.random()*25,y:70+Math.floor(i/11)*260+Math.random()*70,vx:(Math.random()-.5)*3,vy:(Math.random()-.5)*2,team:team,name:(team?'B':'A')+((i%11)+1),trail:[]});}
-var ball={x:W/2,y:H/2,vx:4,vy:2},owner=players[9],passLine=null,passTimer=0;
-function draw(now){var dt=Math.min(33,now-last)/16.7;last=now;if(running){players.forEach(function(p){p.vx+=(Math.random()-.5)*.35;p.vy+=(Math.random()-.5)*.35;var sp=Math.hypot(p.vx,p.vy),max=p===owner?3.2:2.6;if(sp>max){p.vx*=max/sp;p.vy*=max/sp;}p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.x<45||p.x>W-45)p.vx*=-1;if(p.y<45||p.y>H-45)p.vy*=-1;p.x=Math.max(40,Math.min(W-40,p.x));p.y=Math.max(40,Math.min(H-40,p.y));p.trail.push([p.x,p.y]);if(p.trail.length>28)p.trail.shift();});
-if(Math.random()<.012){var mates=players.filter(function(p){return p.team===owner.team&&p!==owner;});var next=mates[Math.floor(Math.random()*mates.length)];passLine=[owner.x,owner.y,next.x,next.y];passTimer=55;owner=next;}
-ball.x+=(owner.x+14-ball.x)*.18*dt;ball.y+=(owner.y+8-ball.y)*.18*dt;if(passTimer>0)passTimer-=dt;}
-x.fillStyle='#0d2b1a';x.fillRect(0,0,W,H);x.fillStyle='#123d24';for(var s=0;s<8;s+=2)x.fillRect(s*W/8,0,W/8,H);x.strokeStyle='rgba(255,255,255,.8)';x.lineWidth=2;x.strokeRect(28,28,W-56,H-56);x.beginPath();x.moveTo(W/2,28);x.lineTo(W/2,H-28);x.stroke();x.beginPath();x.arc(W/2,H/2,52,0,7);x.stroke();x.strokeRect(28,H/2-78,92,156);x.strokeRect(W-120,H/2-78,92,156);
-if(passLine&&passTimer>0){x.strokeStyle='rgba(255,255,255,.95)';x.lineWidth=3;x.setLineDash([8,6]);x.beginPath();x.moveTo(passLine[0],passLine[1]);x.lineTo(passLine[2],passLine[3]);x.stroke();x.setLineDash([]);}
-players.forEach(function(p){x.strokeStyle=p.team?'rgba(94,200,216,.55)':'rgba(224,184,62,.55)';x.lineWidth=2;x.beginPath();p.trail.forEach(function(pt,j){j?x.lineTo(pt[0],pt[1]):x.moveTo(pt[0],pt[1]);});x.stroke();x.beginPath();x.arc(p.x,p.y,9,0,7);x.fillStyle=p.team?'#5ec8d8':'#e0b83e';x.fill();x.strokeStyle='#08130c';x.stroke();var speed=(Math.hypot(p.vx,p.vy)*7).toFixed(0);var label=p.name+' '+speed+' km/h'+(p===owner?' ON BALL':'');x.font='bold 11px sans-serif';var w=x.measureText(label).width+10;x.fillStyle='rgba(0,0,0,.72)';x.fillRect(p.x-w/2,p.y-34,w,17);x.fillStyle='#fff';x.textAlign='center';x.fillText(label,p.x,p.y-21);x.strokeStyle='rgba(255,255,255,.8)';x.beginPath();x.moveTo(p.x,p.y-17);x.lineTo(p.x,p.y-10);x.stroke();});
+var form=[[70,220],[180,90],[180,180],[180,270],[180,360],[330,130],[330,220],[330,310],[500,90],[530,220],[500,350]];
+var players=[];for(var team=0;team<2;team++)for(var i=0;i<11;i++){var fx=team?W-form[i][0]:form[i][0];players.push({hx:fx,hy:form[i][1],x:fx,y:form[i][1],team:team,name:(team?'B':'A')+(i+1),trail:[]});}
+var order=[1,5,2,6,9,7,10,8,9,6,5,1];var seq=0,owner=players[order[0]],target=players[order[1]],ball={x:owner.x,y:owner.y},passT=0,hold=0,passLine=null;
+function draw(now){var dt=Math.min(33,now-last)/16.7;last=now;
+if(running){var shift=(owner.team? -1:1)*0;players.forEach(function(p){var tx=p.hx+(p.team?-35:35)*Math.min(1,seq/8),ty=p.hy+Math.sin(now/2400+p.hx)*4;p.x+=(tx-p.x)*.012*dt;p.y+=(ty-p.y)*.012*dt;p.trail.push([p.x,p.y]);if(p.trail.length>24)p.trail.shift();});
+hold+=dt;if(hold>95&&passT===0){passT=.01;passLine=[owner.x,owner.y,target.x,target.y];}
+if(passT>0){passT+=dt/55;ball.x=passLine[0]+(passLine[2]-passLine[0])*Math.min(1,passT);ball.y=passLine[1]+(passLine[3]-passLine[1])*Math.min(1,passT);if(passT>=1){owner=target;seq++;if(seq>=order.length-1){seq=0;players.forEach(function(p){p.x=p.hx;p.y=p.hy;});owner=players[order[0]];}target=players[order[seq+1]];passT=0;hold=0;passLine=null;}}
+else{ball.x=owner.x+13;ball.y=owner.y+7;}}
+x.fillStyle='#0d2b1a';x.fillRect(0,0,W,H);x.fillStyle='#123d24';for(var s=0;s<8;s+=2)x.fillRect(s*W/8,0,W/8,H);x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=2;x.strokeRect(28,28,W-56,H-56);x.beginPath();x.moveTo(W/2,28);x.lineTo(W/2,H-28);x.stroke();x.beginPath();x.arc(W/2,H/2,52,0,7);x.stroke();x.strokeRect(28,H/2-78,92,156);x.strokeRect(W-120,H/2-78,92,156);x.strokeRect(28,H/2-36,36,72);x.strokeRect(W-64,H/2-36,36,72);
+if(passLine){x.strokeStyle='rgba(255,255,255,.95)';x.lineWidth=3;x.setLineDash([8,6]);x.beginPath();x.moveTo(passLine[0],passLine[1]);x.lineTo(passLine[2],passLine[3]);x.stroke();x.setLineDash([]);}
+players.forEach(function(p){x.strokeStyle=p.team?'rgba(94,200,216,.45)':'rgba(224,184,62,.45)';x.lineWidth=2;x.beginPath();p.trail.forEach(function(pt,j){j?x.lineTo(pt[0],pt[1]):x.moveTo(pt[0],pt[1]);});x.stroke();x.beginPath();x.arc(p.x,p.y,10,0,7);x.fillStyle=p.team?'#5ec8d8':'#e0b83e';x.fill();x.strokeStyle='#08130c';x.lineWidth=2;x.stroke();x.fillStyle='#08130c';x.font='bold 10px sans-serif';x.textAlign='center';x.fillText(p.name.slice(1),p.x,p.y+3);if(p===owner){var label=p.name+' ON BALL';x.font='bold 11px sans-serif';var w=x.measureText(label).width+12;x.fillStyle='rgba(0,0,0,.75)';x.fillRect(p.x-w/2,p.y-36,w,18);x.fillStyle='#fff';x.fillText(label,p.x,p.y-23);}});
 x.beginPath();x.arc(ball.x,ball.y,6,0,7);x.fillStyle='#fff';x.fill();x.strokeStyle='#111';x.stroke();
-var r=document.getElementById('pitchReadout');if(r){var sec=Math.floor((now-t0)/1000);r.textContent='Live mini demo moving, match clock '+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')+', '+owner.name+' on ball';}
+var r=document.getElementById('pitchReadout');if(r){var sec=Math.floor((now-t0)/1000);r.textContent='Organized 11v11 build up, slow short passes up the field, '+owner.name+' on ball, clock '+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
 requestAnimationFrame(draw);}
 var b=document.getElementById('pitchToggle');if(b){b.textContent='Pause demo';b.onclick=function(){running=!running;b.textContent=running?'Pause demo':'Play demo';};}
 requestAnimationFrame(draw);})();
