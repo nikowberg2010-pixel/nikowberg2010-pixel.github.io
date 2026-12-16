@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="description" content="Project portfolio of Niko Wennerberg, a high school junior building Python apps for aerospace, sports analytics, and everyday problems." />
+<link rel="icon" href="data:," />
+<title>Niko Wennerberg Project Portfolio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#080b11;
+    --bg-2:#0c1119;
+    --panel:#111826;
+    --panel-2:#151e30;
+    --line:#26324a;
+    --line-soft:#1b2539;
+    --ink:#eef2f8;
+    --muted:#a3b0c2;
+    --muted-2:#7e8da3;
+    --gold:#e0b83e;
+    --gold-soft:#f3d67a;
+    --gold-dim:rgba(224,184,62,.13);
+    --teal:#5ec8d8;
+    --teal-dim:rgba(94,200,216,.12);
+    --green:#7fc97f;
+    --radius:16px;
+    --bottom-padding:0px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Libre Franklin", system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height:1.55;
+    padding-bottom:max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  button, [role="button"], select, summary, input:not([type="checkbox"],[type="radio"]){min-height:2.5rem}
+  a{color:var(--gold-soft)}
+  .mono{font-family:"JetBrains Mono", ui-monospace, monospace}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+
+  /* Top bar */
+  .topbar{
+    position:sticky;top:0;z-index:40;
+    background:rgba(8,11,17,.9);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line-soft);
+  }
+  .topbar-in{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px}
+  .brand{font-weight:800;letter-spacing:.02em;font-size:1rem;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
+  .brand .mark{width:30px;height:30px;flex:0 0 auto}
+  .nav{display:flex;gap:4px;flex-wrap:wrap}
+  .nav a{
+    color:var(--muted);text-decoration:none;font-size:.92rem;font-weight:600;
+    padding:10px 12px;border-radius:8px;min-height:40px;display:inline-flex;align-items:center;
+  }
+  .nav a:hover{color:var(--ink);background:var(--panel)}
+
+  /* Hero */
+  .hero{
+    position:relative;overflow:hidden;
+    background:
+      radial-gradient(900px 480px at 85% -10%, rgba(224,184,62,.14), transparent 60%),
+      radial-gradient(700px 500px at -10% 110%, rgba(94,200,216,.10), transparent 60%),
+      linear-gradient(180deg, var(--bg-2), var(--bg));
+    border-bottom:1px solid var(--line-soft);
+  }
+  .stars{position:absolute;inset:0;pointer-events:none;opacity:.55;
+    background-image:
+      radial-gradient(1.5px 1.5px at 12% 30%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 32% 12%, #dfe8ff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 55% 22%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 68% 40%, #ffe9a8 50%, transparent 51%),
+      radial-gradient(1px 1px at 82% 16%, #fff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 93% 55%, #dfe8ff 50%, transparent 51%),
+      radial-gradient(1px 1px at 44% 62%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 8% 74%, #ffe9a8 50%, transparent 51%);
+  }
+  .hero-in{position:relative;padding:64px 0 54px;display:grid;grid-template-columns:1.25fr .75fr;gap:40px;align-items:center}
+  .hero h1{font-size:clamp(2.4rem,6vw,4rem);line-height:1.04;margin:0 0 6px;font-weight:900;letter-spacing:-.01em}
+  .hero h1 .gold{color:var(--gold)}
+  .hero .role{font-size:clamp(1.05rem,2.4vw,1.3rem);color:var(--teal);font-weight:700;margin:0 0 18px}
+  .hero .lede{color:var(--muted);font-size:1.06rem;max-width:56ch;margin:0 0 26px}
+  .hero-cta{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:30px}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    min-height:46px;padding:11px 20px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);font-weight:700;font-size:.98rem;
+    text-decoration:none;cursor:pointer;font-family:inherit;
+  }
+  .btn:hover{border-color:var(--gold);color:var(--gold-soft)}
+  .btn.primary{background:var(--gold);border-color:var(--gold);color:#171106}
+  .btn.primary:hover{background:var(--gold-soft);color:#171106}
+  .btn.small{min-height:40px;padding:8px 14px;font-size:.9rem}
+  .hero-stats{display:flex;gap:28px;flex-wrap:wrap}
+  .hstat .num{font-family:"JetBrains Mono",monospace;font-size:1.5rem;font-weight:700;color:var(--ink)}
+  .hstat .lbl{font-size:.82rem;color:var(--muted-2);font-weight:600}
+  .orbit-card{
+    background:rgba(17,24,38,.75);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px;
+  }
+  .orbit-card svg{width:100%;height:auto;display:block}
+  .orbit-card .cap{font-size:.85rem;color:var(--muted);margin:10px 2px 0}
+
+  /* Skills */
+  .skills-band{border-bottom:1px solid var(--line-soft);background:var(--bg-2)}
+  .skills-in{padding:22px 0;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .skills-in .skills-label{font-weight:800;font-size:.85rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2)}
+  .pill{
+    font-family:"JetBrains Mono",monospace;font-size:.85rem;font-weight:600;
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    padding:7px 13px;border-radius:999px;
+  }
+  .pill.hot{border-color:var(--gold);color:var(--gold-soft);background:var(--gold-dim)}
+
+  /* Sections */
+  section.block{padding:56px 0 8px}
+  .sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:8px}
+  h2.sec-title{font-size:clamp(1.6rem,3.4vw,2.2rem);margin:0;font-weight:900;letter-spacing:-.01em}
+  .sec-sub{color:var(--muted);max-width:70ch;margin:8px 0 0}
+  .sec-index{font-family:"JetBrains Mono",monospace;color:var(--gold);font-size:.85rem;font-weight:700;letter-spacing:.1em}
+
+  /* Filters */
+  .filters{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 6px}
+  .filter-btn{
+    min-height:42px;padding:9px 18px;border-radius:999px;cursor:pointer;
+    border:1px solid var(--line);background:var(--panel);color:var(--muted);
+    font-family:inherit;font-weight:700;font-size:.93rem;
+  }
+  .filter-btn[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#171106}
+  .filter-btn:hover{color:var(--ink)}
+  .filter-btn[aria-pressed="true"]:hover{color:#171106}
+
+  /* Project cards */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:22px 0 10px}
+  .card{
+    background:linear-gradient(180deg, var(--panel-2), var(--panel));
+    border:1px solid var(--line);border-radius:var(--radius);
+    padding:24px;display:flex;flex-direction:column;gap:14px;
+  }
+  .card.wide{grid-column:1 / -1}
+  .card[hidden]{display:none}
+  .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+  .card h3{font-size:1.42rem;margin:0;font-weight:800;line-height:1.2}
+  .card .cat{font-family:"JetBrains Mono",monospace;font-size:.74rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--teal)}
+  .card p{margin:0;color:var(--muted)}
+  .card p strong{color:var(--ink)}
+  .badge{
+    flex:0 0 auto;font-family:"JetBrains Mono",monospace;font-size:.72rem;font-weight:700;
+    border:1px solid var(--gold);color:var(--gold-soft);background:var(--gold-dim);
+    padding:5px 9px;border-radius:999px;white-space:nowrap;
+  }
+  .tags{display:flex;gap:7px;flex-wrap:wrap}
+  .tag{font-family:"JetBrains Mono",monospace;font-size:.76rem;font-weight:600;color:var(--muted);border:1px solid var(--line-soft);background:rgba(255,255,255,.02);padding:4px 9px;border-radius:6px}
+  .feat{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+  .feat li{position:relative;padding-left:22px;color:var(--muted);font-size:.95rem}
+  .feat li::before{content:"";position:absolute;left:2px;top:.52em;width:8px;height:8px;border-radius:2px;background:var(--gold)}
+  .feat li b{color:var(--ink);font-weight:700}
+  .honest{
+    border:1px solid var(--line-soft);background:rgba(94,200,216,.06);border-radius:10px;
+    padding:11px 14px;font-size:.9rem;color:var(--muted);
+  }
+  .honest b{color:var(--teal)}
+  .visual{
+    border:1px solid var(--line-soft);border-radius:12px;background:#0a0f18;
+    padding:12px;overflow:hidden;
+  }
+  .visual canvas, .visual svg{width:100%;height:auto;display:block}
+  .visual .vcap{font-size:.82rem;color:var(--muted-2);margin:9px 2px 1px}
+
+  /* Demo panels */
+  .demo{border-top:1px dashed var(--line);padding-top:16px;margin-top:2px}
+  .demo-panel{margin-top:14px;border:1px solid var(--line-soft);border-radius:12px;background:#0b1019;padding:16px}
+  .demo-panel[hidden]{display:none}
+  .demo-panel h4{margin:0 0 4px;font-size:1rem}
+  .demo-panel .dsub{font-size:.88rem;color:var(--muted-2);margin:0 0 14px}
+  .field-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:14px}
+  .field label{display:block;font-size:.8rem;font-weight:700;color:var(--muted);margin-bottom:5px;letter-spacing:.02em}
+  .field input, .field select{
+    width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    color:var(--ink);padding:9px 10px;font-family:"JetBrains Mono",monospace;font-size:.95rem;min-height:42px;
+  }
+  .field input:focus, .field select:focus{outline:2px solid var(--gold);outline-offset:1px}
+  .out-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin-top:14px}
+  .out{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:11px 12px}
+  .out .v{font-family:"JetBrains Mono",monospace;font-size:1.16rem;font-weight:700;color:var(--gold-soft)}
+  .out .k{font-size:.76rem;color:var(--muted-2);font-weight:600;margin-top:2px}
+  .out.teal .v{color:var(--teal)}
+  .demo-note{font-size:.85rem;color:var(--muted-2);margin:12px 0 0}
+  table.mini{width:100%;border-collapse:collapse;font-size:.92rem;margin-top:6px}
+  table.mini th, table.mini td{padding:8px 8px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top}
+  table.mini th{color:var(--muted-2);font-size:.78rem;letter-spacing:.05em;text-transform:uppercase}
+  table.mini td.num, table.mini th.num{text-align:right;font-family:"JetBrains Mono",monospace}
+  .settle-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:7px}
+  .settle-list li{background:var(--panel);border:1px solid var(--line-soft);border-radius:8px;padding:9px 12px;font-size:.93rem;color:var(--muted)}
+  .settle-list li b{color:var(--ink)}
+  .cycle-row{display:grid;gap:9px;margin-top:6px}
+  .cycle{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+    background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:11px 14px;
+  }
+  .cycle.rec{border-color:var(--gold);background:var(--gold-dim)}
+  .cycle .when{font-family:"JetBrains Mono",monospace;font-size:1.15rem;font-weight:700}
+  .cycle .what{font-size:.88rem;color:var(--muted)}
+  .cycle .rec-tag{font-size:.74rem;font-weight:800;color:var(--gold-soft);letter-spacing:.06em;text-transform:uppercase}
+  .row-btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+  /* About */
+  .about-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:22px;margin:22px 0 12px}
+  .about-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
+  .about-card h3{margin:0 0 10px;font-size:1.2rem}
+  .about-card p{color:var(--muted);margin:0 0 12px}
+  .about-card p:last-child{margin-bottom:0}
+  .about-card p strong{color:var(--ink)}
+  .focus-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+  .focus-list li{display:flex;gap:12px;align-items:flex-start}
+  .focus-list .fi{flex:0 0 auto;width:38px;height:38px;border-radius:10px;background:var(--gold-dim);border:1px solid var(--gold);display:flex;align-items:center;justify-content:center}
+  .focus-list .ft b{display:block;color:var(--ink)}
+  .focus-list .ft span{color:var(--muted);font-size:.93rem}
+
+  footer{
+    margin-top:64px;border-top:1px solid var(--line-soft);background:var(--bg-2);
+    padding:30px 0 calc(30px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .foot-in{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;align-items:flex-start}
+  footer p{margin:0;color:var(--muted-2);font-size:.9rem;max-width:62ch}
+  footer .fname{color:var(--ink);font-weight:800;font-size:1rem}
+
+  @media (max-width: 860px){
+    .hero-in{grid-template-columns:1fr;padding:44px 0 40px}
+    .grid{grid-template-columns:1fr}
+    .about-grid{grid-template-columns:1fr}
+    .nav a{padding:10px 8px;font-size:.88rem}
+    .brand span.name{display:none}
+  }
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#top" aria-label="Niko Wennerberg portfolio, back to top">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#e0b83e" stroke-width="2"/><circle cx="16" cy="16" r="3.4" fill="#e0b83e"/><ellipse cx="16" cy="16" rx="14" ry="5.5" fill="none" stroke="#5ec8d8" stroke-width="1.6" transform="rotate(-24 16 16)"/></svg>
+      <span class="name">Niko Wennerberg</span>
+    </a>
+    <nav class="nav" aria-label="Portfolio sections">
+      <a href="#projects">Projects</a>
+      <a href="#aerospace">Aerospace</a>
+      <a href="#daily">Daily Apps</a>
+      <a href="#about">About</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero" id="top">
+  <div class="stars" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <div>
+      <h1>Niko <span class="gold">Wennerberg</span></h1>
+      <p class="role">High school junior building software for aerospace, sport, and everyday life</p>
+      <p class="lede">I am a junior at Freedom High School in Chantilly, Virginia, aiming for a career in aerospace engineering and military aviation. I build Python apps that solve real problems: analysing soccer match video, simulating a rocket flight, predicting satellite passes, and splitting a dinner check down to the exact cent.</p>
+      <div class="hero-cta">
+        <a class="btn primary" href="#projects">See the projects</a>
+        <a class="btn" href="#about">About me</a>
+      </div>
+      <div class="hero-stats">
+        <div class="hstat"><div class="num">6</div><div class="lbl">Projects in this portfolio</div></div>
+        <div class="hstat"><div class="num">3</div><div class="lbl">Aerospace and sports tools</div></div>
+        <div class="hstat"><div class="num">3</div><div class="lbl">Daily problem apps</div></div>
+      </div>
+    </div>
+    <div class="orbit-card" aria-hidden="true">
+      <svg viewBox="0 0 320 240" role="img" aria-label="Stylised orbit diagram">
+        <circle cx="160" cy="120" r="34" fill="#16233c" stroke="#5ec8d8" stroke-width="1.5"/>
+        <path d="M134 108 a30 30 0 0 1 40 -14" fill="none" stroke="#2c4a7c" stroke-width="7" stroke-linecap="round"/>
+        <path d="M128 128 a34 34 0 0 0 44 12" fill="none" stroke="#274a34" stroke-width="7" stroke-linecap="round"/>
+        <ellipse cx="160" cy="120" rx="140" ry="52" fill="none" stroke="#e0b83e" stroke-width="1.6" stroke-dasharray="5 6" transform="rotate(-18 160 120)"/>
+        <ellipse cx="160" cy="120" rx="118" ry="86" fill="none" stroke="#3a4c73" stroke-width="1.2" transform="rotate(14 160 120)"/>
+        <g transform="rotate(-18 160 120)"><circle cx="300" cy="120" r="5" fill="#e0b83e"/><rect x="306" y="114" width="16" height="4" rx="2" fill="#5ec8d8" transform="rotate(24 314 116)"/><rect x="290" y="124" width="16" height="4" rx="2" fill="#5ec8d8" transform="rotate(24 298 126)"/></g>
+        <circle cx="52" cy="196" r="3" fill="#eef2f8"/>
+        <circle cx="272" cy="34" r="2.4" fill="#eef2f8"/>
+        <circle cx="36" cy="52" r="2" fill="#eef2f8"/>
+      </svg>
+      <p class="cap">The through line in my work: model something real, measure it, and make the result easy to understand.</p>
+    </div>
+  </div>
+</div>
+
+<div class="skills-band">
+  <div class="wrap skills-in" aria-label="Skills">
+    <span class="skills-label">Skills</span>
+    <span class="pill hot">Python</span>
+    <span class="pill">Java</span>
+    <span class="pill">HTML</span>
+    <span class="pill">Flask</span>
+    <span class="pill">OpenCV</span>
+    <span class="pill">NumPy</span>
+    <span class="pill">SGP4</span>
+    <span class="pill">CAD</span>
+    <span class="pill">Object oriented programming</span>
+  </div>
+</div>
+
+<main class="wrap">
+
+  <section class="block" id="projects">
+    <div class="sec-head">
+      <div>
+        <div class="sec-index">PROJECTS</div>
+        <h2 class="sec-title">Everything in one place</h2>
+        <p class="sec-sub">Six projects, each one built to solve a specific problem. Five are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between the two groups.</p>
+      </div>
+    </div>
+    <div class="filters" role="group" aria-label="Filter projects">
+      <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">All projects</button>
+      <button type="button" class="filter-btn" data-filter="aero" aria-pressed="false">Aerospace and Sports Analytics</button>
+      <button type="button" class="filter-btn" data-filter="daily" aria-pressed="false">Daily Problem Apps</button>
+    </div>
+  </section>
+
+  <section class="block" id="aerospace" data-group-section="aero" style="padding-top:26px">
+    <div class="sec-head">
+      <div>
+        <div class="sec-index">GROUP 01</div>
+        <h2 class="sec-title">Aerospace and Sports Analytics</h2>
+        <p class="sec-sub">The engineering side: physics simulation, orbital mechanics, and computer vision applied to the sport I play.</p>
+      </div>
+    </div>
+
+    <div class="grid">
+
+      <!-- 1. Pitch Replay -->
+      <article class="card wide" data-group="aero">
+        <div class="card-top">
+          <div>
+            <div class="cat">Computer Vision / Sports Analytics</div>
+            <h3>Pitch Replay Stats</h3>
+          </div>
+          <span class="badge">In active development</span>
+        </div>
+        <p>Pitch Replay is my computer vision project for soccer match video. It detects players in each frame and maps them onto a 2D pitch using a <strong>homography transform</strong>, then estimates distance covered, top speed, heatmaps, space control, team width and length, defensive line height, and possession, with match events tagged by hand and results exportable to CSV. The current version calibrates from visible pitch landmarks, such as the halfway line and the penalty box, instead of the four corners, because the corners are out of frame in most real match footage.</p>
+        <div class="visual">
+          <canvas id="pitchCanvas" width="980" height="440" aria-label="Animated demo of players moving on a 2D pitch map"></canvas>
+          <p class="vcap">Simulated illustration of the 2D pitch map. These dots are not real tracked players. They show how tracked positions would appear on the map once a video is analysed. Press pause to freeze the frame.</p>
+          <div class="row-btns" style="margin-top:10px">
+            <button type="button" class="btn small" id="pitchToggle">Pause demo</button>
+            <span class="mono" id="pitchReadout" style="font-size:.85rem;color:var(--muted)">Match clock 00:00</span>
+          </div>
+        </div>
+        <ul class="feat">
+          <li><b>Full match fast mode.</b> A 40 minute video is sampled at 2 frames per second and processed at 960 px wide, using a median background model to find players faster.</li>
+          <li><b>Progress you can see.</b> A progress bar with frame count, time estimate, and a cancel button, so a long analysis never looks frozen.</li>
+          <li><b>Team shape metrics.</b> Space control, team width and length, and line height come from the spread of tracked positions across the pitch.</li>
+          <li><b>CSV export.</b> Per player and per team numbers export for closer analysis after the match.</li>
+        </ul>
+        <div class="honest"><b>Current status, honestly:</b> the built in demo simulation works, and full match fast mode was tested on a synthetic match. On my own real 40 minute video, the original corner based setup failed because the pitch corners are not visible in the footage, and the heatmap and stats did not display. The current version fixes that setup with landmark calibration, the heatmap on by default, and on screen diagnostics, and it passed a test on a synthetic zoomed clip that shows only part of the pitch. Verification on my real match is still in progress. Tracking stats such as distance and speed are estimates from video, and event counts like shots and tackles are tagged manually by the user, not detected automatically.</div>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">OpenCV</span><span class="tag">NumPy</span><span class="tag">HTML</span><span class="tag">Homography</span>
+        </div>
+      </article>
+
+      <!-- 2. Rocket -->
+      <article class="card" data-group="aero">
+        <div class="card-top">
+          <div>
+            <div class="cat">Physics Simulation</div>
+            <h3>Rocket Flight Simulator</h3>
+          </div>
+        </div>
+        <p>Set a rocket's dry mass, propellant, thrust, burn time, diameter, drag, and launch angle, then fly it. The simulator models thrust, propellant mass loss, gravity, air density that thins with altitude, aerodynamic drag, the coast phase, and parachute descent.</p>
+        <ul class="feat">
+          <li><b>Outputs</b> apogee, max speed, range, flight time, and thrust to weight ratio.</li>
+          <li><b>Flight path chart</b> drawn from the simulated trajectory, plus CSV export of the flight data.</li>
+          <li><b>Tested default rocket</b> reached <b>215.5 m apogee</b> and <b>250 km/h max speed</b> in the Python version.</li>
+        </ul>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span><span class="tag">Numerical integration</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="rocketDemo" aria-expanded="false">Try the mini simulator</button>
+          <div class="demo-panel" id="rocketDemo" hidden>
+            <h4>Mini rocket simulator</h4>
+            <p class="dsub">A simplified version of the same physics, running in your browser. Change the inputs and launch.</p>
+            <div class="field-grid">
+              <div class="field"><label for="rkDry">Dry mass (kg)</label><input id="rkDry" type="number" step="0.1" min="0.2" value="1.2" /></div>
+              <div class="field"><label for="rkProp">Propellant (kg)</label><input id="rkProp" type="number" step="0.05" min="0" value="0.35" /></div>
+              <div class="field"><label for="rkThrust">Thrust (N)</label><input id="rkThrust" type="number" step="1" min="1" value="85" /></div>
+              <div class="field"><label for="rkBurn">Burn time (s)</label><input id="rkBurn" type="number" step="0.1" min="0.2" value="2.4" /></div>
+              <div class="field"><label for="rkCd">Drag coefficient</label><input id="rkCd" type="number" step="0.05" min="0" value="0.45" /></div>
+              <div class="field"><label for="rkAngle">Launch angle (deg)</label><input id="rkAngle" type="number" step="1" min="45" max="90" value="90" /></div>
+            </div>
+            <button type="button" class="btn primary small" id="rkLaunch">Launch</button>
+            <div class="visual" style="margin-top:14px">
+              <canvas id="rkChart" width="520" height="240" aria-label="Rocket flight path chart"></canvas>
+            </div>
+            <div class="out-grid">
+              <div class="out"><div class="v" id="rkApogee">...</div><div class="k">Apogee</div></div>
+              <div class="out"><div class="v" id="rkSpeed">...</div><div class="k">Max speed</div></div>
+              <div class="out"><div class="v" id="rkRange">...</div><div class="k">Range</div></div>
+              <div class="out"><div class="v" id="rkTime">...</div><div class="k">Flight time</div></div>
+              <div class="out teal"><div class="v" id="rkTW">...</div><div class="k">Thrust to weight</div></div>
+            </div>
+            <p class="demo-note">Simplified model: constant thrust, standard gravity, and air density falling with altitude. The full Python version adds the parachute descent phase and CSV export.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- 3. Satellite -->
+      <article class="card" data-group="aero">
+        <div class="card-top">
+          <div>
+            <div class="cat">Orbital Mechanics</div>
+            <h3>Satellite Tracker</h3>
+          </div>
+        </div>
+        <p>Tracks five satellites, the <strong>ISS, NOAA 19, Terra, Aqua, and Suomi NPP</strong>, using live orbital data from CelesTrak propagated with the SGP4 model. It plots each satellite's ground track and shows latitude, longitude, altitude, speed, and elevation as seen from Chantilly, Virginia.</p>
+        <div class="visual">
+          <svg viewBox="0 0 520 250" role="img" aria-label="Illustrative world map with a satellite ground track">
+            <rect x="1" y="1" width="518" height="248" rx="8" fill="#0a1424"/>
+            <g stroke="#1d2c47" stroke-width="1">
+              <path d="M65 0 V250 M130 0 V250 M195 0 V250 M260 0 V250 M325 0 V250 M390 0 V250 M455 0 V250"/>
+              <path d="M0 50 H520 M0 100 H520 M0 150 H520 M0 200 H520"/>
+            </g>
+            <g fill="#22365a">
+              <path d="M58 62 l38 -10 30 8 -6 22 14 10 -12 16 -30 4 -22 -12 -14 -18 z"/>
+              <path d="M118 128 l22 -6 10 14 -8 30 -14 22 -10 -20 -4 -26 z"/>
+              <path d="M238 52 l52 -8 34 10 -4 18 20 8 -16 14 -44 2 -30 -12 -12 -18 z"/>
+              <path d="M258 108 l26 2 10 22 -10 26 -18 -4 -10 -24 z"/>
+              <path d="M330 128 l34 -8 30 12 -6 16 -36 4 -20 -10 z"/>
+              <path d="M408 176 l26 -4 12 10 -16 12 -20 -6 z"/>
+            </g>
+            <path d="M0 168 C 70 96, 140 84, 210 128 S 360 208, 430 150 S 500 92, 520 104" fill="none" stroke="#e0b83e" stroke-width="2.2"/>
+            <path d="M0 190 C 70 118, 140 106, 210 150 S 360 230, 430 172 S 500 114, 520 126" fill="none" stroke="#3a4c73" stroke-width="1.4" stroke-dasharray="4 5"/>
+            <circle cx="316" cy="182" r="5" fill="#e0b83e"/>
+            <circle cx="128" cy="96" r="3.4" fill="#5ec8d8"/>
+            <text x="330" y="176" fill="#f3d67a" font-size="12" font-family="JetBrains Mono, monospace">ISS track</text>
+            <text x="96" y="82" fill="#a3b0c2" font-size="11" font-family="JetBrains Mono, monospace">Chantilly, VA</text>
+          </svg>
+          <p class="vcap">Illustrative ground track. Positions on this page are a drawing, not live data.</p>
+        </div>
+        <ul class="feat">
+          <li><b>Pass predictions</b> for passes rising above 10 degrees elevation over Chantilly.</li>
+          <li><b>Real orbital math.</b> The Python app fetches current TLE data from CelesTrak and propagates it with SGP4. Live data was verified during testing.</li>
+        </ul>
+        <div class="honest"><b>Why no live positions here?</b> This portfolio page is static, so it cannot fetch fresh orbital data. The downloadable Python version is the one that tracks satellites live.</div>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">SGP4</span><span class="tag">CelesTrak TLE data</span><span class="tag">HTML</span>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <section class="block" id="daily" data-group-section="daily" style="padding-top:30px">
+    <div class="sec-head">
+      <div>
+        <div class="sec-index">GROUP 02</div>
+        <h2 class="sec-title">Daily Problem Apps</h2>
+        <p class="sec-sub">Smaller tools built around problems I actually run into: splitting checks with friends, getting enough sleep on school nights, and eating enough to gain muscle. Each one has a working mini demo below it.</p>
+      </div>
+    </div>
+
+    <div class="grid">
+
+      <!-- 4. Check Splitter -->
+      <article class="card" data-group="daily">
+        <div class="card-top">
+          <div>
+            <div class="cat">Everyday Money</div>
+            <h3>Check Splitter</h3>
+          </div>
+        </div>
+        <p>An itemized way to split a restaurant check. Add what each person ordered, mark items shared by the table, and the app splits tax and tip in proportion to what each person actually ordered, applies any discount, and works out who owes whom.</p>
+        <ul class="feat">
+          <li><b>Exact cent rounding,</b> so the split always adds up to the real total.</li>
+          <li><b>Settle up list,</b> a copyable group chat summary, and CSV export.</li>
+          <li><b>Handles the awkward cases:</b> shared appetizers, one person paying the whole check, and discounts.</li>
+        </ul>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="splitDemo" aria-expanded="false">Try the mini splitter</button>
+          <div class="demo-panel" id="splitDemo" hidden>
+            <h4>Mini check splitter</h4>
+            <p class="dsub">A sample dinner for three. Edit a price or change who an item belongs to, then split it.</p>
+            <table class="mini" aria-label="Sample check items">
+              <thead><tr><th>Item</th><th>Belongs to</th><th class="num">Price</th></tr></thead>
+              <tbody id="splitRows"></tbody>
+            </table>
+            <div class="field-grid" style="margin-top:14px">
+              <div class="field"><label for="spTax">Tax (%)</label><input id="spTax" type="number" step="0.1" min="0" value="6" /></div>
+              <div class="field"><label for="spTip">Tip (%)</label><input id="spTip" type="number" step="0.5" min="0" value="18" /></div>
+              <div class="field"><label for="spPayer">Who paid the check?</label>
+                <select id="spPayer"><option>Niko</option><option>Alex</option><option>Sam</option></select>
+              </div>
+            </div>
+            <button type="button" class="btn primary small" id="spCalc">Split the check</button>
+            <div id="splitResults"></div>
+            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Sleep -->
+      <article class="card" data-group="daily">
+        <div class="card-top">
+          <div>
+            <div class="cat">Health and Recovery</div>
+            <h3>Sleep Calculator</h3>
+          </div>
+        </div>
+        <p>Works backwards from your wake up time using 90 minute sleep cycles, plus time to fall asleep, to give bedtimes that land at the end of a full cycle. Built for school nights, early practices, and meet days.</p>
+        <ul class="feat">
+          <li><b>Teen recommendation built in.</b> For a 6:30 AM wake up, it recommends a <b>9:15 PM bedtime</b> for a full 9 hours.</li>
+          <li><b>A full evening plan:</b> wind down time, screen dimming time, and a caffeine cutoff.</li>
+          <li><b>Sleep log</b> in the full app tracks your weekly average and a rested score.</li>
+        </ul>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="sleepDemo" aria-expanded="false">Try the mini calculator</button>
+          <div class="demo-panel" id="sleepDemo" hidden>
+            <h4>Mini sleep calculator</h4>
+            <p class="dsub">Pick a wake up time. Bedtimes assume 15 minutes to fall asleep.</p>
+            <div class="field-grid">
+              <div class="field"><label for="slWake">Wake up time</label><input id="slWake" type="time" value="06:30" /></div>
+            </div>
+            <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
+            <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
+            <p class="demo-note" id="sleepPlan"></p>
+          </div>
+        </div>
+      </article>
+
+      <!-- 6. Macros -->
+      <article class="card wide" data-group="daily">
+        <div class="card-top">
+          <div>
+            <div class="cat">Nutrition and Training</div>
+            <h3>Muscle Macro Planner</h3>
+          </div>
+          <span class="badge">Built for my own training</span>
+        </div>
+        <p>I built this to plan my own lean bulk, from about 160 lb toward 175 lb for soccer, swimming, and academy fitness prep. It estimates maintenance calories with the <strong>Mifflin St Jeor equation</strong> and activity level, adds a modest surplus for lean gain, and breaks the day into calories, protein, carbs, fat, and per meal targets with a realistic timeline.</p>
+        <ul class="feat">
+          <li><b>Example plan at my defaults:</b> about <b>3,349 calories</b> a day, with <b>158 g protein</b>, <b>470 g carbs</b>, and <b>93 g fat</b>.</li>
+          <li><b>Deliberately slow gain:</b> about 0.35 lb per week reaches 175 lb in roughly <b>43 weeks</b>, which keeps most of the gain usable muscle instead of fat.</li>
+          <li><b>Per meal targets</b> across four meals, so the daily number turns into actual plates of food.</li>
+        </ul>
+        <div class="honest"><b>Estimate, not a prescription:</b> the numbers are a starting point. The app tells you to compare your weekly average weight against the target rate and adjust by about 150 calories if the trend is off for two weeks.</div>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span><span class="tag">Mifflin St Jeor</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="macroDemo" aria-expanded="false">Try the mini planner</button>
+          <div class="demo-panel" id="macroDemo" hidden>
+            <h4>Mini macro planner</h4>
+            <p class="dsub">Defaults are my own starting point. Change any value and recalculate.</p>
+            <div class="field-grid">
+              <div class="field"><label for="mcWeight">Current weight (lb)</label><input id="mcWeight" type="number" step="1" min="80" value="160" /></div>
+              <div class="field"><label for="mcGoal">Goal weight (lb)</label><input id="mcGoal" type="number" step="1" min="80" value="175" /></div>
+              <div class="field"><label for="mcHeight">Height (inches)</label><input id="mcHeight" type="number" step="0.5" min="48" value="70" /></div>
+              <div class="field"><label for="mcAge">Age</label><input id="mcAge" type="number" step="1" min="13" value="17" /></div>
+              <div class="field"><label for="mcActivity">Activity level</label>
+                <select id="mcActivity">
+                  <option value="1.2">Sedentary, 1.2</option>
+                  <option value="1.375">Light, 1.375</option>
+                  <option value="1.55">Moderate, 1.55</option>
+                  <option value="1.725">Active, 1.725</option>
+                  <option value="1.805" selected>Athlete, 1.805</option>
+                </select>
+              </div>
+              <div class="field"><label for="mcMeals">Meals per day</label><input id="mcMeals" type="number" step="1" min="1" max="8" value="4" /></div>
+            </div>
+            <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
+            <div class="out-grid" id="macroResults"></div>
+            <p class="demo-note" id="macroNote"></p>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <section class="block" id="about" style="padding-top:36px">
+    <div class="sec-head">
+      <div>
+        <div class="sec-index">ABOUT</div>
+        <h2 class="sec-title">About Niko</h2>
+      </div>
+    </div>
+    <div class="about-grid">
+      <div class="about-card">
+        <h3>Where I am headed</h3>
+        <p>I am a <strong>junior at Freedom High School</strong> in Loudoun County, Virginia, working toward an appointment to a U.S. service academy, the Naval Academy, the Air Force Academy, or West Point, with the goal of becoming a military pilot. My intended major is <strong>aerospace or mechanical engineering</strong>.</p>
+        <p>I learn best by building. Every project on this page started as a question I could not answer with the tools I had: how far did I actually run in that match, when will the space station pass over my house, what do I actually need to eat to get stronger. Writing the software was how I got the answer.</p>
+        <p>These are projects I am <strong>building and testing</strong>, not commercial products. I would rather show real, working tools with honest limits than polished claims I cannot back up.</p>
+      </div>
+      <div class="about-card">
+        <h3>What I focus on</h3>
+        <ul class="focus-list">
+          <li>
+            <span class="fi" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#e0b83e" stroke-width="2"><path d="M22 2 L11 13 M22 2 l-7 20 -4 -9 -9 -4 z"/></svg></span>
+            <span class="ft"><b>Aerospace engineering</b><span>Flight physics, orbital mechanics, and how aircraft and spacecraft actually work.</span></span>
+          </li>
+          <li>
+            <span class="fi" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#e0b83e" stroke-width="2"><path d="M8 6 l-6 6 6 6 M16 6 l6 6 -6 6"/></svg></span>
+            <span class="ft"><b>Python, Java, and HTML</b><span>Flask apps, OpenCV computer vision, and numerical simulation.</span></span>
+          </li>
+          <li>
+            <span class="fi" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#e0b83e" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7 v5 l3 3"/></svg></span>
+            <span class="ft"><b>Tools people actually use</b><span>If an app does not solve a problem in my week, it does not stay on this page.</span></span>
+          </li>
+          <li>
+            <span class="fi" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#e0b83e" stroke-width="2"><path d="M12 22 s8 -4 8 -10 V5 l-8 -3 -8 3 v7 c0 6 8 10 8 10 z"/></svg></span>
+            <span class="ft"><b>Leadership and service</b><span>Founder and president of Freedom's Military Leadership and Pathways Club, varsity swim captain, and a competitive travel soccer player.</span></span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot-in">
+    <div>
+      <p class="fname">Niko Wennerberg</p>
+      <p>Chantilly, Virginia. Project portfolio for resume and application review. Each project above was designed and built by me, and the demos on this page are simplified versions of the full Python apps.</p>
+    </div>
+    <div>
+      <p class="mono" style="font-size:.85rem">Python / Java / HTML<br/>Aerospace and everyday tools</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function fmt(n, d){ return n.toLocaleString("en-US", {minimumFractionDigits: d||0, maximumFractionDigits: d||0}); }
+  function money(n){ return "$" + n.toFixed(2); }
+
+  /* ---------- Filters ---------- */
+  var filterBtns = document.querySelectorAll(".filter-btn");
+  var cards = document.querySelectorAll(".card[data-group]");
+  var sections = document.querySelectorAll("[data-group-section]");
+  filterBtns.forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var f = btn.getAttribute("data-filter");
+      filterBtns.forEach(function(b){ b.setAttribute("aria-pressed", b === btn ? "true" : "false"); });
+      cards.forEach(function(c){ c.hidden = !(f === "all" || c.getAttribute("data-group") === f); });
+      sections.forEach(function(s){ s.style.display = (f === "all" || s.getAttribute("data-group-section") === f) ? "" : "none"; });
+      if (f !== "all") {
+        var target = document.querySelector('[data-group-section="' + f + '"]');
+        if (target) target.scrollIntoView({behavior:"smooth", block:"start"});
+      }
+    });
+  });
+
+  /* ---------- Demo toggles ---------- */
+  document.querySelectorAll(".demo-toggle").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var panel = $(btn.getAttribute("data-target"));
+      var open = panel.hidden;
+      panel.hidden = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.textContent = open ? btn.textContent.replace("Try", "Hide") : btn.textContent.replace("Hide", "Try");
+      if (open && panel.id === "rocketDemo") runRocket();
+      if (open && panel.id === "sleepDemo") runSleep();
+      if (open && panel.id === "macroDemo") runMacro();
+    });
+  });
+
+  /* ---------- Pitch Replay animated demo ---------- */
+  var pitch = $("pitchCanvas"), pctx = pitch.getContext("2d");
+  var players = [];
+  var teams = ["#e0b83e", "#5ec8d8"];
+  for (var i = 0; i < 22; i++) {
+    players.push({
+      x: 60 + Math.random() * 860, y: 50 + Math.random() * 340,
+      vx: (Math.random() - 0.5) * 1.7, vy: (Math.random() - 0.5) * 1.7,
+      team: i < 11 ? 0 : 1, dist: 0
+    });
+  }
+  var ball = { x: 490, y: 220, vx: 2.2, vy: 1.1 };
+  var pitchRunning = true, clockSec = 0, lastTick = Date.now();
+  function drawPitch(){
+    var W = pitch.width, H = pitch.height;
+    pctx.fillStyle = "#0d2b1a"; pctx.fillRect(0, 0, W, H);
+    pctx.fillStyle = "#103620";
+    for (var s = 0; s < 8; s++) { if (s % 2 === 0) pctx.fillRect(s * W / 8, 0, W / 8, H); }
+    pctx.strokeStyle = "rgba(255,255,255,.75)"; pctx.lineWidth = 2;
+    pctx.strokeRect(28, 28, W - 56, H - 56);
+    pctx.beginPath(); pctx.moveTo(W / 2, 28); pctx.lineTo(W / 2, H - 28); pctx.stroke();
+    pctx.beginPath(); pctx.arc(W / 2, H / 2, 52, 0, Math.PI * 2); pctx.stroke();
+    pctx.strokeRect(28, H / 2 - 78, 92, 156); pctx.strokeRect(W - 120, H / 2 - 78, 92, 156);
+    pctx.strokeRect(28, H / 2 - 36, 36, 72); pctx.strokeRect(W - 64, H / 2 - 36, 36, 72);
+    players.forEach(function(p){
+      pctx.beginPath(); pctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+      pctx.fillStyle = teams[p.team]; pctx.fill();
+      pctx.lineWidth = 2; pctx.strokeStyle = "#08130c"; pctx.stroke();
+    });
+    pctx.beginPath(); pctx.arc(ball.x, ball.y, 5, 0, Math.PI * 2);
+    pctx.fillStyle = "#ffffff"; pctx.fill();
+  }
+  function stepPitch(){
+    if (pitchRunning) {
+      var now = Date.now();
+      if (now - lastTick > 1000) { clockSec += Math.round((now - lastTick) / 1000); lastTick = now; }
+      players.forEach(function(p){
+        p.vx += (Math.random() - 0.5) * 0.24; p.vy += (Math.random() - 0.5) * 0.24;
+        var sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy), max = 1.9;
+        if (sp > max) { p.vx = p.vx / sp * max; p.vy = p.vy / sp * max; }
+        p.x += p.vx; p.y += p.vy; p.dist += Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+        if (p.x < 40 || p.x > pitch.width - 40) p.vx *= -1;
+        if (p.y < 40 || p.y > pitch.height - 40) p.vy *= -1;
+        p.x = Math.max(36, Math.min(pitch.width - 36, p.x));
+        p.y = Math.max(36, Math.min(pitch.height - 36, p.y));
+      });
+      ball.x += ball.vx; ball.y += ball.vy;
+      if (ball.x < 36 || ball.x > pitch.width - 36) ball.vx *= -1;
+      if (ball.y < 36 || ball.y > pitch.height - 36) ball.vy *= -1;
+      var total = players.reduce(function(a, p){ return a + p.dist; }, 0);
+      var mm = String(Math.floor(clockSec / 60)).padStart(2, "0"), ss = String(clockSec % 60).padStart(2, "0");
+      $("pitchReadout").textContent = "Match clock " + mm + ":" + ss + "  /  combined distance (illustrative) " + fmt(total * 2.1) + " m";
+    }
+    drawPitch();
+    requestAnimationFrame(stepPitch);
+  }
+  drawPitch();
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) { requestAnimationFrame(stepPitch); }
+  else { pitchRunning = false; $("pitchToggle").textContent = "Play demo"; }
+  $("pitchToggle").addEventListener("click", function(){
+    pitchRunning = !pitchRunning;
+    lastTick = Date.now();
+    this.textContent = pitchRunning ? "Pause demo" : "Play demo";
+  });
+
+  /* ---------- Rocket mini simulator ---------- */
+  function runRocket(){
+    var dry = parseFloat($("rkDry").value) || 1.2;
+    var prop = parseFloat($("rkProp").value) || 0;
+    var thrust = parseFloat($("rkThrust").value) || 85;
+    var burn = parseFloat($("rkBurn").value) || 2.4;
+    var cd = parseFloat($("rkCd").value) || 0;
+    var ang = (parseFloat($("rkAngle").value) || 90) * Math.PI / 180;
+    var area = Math.PI * Math.pow(0.075 / 2, 2) * 100; /* 7.5 cm diameter body, scaled for the mini model */
+    area = 0.0044;
+    var dt = 0.02, t = 0, x = 0, y = 0;
+    var vx = 0, vy = 0, mass = dry + prop, maxV = 0, apogee = 0;
+    var pts = [[0, 0]];
+    var tw = thrust / ((dry + prop) * 9.81);
+    var guard = 0;
+    while (guard++ < 20000) {
+      var burning = t < burn && prop > 0;
+      var mdot = burning ? (parseFloat($("rkProp").value) || 0) / burn : 0;
+      var m = dry + Math.max(0, (parseFloat($("rkProp").value) || 0) - mdot * t);
+      var rho = 1.225 * Math.exp(-y / 8500);
+      var v = Math.sqrt(vx * vx + vy * vy);
+      var drag = 0.5 * rho * v * v * cd * area;
+      var ax = 0, ay = -9.81;
+      if (burning) { ax += (thrust / m) * Math.cos(ang); ay += (thrust / m) * Math.sin(ang); }
+      if (v > 0.01) { ax += -(drag / m) * (vx / v); ay += -(drag / m) * (vy / v); }
+      if (t === 0 && tw <= 1 && Math.sin(ang) > 0.9) { ay = Math.max(ay, 0.2); }
+      vx += ax * dt; vy += ay * dt; x += vx * dt; y += vy * dt; t += dt;
+      if (y > apogee) apogee = y;
+      if (v > maxV) maxV = v;
+      if (Math.round(t / dt) % 12 === 0) pts.push([x, y]);
+      if (t > 1 && y <= 0) { y = 0; break; }
+    }
+    pts.push([x, 0]);
+    $("rkApogee").textContent = fmt(apogee, 1) + " m";
+    $("rkSpeed").textContent = fmt(maxV * 3.6, 0) + " km/h";
+    $("rkRange").textContent = fmt(Math.abs(x), 1) + " m";
+    $("rkTime").textContent = fmt(t, 1) + " s";
+    $("rkTW").textContent = tw.toFixed(2);
+    var cv = $("rkChart"), c = cv.getContext("2d");
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.fillStyle = "#0a1424"; c.fillRect(0, 0, cv.width, cv.height);
+    c.strokeStyle = "#1d2c47"; c.lineWidth = 1;
+    for (var gx = 0; gx <= cv.width; gx += 52) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, cv.height); c.stroke(); }
+    for (var gy = 0; gy <= cv.height; gy += 40) { c.beginPath(); c.moveTo(0, gy); c.lineTo(cv.width, gy); c.stroke(); }
+    var maxX = Math.max.apply(null, pts.map(function(p){ return p[0]; }).concat([10]));
+    var maxY = Math.max(apogee * 1.15, 10);
+    var pad = 16;
+    function sx(px){ return pad + (px / maxX) * (cv.width - pad * 2); }
+    function sy(py){ return cv.height - pad - (py / maxY) * (cv.height - pad * 2); }
+    c.beginPath();
+    pts.forEach(function(p, idx){ if (idx === 0) c.moveTo(sx(p[0]), sy(Math.max(p[1], 0))); else c.lineTo(sx(p[0]), sy(Math.max(p[1], 0))); });
+    c.strokeStyle = "#e0b83e"; c.lineWidth = 2.4; c.stroke();
+    c.beginPath(); c.moveTo(pad, cv.height - pad); c.lineTo(cv.width - pad, cv.height - pad);
+    c.strokeStyle = "#5ec8d8"; c.lineWidth = 1.6; c.stroke();
+    c.fillStyle = "#a3b0c2"; c.font = "11px JetBrains Mono, monospace";
+    c.fillText("ground", pad + 4, cv.height - pad - 6);
+    c.fillText("apogee " + fmt(apogee, 0) + " m", pad + 4, pad + 4);
+  }
+  $("rkLaunch").addEventListener("click", runRocket);
+
+  /* ---------- Check Splitter mini demo ---------- */
+  var splitItems = [
+    { name: "Burger and fries", who: "Niko", price: 16.50 },
+    { name: "Chicken sandwich", who: "Alex", price: 14.25 },
+    { name: "Pasta bowl", who: "Sam", price: 15.75 },
+    { name: "Shared wings (table)", who: "Shared", price: 12.00 },
+    { name: "Lemonade", who: "Niko", price: 4.50 },
+    { name: "Iced tea", who: "Alex", price: 3.75 }
+  ];
+  var people = ["Niko", "Alex", "Sam"];
+  function renderSplitRows(){
+    var tb = $("splitRows"); tb.innerHTML = "";
+    splitItems.forEach(function(item, idx){
+      var tr = document.createElement("tr");
+      var tdName = document.createElement("td"); tdName.textContent = item.name;
+      var tdWho = document.createElement("td");
+      var sel = document.createElement("select");
+      sel.setAttribute("aria-label", "Who ordered " + item.name);
+      ["Niko", "Alex", "Sam", "Shared"].forEach(function(p){
+        var o = document.createElement("option"); o.textContent = p; o.value = p;
+        if (p === item.who) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function(){ splitItems[idx].who = sel.value; });
+      tdWho.appendChild(sel);
+      var tdPrice = document.createElement("td"); tdPrice.className = "num";
+      var inp = document.createElement("input");
+      inp.type = "number"; inp.step = "0.25"; inp.min = "0"; inp.value = item.price.toFixed(2);
+      inp.style.width = "92px"; inp.setAttribute("aria-label", "Price of " + item.name);
+      inp.addEventListener("change", function(){ splitItems[idx].price = parseFloat(inp.value) || 0; });
+      tdPrice.appendChild(inp);
+      tr.appendChild(tdName); tr.appendChild(tdWho); tr.appendChild(tdPrice);
+      tb.appendChild(tr);
+    });
+  }
+  renderSplitRows();
+  $("spCalc").addEventListener("click", function(){
+    var taxPct = parseFloat($("spTax").value) || 0;
+    var tipPct = parseFloat($("spTip").value) || 0;
+    var payer = $("spPayer").value;
+    var sub = { Niko: 0, Alex: 0, Sam: 0 };
+    splitItems.forEach(function(item){
+      if (item.who === "Shared") { people.forEach(function(p){ sub[p] += item.price / 3; }); }
+      else { sub[item.who] += item.price; }
+    });
+    var subtotal = people.reduce(function(a, p){ return a + sub[p]; }, 0);
+    var tax = subtotal * taxPct / 100, tip = subtotal * tipPct / 100;
+    var total = subtotal + tax + tip;
+    var owed = {};
+    people.forEach(function(p){ owed[p] = subtotal > 0 ? sub[p] / subtotal * total : 0; });
+    /* Exact cent rounding: fix the drift on the largest share. */
+    var rounded = {}, sumR = 0;
+    people.forEach(function(p){ rounded[p] = Math.round(owed[p] * 100) / 100; sumR += rounded[p]; });
+    var drift = Math.round((total - sumR) * 100) / 100;
+    if (drift !== 0) {
+      var largest = people.reduce(function(a, p){ return rounded[p] > rounded[a] ? p : a; }, people[0]);
+      rounded[largest] = Math.round((rounded[largest] + drift) * 100) / 100;
+    }
+    var html = '<table class="mini" aria-label="Split results"><thead><tr><th>Person</th><th class="num">Subtotal</th><th class="num">With tax and tip</th></tr></thead><tbody>';
+    people.forEach(function(p){
+      html += "<tr><td>" + p + "</td><td class='num'>" + money(sub[p]) + "</td><td class='num'>" + money(rounded[p]) + "</td></tr>";
+    });
+    html += "<tr><td><b>Total</b></td><td class='num'><b>" + money(subtotal) + "</b></td><td class='num'><b>" + money(total) + "</b></td></tr></tbody></table>";
+    html += '<ul class="settle-list">';
+    var any = false;
+    people.forEach(function(p){
+      if (p !== payer && rounded[p] > 0) { html += "<li><b>" + p + "</b> pays <b>" + payer + "</b> " + money(rounded[p]) + "</li>"; any = true; }
+    });
+    if (!any) html += "<li>No payments needed. The payer covered only their own share.</li>";
+    html += "</ul>";
+    $("splitResults").innerHTML = html;
+  });
+
+  /* ---------- Sleep Calculator mini demo ---------- */
+  function fmtTime(d){
+    var h = d.getHours(), m = d.getMinutes();
+    var ap = h >= 12 ? "PM" : "AM"; h = h % 12; if (h === 0) h = 12;
+    return h + ":" + String(m).padStart(2, "0") + " " + ap;
+  }
+  function runSleep(){
+    var val = $("slWake").value || "06:30";
+    var parts = val.split(":");
+    var wake = new Date(); wake.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
+    var cycles = [6, 5, 4];
+    var labels = { 6: "9 hours, teen recommendation", 5: "7.5 hours, solid night", 4: "6 hours, short night minimum" };
+    var html = "";
+    cycles.forEach(function(n){
+      var bed = new Date(wake.getTime() - (n * 90 + 15) * 60000);
+      html += '<div class="cycle' + (n === 6 ? " rec" : "") + '"><span class="when">' + fmtTime(bed) + '</span><span class="what">' + labels[n] + '</span>' + (n === 6 ? '<span class="rec-tag">Recommended</span>' : "") + "</div>";
+    });
+    $("sleepResults").innerHTML = html;
+    var bedRec = new Date(wake.getTime() - (6 * 90 + 15) * 60000);
+    var wind = new Date(bedRec.getTime() - 60 * 60000);
+    var screens = new Date(bedRec.getTime() - 30 * 60000);
+    var caff = new Date(wake.getTime() - 14 * 60 * 60000);
+    $("sleepPlan").textContent = "For the recommended night: start winding down at " + fmtTime(wind) + ", dim screens at " + fmtTime(screens) + ", and cut off caffeine by " + fmtTime(caff) + " the day before.";
+  }
+  $("slCalc").addEventListener("click", runSleep);
+
+  /* ---------- Muscle Macro mini demo ---------- */
+  function runMacro(){
+    var cur = parseFloat($("mcWeight").value) || 160;
+    var goal = parseFloat($("mcGoal").value) || 175;
+    var heightIn = parseFloat($("mcHeight").value) || 70;
+    var age = parseFloat($("mcAge").value) || 17;
+    var act = parseFloat($("mcActivity").value) || 1.805;
+    var meals = Math.max(1, parseInt($("mcMeals").value, 10) || 4);
+    var kg = cur * 0.453592, cm = heightIn * 2.54;
+    var bmr = 10 * kg + 6.25 * cm - 5 * age + 5;
+    var maintenance = bmr * act;
+    var gain = goal > cur, rate = gain ? 0.35 : 0.5;
+    var surplus = gain ? rate * 3500 / 7 : -rate * 3500 / 7;
+    var target = Math.round(maintenance + surplus);
+    var protein = Math.round(goal * 0.9);
+    var fat = Math.round(target * 0.25 / 9);
+    var carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4));
+    var weeks = Math.abs(goal - cur) / rate;
+    var out = [
+      ["Maintenance", fmt(Math.round(maintenance)) + " cal", false],
+      ["Daily target", fmt(target) + " cal", false],
+      ["Protein", protein + " g", true],
+      ["Carbs", carbs + " g", true],
+      ["Fat", fat + " g", true],
+      ["Per meal", fmt(Math.round(target / meals)) + " cal, " + Math.round(protein / meals) + " g protein", false],
+      ["Timeline", (isFinite(weeks) && weeks > 0) ? "about " + Math.round(weeks) + " weeks" : "at goal weight", false]
+    ];
+    $("macroResults").innerHTML = out.map(function(o){
+      return '<div class="out' + (o[2] ? " teal" : "") + '"><div class="v">' + o[1] + '</div><div class="k">' + o[0] + "</div></div>";
+    }).join("");
+    $("macroNote").textContent = "Estimate from the Mifflin St Jeor equation. Weigh in a few mornings a week, compare the weekly average with the target rate, and adjust by about 150 calories if the trend is off for two weeks in a row.";
+  }
+  $("mcCalc").addEventListener("click", runMacro);
+})();
+</script>
+</body>
+</html>
