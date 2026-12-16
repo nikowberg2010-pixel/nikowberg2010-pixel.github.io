@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign Language Translator and Air Writing</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1626;color:#eef4ff;margin:0;padding:24px}
+main{max-width:980px;margin:auto} .card{background:#101f36;border:1px solid #263b5c;border-radius:16px;padding:20px;margin:16px 0}
+button,input{font-size:1rem;padding:10px 14px;border-radius:10px;border:1px solid #35507a;background:#173057;color:#fff;cursor:pointer}
+button:hover{background:#1f4070} .stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} video{transform:scaleX(-1)} canvas{transform:scaleX(-1)}
+.big{font-size:3rem;font-weight:900} #sentence{font-size:1.6rem;min-height:2.2rem;background:#0b1626;border:1px solid #263b5c;border-radius:12px;padding:14px;word-wrap:break-word}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .muted{color:#a9bdd8} .warn{color:#f5c518}
+</style></head><body><main>
+<h1>Sign Language Translator</h1>
+<p>ASL fingerspelling A to Z plus hello, thank you, please, yes, no, and I love you. This is not full ASL grammar. Works best with one hand facing the camera, good light, and a plain background. Your browser will ask for camera permission. Video stays on your device.</p>
+<div class="row" style="margin:14px 0"><button id="tabSign">Sign mode</button><button id="tabAir">Air Writing mode</button></div>
+<div class="card">
+<div class="row">
+<button id="startCam">Start webcam</button>
+<button id="stopCam">Stop</button>
+<label>Or upload a video <input id="upload" type="file" accept="video/*"></label>
+</div>
+<p id="status" class="muted">MediaPipe loads from a CDN, so the first run needs internet. If it cannot load, the demo pose buttons below still test the classifier logic offline.</p>
+<div class="stage" id="signStage"><video id="video" playsinline muted></video><canvas id="overlay" width="960" height="540"></canvas></div>
+<div class="row" style="margin-top:14px"><div class="big" id="letter">?</div><div><div id="conf">Confidence: 0%</div><div class="muted">Hold a sign steady. It is added after it is stable, so letters do not spam.</div></div></div>
+</div>
+<div class="card" id="sentenceCard"><h2>Sentence</h2><div id="sentence"></div>
+<div class="row" style="margin-top:12px">
+<button id="space">Space</button><button id="del">Delete</button><button id="clear">Clear</button>
+<button id="speak">Speak</button><button id="download">Download transcript</button>
+</div></div>
+<div class="card">
+<div id="awAirPanel" style="display:none">
+<p>Point your index finger at the camera to put the pen down and draw capital letters in the air, left to right with gaps between letters. Open your hand or make a fist to lift the pen. Pinching thumb to index also draws. No camera? Draw with mouse or touch on the canvas.</p>
+<div style="position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:760px" id="awAirStage">
+<canvas id="awAirCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+<button id="awPenBtn">Pen: auto</button>
+<button id="awRecognize">Recognize word</button>
+<button id="awUndo">Undo stroke</button>
+<button id="awClearAir">Clear</button>
+<button id="awSpeakWord">Speak word</button></div>
+<div id="awAirWord" style="font-size:2rem;font-weight:900;min-height:2.4rem"></div>
+<div id="awAirGuesses"></div>
+<div id="awAirSuggest"></div>
+<p>Honest limits: capital letters only, drawn one word at a time with clear gaps. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown. Template matching, not a trained neural network.</p>
+</div>
+</div>
+<div class="card" id="demoCard"><h2>Offline demo poses</h2><p class="muted">No camera needed. These synthetic landmark poses run through the same classifier.</p>
+<div class="row" id="demoBtns"></div></div>
+<div class="card"><h2>Honest limits</h2>
+<p>J and Z need motion and are hard. A, S, and T look similar, and so do M and N. Full sign language also uses face, body, location, and context, and real translation needs a large training dataset. Landmark detection is MediaPipe pretrained. The classifier logic here is original.</p></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="static/classifier.js"></script>
+<script src="static/airwriting.js"></script>
+<script>
+const video=document.getElementById('video'),canvas=document.getElementById('overlay'),ctx=canvas.getContext('2d');
+const statusEl=document.getElementById('status'),letterEl=document.getElementById('letter'),confEl=document.getElementById('conf'),sentEl=document.getElementById('sentence');
+let sentence='',history=[],smoother=new SignClassifier.Smoother(10),camera=null,hands=null,uploadMode=false;
+const CONNECTIONS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function addLabel(label){
+  if(!label)return;
+  if(label.length>1){ if(sentence&&!sentence.endsWith(' '))sentence+=' '; sentence+=label+' '; }
+  else sentence+=label;
+  sentEl.textContent=sentence;
+}
+function onResults(res){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const lm=res.multiHandLandmarks&&res.multiHandLandmarks[0];
+  if(!lm){letterEl.textContent='?';confEl.textContent='Confidence: 0% (no hand found)';smoother.push('',0);return;}
+  ctx.strokeStyle='#37d67a';ctx.lineWidth=3;
+  for(const [a,b] of CONNECTIONS){ctx.beginPath();ctx.moveTo(lm[a].x*canvas.width,lm[a].y*canvas.height);ctx.lineTo(lm[b].x*canvas.width,lm[b].y*canvas.height);ctx.stroke();}
+  ctx.fillStyle='#f5c518';
+  for(const p of lm){ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,5,0,7);ctx.fill();}
+  if(window.__airHandle)window.__airHandle(lm);
+  history.push({x:lm[0].x,y:lm[0].y}); if(history.length>30)history.shift();
+  const r=SignClassifier.classify(lm,history);
+  letterEl.textContent=r.label||'?';
+  confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'%';
+  addLabel(smoother.push(r.label,r.confidence));
+}
+function makeHands(){
+  if(typeof Hands==='undefined'){statusEl.innerHTML='<span class="warn">MediaPipe CDN did not load. Check internet, then refresh. Offline demo poses still work below.</span>';return null;}
+  const h=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands/'+f});
+  h.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.6});
+  h.onResults(onResults); return h;
+}
+document.getElementById('startCam').onclick=async()=>{
+  uploadMode=false; hands=hands||makeHands(); if(!hands)return;
+  try{
+    if(typeof Camera!=='undefined'){
+      camera=new Camera(video,{onFrame:async()=>{await hands.send({image:video});},width:960,height:540});
+      await camera.start();
+    }else{
+      video.srcObject=await navigator.mediaDevices.getUserMedia({video:true}); await video.play();
+      const loop=async()=>{if(!uploadMode&&video.srcObject){await hands.send({image:video});requestAnimationFrame(loop);}}; loop();
+    }
+    statusEl.textContent='Webcam running. Hold one hand up, palm facing camera.';
+  }catch(e){statusEl.innerHTML='<span class="warn">Camera blocked or unavailable. Allow camera permission, or upload a video instead.</span>';}
+};
+document.getElementById('stopCam').onclick=()=>{
+  if(camera)camera.stop();
+  if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null;}
+  video.pause(); statusEl.textContent='Stopped.';
+};
+document.getElementById('upload').onchange=async(ev)=>{
+  const file=ev.target.files[0]; if(!file)return;
+  uploadMode=true; hands=hands||makeHands(); if(!hands)return;
+  if(camera)camera.stop();
+  video.srcObject=null; video.src=URL.createObjectURL(file); video.muted=true;
+  statusEl.textContent='Processing uploaded video frame by frame.';
+  await video.play();
+  const step=async()=>{
+    if(video.ended||video.paused){statusEl.textContent='Upload finished. Transcript is in the sentence box.';return;}
+    await hands.send({image:video});
+    if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(step); else requestAnimationFrame(step);
+  };
+  step();
+};
+document.getElementById('space').onclick=()=>{sentence+=' ';sentEl.textContent=sentence;};
+document.getElementById('del').onclick=()=>{sentence=sentence.slice(0,-1);sentEl.textContent=sentence;};
+document.getElementById('clear').onclick=()=>{sentence='';sentEl.textContent='';smoother=new SignClassifier.Smoother(10);};
+document.getElementById('speak').onclick=()=>{if(sentence.trim())speechSynthesis.speak(new SpeechSynthesisUtterance(sentence));};
+document.getElementById('download').onclick=()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([sentence],{type:'text/plain'}));a.download='sign-transcript.txt';a.click();
+};
+// Offline synthetic demo poses, same shapes as test_classifier.js
+function pose(ext){
+  const lm=new Array(21);lm[0]={x:.5,y:.92,z:0};
+  const mcpX={index:.40,middle:.48,ring:.56,pinky:.64},ids={index:5,middle:9,ring:13,pinky:17};
+  for(const name of ['index','middle','ring','pinky']){const b=ids[name],x=mcpX[name];lm[b]={x,y:.64,z:0};
+    if(ext[name]){lm[b+1]={x,y:.50,z:0};lm[b+2]={x,y:.38,z:0};lm[b+3]={x,y:.26,z:0};}
+    else{lm[b+1]={x,y:.56,z:0};lm[b+2]={x:x+.02,y:.60,z:0};lm[b+3]={x:x+.03,y:.66,z:0};}}
+  if(ext.thumb){lm[1]={x:.42,y:.78,z:0};lm[2]={x:.34,y:.70,z:0};lm[3]={x:.27,y:.60,z:0};lm[4]={x:.21,y:.48,z:0};}
+  else{lm[1]={x:.42,y:.78,z:0};lm[2]={x:.40,y:.72,z:0};lm[3]={x:.42,y:.68,z:0};lm[4]={x:.46,y:.66,z:0};}
+  return lm;
+}
+const demos={A:{thumb:1},B:{index:1,middle:1,ring:1,pinky:1},L:{thumb:1,index:1},V:{index:1,middle:1},W:{index:1,middle:1,ring:1},Y:{thumb:1,pinky:1},'I LOVE YOU':{thumb:1,index:1,pinky:1}};
+const demoBtns=document.getElementById('demoBtns');
+for(const name of Object.keys(demos)){
+  const b=document.createElement('button');b.textContent='Demo '+name;
+  b.onclick=()=>{const lm=pose(demos[name]);onResults({multiHandLandmarks:[lm]});
+    for(let i=0;i<10;i++){const r=SignClassifier.classify(lm,[]);addLabel(smoother.push(r.label,r.confidence));}};
+  demoBtns.appendChild(b);
+}
+</script>
+<script>
+(function(){
+var canvas=document.getElementById('awAirCanvas'),ctx=canvas.getContext('2d');
+var strokes=[],current=null,penMode='auto',word='';
+var wordEl=document.getElementById('awAirWord'),guessEl=document.getElementById('awAirGuesses'),sugEl=document.getElementById('awAirSuggest');
+function redraw(){ctx.clearRect(0,0,960,540);ctx.lineCap='round';ctx.lineJoin='round';
+ strokes.concat(current?[current]:[]).forEach(function(s){if(s.length<2)return;
+  ctx.strokeStyle='#37d67a';ctx.lineWidth=7;ctx.shadowColor='#37d67a';ctx.shadowBlur=16;
+  ctx.beginPath();ctx.moveTo(s[0].x,s[0].y);s.forEach(function(pt){ctx.lineTo(pt.x,pt.y);});ctx.stroke();
+  ctx.strokeStyle='#eafff2';ctx.lineWidth=2.5;ctx.shadowBlur=0;ctx.stroke();});}
+function penDown(x,y){if(!current){current=[{x:x,y:y}];}else current.push({x:x,y:y});redraw();}
+function penUp(){if(current&&current.length>1)strokes.push(current);current=null;redraw();}
+window.__airHandle=function(lm){
+ if(!window.__airActive)return;
+ var f=SignClassifier.features(lm),e=f.ext;
+ var pointing=e.index&&!e.middle&&!e.ring;
+ var pinch=f.pinch<0.38;
+ var x=lm[8].x*960,y=lm[8].y*540;
+ if(penMode==='down'||(penMode==='auto'&&(pointing||pinch)))penDown(x,y);
+ else penUp();
+};
+function pos(ev){var r=canvas.getBoundingClientRect();return {x:(ev.clientX-r.left)*960/r.width,y:(ev.clientY-r.top)*540/r.height};}
+var mouseDown=false;
+canvas.addEventListener('pointerdown',function(ev){mouseDown=true;var p=pos(ev);penDown(p.x,p.y);});
+canvas.addEventListener('pointermove',function(ev){if(mouseDown){var p=pos(ev);penDown(p.x,p.y);}});
+canvas.addEventListener('pointerup',function(){mouseDown=false;penUp();});
+canvas.addEventListener('pointerleave',function(){if(mouseDown){mouseDown=false;penUp();}});
+document.getElementById('awPenBtn').onclick=function(){
+ penMode=penMode==='auto'?'down':(penMode==='down'?'up':'auto');
+ this.textContent='Pen: '+penMode; if(penMode==='up')penUp();};
+document.getElementById('awUndo').onclick=function(){strokes.pop();redraw();};
+document.getElementById('awClearAir').onclick=function(){strokes=[];current=null;word='';wordEl.textContent='';guessEl.innerHTML='';sugEl.innerHTML='';redraw();};
+document.getElementById('awRecognize').onclick=function(){
+ penUp();
+ if(!strokes.length){wordEl.textContent='Draw something first';return;}
+ var r=AirWriting.recognizeWord(strokes);word=r.word;wordEl.textContent=word;
+ guessEl.innerHTML=r.letters.map(function(top,i){
+   return 'Letter '+(i+1)+': '+top.map(function(t){return t.letter+' '+Math.round(t.confidence*100)+'%';}).join(', ');
+ }).join('<br>');
+ var sug=AirWriting.suggestWord(word);
+ sugEl.innerHTML=sug?('Did you mean <button id="awAcceptSug">'+sug+'</button>?'):'';
+ if(sug)document.getElementById('awAcceptSug').onclick=function(){word=sug;wordEl.textContent=word;sugEl.innerHTML='';};
+};
+document.getElementById('awSpeakWord').onclick=function(){if(word)speechSynthesis.speak(new SpeechSynthesisUtterance(word));};
+})();
+</script>
+<script>
+document.getElementById('tabAir').onclick=function(){window.__airActive=true;
+ document.getElementById('awAirPanel').style.display='block';
+ document.getElementById('sentenceCard').style.display='none';
+ document.getElementById('demoCard').style.display='none';
+ var stage=document.getElementById('awAirStage');stage.insertBefore(video,stage.firstChild);};
+document.getElementById('tabSign').onclick=function(){window.__airActive=false;
+ document.getElementById('awAirPanel').style.display='none';
+ document.getElementById('sentenceCard').style.display='block';
+ document.getElementById('demoCard').style.display='block';
+ var stage=document.getElementById('signStage');stage.insertBefore(video,stage.firstChild);};
+</script>
+</body></html>

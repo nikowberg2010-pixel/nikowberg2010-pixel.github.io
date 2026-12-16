@@ -1,0 +1,6 @@
+Flask>=3.0
+# Optional, only for collect_samples.py and train_model.py:
+# opencv-python
+# mediapipe
+# scikit-learn
+# numpy
