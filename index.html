@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark" />
 <meta name="description" content="Project portfolio of Niko Wennerberg, a high school junior building Python apps for aerospace, sports analytics, and everyday problems." />
 <link rel="icon" href="data:," />
-<title>Projects: Aerospace and Sports Analytics</title>
+<title>Projects</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -254,8 +254,9 @@
     </a>
     <nav class="nav" aria-label="Portfolio sections">
       <a href="#projects">Projects</a>
-      <a href="#aerospace">Aerospace</a>
-      <a href="#daily">Daily Apps</a>
+      <a href="#aerospace">Aerospace Projects</a>
+      <a href="#sports">Sports Analytics</a>
+      <a href="#accessibility-daily">Accessibility and Daily Tools</a>
       <a href="#about">About</a>
     </nav>
   </div>
@@ -265,7 +266,7 @@
   <div class="stars" aria-hidden="true"></div>
   <div class="wrap hero-in">
     <div>
-      <h1>Projects: <span class="gold">Aerospace and Sports Analytics</span></h1>
+      <h1>Projects</h1>
       <p class="role">Niko Wennerberg, high school junior building software for aerospace, sport, and everyday life</p>
       <p class="lede">I am a junior at Freedom High School in Chantilly, Virginia, aiming for a career in aerospace engineering and military aviation. I build Python apps that solve real problems: analysing soccer match video, simulating a rocket flight, predicting satellite passes, and splitting a dinner check down to the exact cent.</p>
       <div class="hero-cta">
@@ -306,68 +307,22 @@
     <div class="sec-head">
       <div>
         <div class="sec-index">PROJECTS</div>
-        <h2 class="sec-title">Everything in one place</h2>
-        <p class="sec-sub">Nine projects, each one built to solve a specific problem. Eight are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between the two groups.</p>
+        <h2 class="sec-title">Projects</h2>
+        <p class="sec-sub">Nine projects, each one built to solve a specific problem. Eight are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
       <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">All projects</button>
-      <button type="button" class="filter-btn" data-filter="aero" aria-pressed="false">Aerospace and Sports Analytics</button>
-      <button type="button" class="filter-btn" data-filter="daily" aria-pressed="false">Daily Problem Apps</button>
+      <button type="button" class="filter-btn" data-filter="aero" aria-pressed="false">Aerospace Projects</button>
+      <button type="button" class="filter-btn" data-filter="sports" aria-pressed="false">Sports Analytics</button>
+      <button type="button" class="filter-btn" data-filter="daily" aria-pressed="false">Accessibility and Daily Tools</button>
     </div>
   </section>
 
   <section class="block" id="aerospace" data-group-section="aero" style="padding-top:26px">
-    <div class="sec-head">
-      <div>
-        <div class="sec-index">GROUP 01</div>
-        <h2 class="sec-title">Aerospace and Sports Analytics</h2>
-        <p class="sec-sub">The engineering side: physics simulation, orbital mechanics, and computer vision applied to the sport I play.</p>
-      </div>
-    </div>
-
+    <div class="sec-head"><div><div class="sec-index">SECTION 01</div><h2 class="sec-title">Aerospace Projects</h2><p class="sec-sub">Physics simulation, orbital mechanics, and airflow visualization.</p></div></div>
     <div class="grid">
-
-      <!-- 1. Pitch Replay -->
-      <article class="card wide" data-group="aero">
-        <div class="card-top">
-          <div>
-            <div class="cat">Computer Vision / Sports Analytics</div>
-            <h3>Pitch Replay Stats</h3>
-          </div>
-          <span class="badge">In active development</span>
-        </div>
-        <p>Pitch Replay is my computer vision project for soccer match video. It detects players in each frame and maps them onto a 2D pitch using a <strong>homography transform</strong>, then estimates distance covered, top speed, heatmaps, space control, team width and length, defensive line height, and possession, with match events tagged by hand and results exportable to CSV. The current version calibrates from visible pitch landmarks, such as the halfway line and the penalty box, instead of the four corners, because the corners are out of frame in most real match footage.</p>
-        <div class="visual">
-          <div class="pitch-compare">
-            <div>
-              <h4>Actual match segment, Hull City official highlights</h4>
-              <div class="pitch-video"><div id="pitchVideo"></div></div>
-            </div>
-            <div>
-              <h4>Synced 2D tracking map</h4>
-              <canvas id="pitchCanvas" width="980" height="440" aria-label="2D pitch map with player dots tracked from the Hull City vs Tottenham broadcast segment, synced to the video"></canvas>
-            </div>
-          </div>
-          <p class="vcap">Press play on the left. The right map is synced to one continuous wide replay segment (54.5 to 63.2 seconds in the Hull City official highlights, no cuts). Player dots were tracked from that broadcast segment with Pitch Replay v11 and mapped to pitch coordinates with a homography from the penalty box landmarks. Amber dots are Hull, purple dots are Spurs, grey dots are uncertain team or officials. Players outside the broadcast frame are missing, positions are approximate, and this is not official tracking data.</p>
-          <div class="row-btns" style="margin-top:10px">
-            <button type="button" class="btn small" id="pitchToggle">Replay tracked segment</button>
-            <span class="mono" id="pitchReadout" style="font-size:.85rem;color:var(--muted)">Press play, dots sync to the video segment</span>
-          </div>
-        </div>
-        <ul class="feat">
-          <li><b>Full match fast mode.</b> A 40 minute video is sampled at 2 frames per second and processed at 960 px wide, using a median background model to find players faster.</li>
-          <li><b>Progress you can see.</b> A progress bar with frame count, time estimate, and a cancel button, so a long analysis never looks frozen.</li>
-          <li><b>Team shape metrics.</b> Space control, team width and length, and line height come from the spread of tracked positions across the pitch.</li>
-          <li><b>CSV export.</b> Per player and per team numbers export for closer analysis after the match.</li>
-        </ul>
-        <div class="honest"><b>Current status, honestly:</b> the built in demo simulation works, and full match fast mode was tested on a synthetic match. On my own real 40 minute video, the original corner based setup failed because the pitch corners are not visible in the footage, and the heatmap and stats did not display. The current version fixes that setup with landmark calibration, the heatmap on by default, and on screen diagnostics, and it passed a test on a synthetic zoomed clip that shows only part of the pitch. Verification on my real match is still in progress. Tracking stats such as distance and speed are estimates from video, and event counts like shots and tackles are tagged manually by the user, not detected automatically.</div>
-        <div class="tags">
-          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">OpenCV</span><span class="tag">NumPy</span><span class="tag">HTML</span><span class="tag">Homography</span>
-        </div>
-      </article>
-
-      <!-- 2. Rocket -->
+<!-- 2. Rocket -->
       <article class="card" data-group="aero">
         <div class="card-top">
           <div>
@@ -456,148 +411,9 @@
         </div>
       </article>
 
-    </div>
+        </div>
   </section>
-
-  <section class="block" id="daily" data-group-section="daily" style="padding-top:30px">
-    <div class="sec-head">
-      <div>
-        <div class="sec-index">GROUP 02</div>
-        <h2 class="sec-title">Daily Problem Apps</h2>
-        <p class="sec-sub">Smaller tools built around problems I actually run into: splitting checks with friends, getting enough sleep on school nights, and eating enough to gain muscle. Each one has a working mini demo below it.</p>
-      </div>
-    </div>
-
-    <div class="grid">
-
-      <!-- 4. Check Splitter -->
-      <article class="card" data-group="daily">
-        <div class="card-top">
-          <div>
-            <div class="cat">Everyday Money</div>
-            <h3>Check Splitter</h3>
-          </div>
-        </div>
-        <p>An itemized way to split a restaurant check. Add what each person ordered, mark items shared by the table, and the app splits tax and tip in proportion to what each person actually ordered, applies any discount, and works out who owes whom.</p>
-        <ul class="feat">
-          <li><b>Exact cent rounding,</b> so the split always adds up to the real total.</li>
-          <li><b>Settle up list,</b> a copyable group chat summary, and CSV export.</li>
-          <li><b>Handles the awkward cases:</b> shared appetizers, one person paying the whole check, and discounts.</li>
-        </ul>
-        <div class="tags">
-          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span>
-        </div>
-        <div class="demo">
-          <button type="button" class="btn small demo-toggle" data-target="splitDemo" aria-expanded="false">Try the mini splitter</button>
-          <div class="demo-panel" id="splitDemo" hidden>
-            <h4>Mini check splitter</h4>
-            <p class="dsub">A sample dinner for three. Edit a price or change who an item belongs to, then split it.</p>
-            <table class="mini" aria-label="Sample check items">
-              <thead><tr><th>Item</th><th>Belongs to</th><th class="num">Price</th></tr></thead>
-              <tbody id="splitRows"></tbody>
-            </table>
-            <div class="field-grid" style="margin-top:14px">
-              <div class="field"><label for="spTax">Tax (%)</label><input id="spTax" type="number" step="0.1" min="0" value="6" /></div>
-              <div class="field"><label for="spTip">Tip (%)</label><input id="spTip" type="number" step="0.5" min="0" value="18" /></div>
-              <div class="field"><label for="spPayer">Who paid the check?</label>
-                <select id="spPayer"><option>Niko</option><option>Alex</option><option>Sam</option></select>
-              </div>
-            </div>
-            <button type="button" class="btn primary small" id="spCalc">Split the check</button>
-            <div id="splitResults"></div>
-            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly.</p>
-          </div>
-        </div>
-      </article>
-
-      <!-- 5. Sleep -->
-      <article class="card" data-group="daily">
-        <div class="card-top">
-          <div>
-            <div class="cat">Health and Recovery</div>
-            <h3>Sleep Calculator</h3>
-          </div>
-        </div>
-        <p>Works backwards from your wake up time using 90 minute sleep cycles, plus time to fall asleep, to give bedtimes that land at the end of a full cycle. Built for school nights, early practices, and meet days.</p>
-        <ul class="feat">
-          <li><b>Teen recommendation built in.</b> For a 6:30 AM wake up, it recommends a <b>9:15 PM bedtime</b> for a full 9 hours.</li>
-          <li><b>A full evening plan:</b> wind down time, screen dimming time, and a caffeine cutoff.</li>
-          <li><b>Sleep log</b> in the full app tracks your weekly average and a rested score.</li>
-        </ul>
-        <div class="tags">
-          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span>
-        </div>
-        <div class="demo">
-          <button type="button" class="btn small demo-toggle" data-target="sleepDemo" aria-expanded="false">Try the mini calculator</button>
-          <div class="demo-panel" id="sleepDemo" hidden>
-            <h4>Mini sleep calculator</h4>
-            <p class="dsub">Pick a wake up time. Bedtimes assume 15 minutes to fall asleep.</p>
-            <div class="field-grid">
-              <div class="field"><label for="slWake">Wake up time</label><input id="slWake" type="time" value="06:30" /></div>
-            </div>
-            <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
-            <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
-            <p class="demo-note" id="sleepPlan"></p>
-          </div>
-        </div>
-      </article>
-
-      <!-- 6. Macros -->
-      <article class="card wide" data-group="daily">
-        <div class="card-top">
-          <div>
-            <div class="cat">Nutrition and Training</div>
-            <h3>Muscle Macro Planner</h3>
-          </div>
-          <span class="badge">Built for my own training</span>
-        </div>
-        <p>I built this to plan my own lean bulk, from about 160 lb toward 175 lb for soccer, swimming, and academy fitness prep. It estimates maintenance calories with the <strong>Mifflin St Jeor equation</strong> and activity level, adds a modest surplus for lean gain, and breaks the day into calories, protein, carbs, fat, and per meal targets with a realistic timeline.</p>
-        <ul class="feat">
-          <li><b>Example plan at my defaults:</b> about <b>3,349 calories</b> a day, with <b>158 g protein</b>, <b>470 g carbs</b>, and <b>93 g fat</b>.</li>
-          <li><b>Deliberately slow gain:</b> about 0.35 lb per week reaches 175 lb in roughly <b>43 weeks</b>, which keeps most of the gain usable muscle instead of fat.</li>
-          <li><b>Per meal targets</b> across four meals, so the daily number turns into actual plates of food.</li>
-        </ul>
-        <div class="honest"><b>Estimate, not a prescription:</b> the numbers are a starting point. The app tells you to compare your weekly average weight against the target rate and adjust by about 150 calories if the trend is off for two weeks.</div>
-        <div class="tags">
-          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span><span class="tag">Mifflin St Jeor</span>
-        </div>
-        <div class="demo">
-          <button type="button" class="btn small demo-toggle" data-target="macroDemo" aria-expanded="false">Try the mini planner</button>
-          <div class="demo-panel" id="macroDemo" hidden>
-            <h4>Mini macro planner</h4>
-            <p class="dsub">Defaults are my own starting point. Change any value and recalculate.</p>
-            <div class="field-grid">
-              <div class="field"><label for="mcWeight">Current weight (lb)</label><input id="mcWeight" type="number" step="1" min="80" value="160" /></div>
-              <div class="field"><label for="mcGoal">Goal weight (lb)</label><input id="mcGoal" type="number" step="1" min="80" value="175" /></div>
-              <div class="field"><label for="mcHeight">Height (inches)</label><input id="mcHeight" type="number" step="0.5" min="48" value="70" /></div>
-              <div class="field"><label for="mcAge">Age</label><input id="mcAge" type="number" step="1" min="13" value="17" /></div>
-              <div class="field"><label for="mcActivity">Activity level</label>
-                <select id="mcActivity">
-                  <option value="1.2">Sedentary, 1.2</option>
-                  <option value="1.375">Light, 1.375</option>
-                  <option value="1.55">Moderate, 1.55</option>
-                  <option value="1.725">Active, 1.725</option>
-                  <option value="1.805" selected>Athlete, 1.805</option>
-                </select>
-              </div>
-              <div class="field"><label for="mcMeals">Meals per day</label><input id="mcMeals" type="number" step="1" min="1" max="8" value="4" /></div>
-            </div>
-            <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
-            <div class="out-grid" id="macroResults"></div>
-            <p class="demo-note" id="macroNote"></p>
-          </div>
-        </div>
-      </article>
-
-    </div>
-  </section>
-
-  <section class="block" id="about" style="padding-top:36px">
-    <div class="sec-head">
-      <div>
-        <div class="sec-index">AEROSPACE</div>
-        
-<section id="wind-tunnel-demo" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
+<section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
 <p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
 <label>Object <select id="wtObject"><option value="airfoil">Airfoil wing</option><option value="jet">F/A-18 style jet</option><option value="car">Car</option><option value="sphere">Sphere</option><option value="cylinder">Cylinder</option><option value="box">Box</option><option value="teardrop">Teardrop</option></select></label>
@@ -816,41 +632,57 @@ const flipBtn=document.getElementById('wtFlip');if(flipBtn)flipBtn.addEventListe
 draw();
 })();
 </script>
-</section>
-<section id="engineering-portfolio" style="max-width:1100px;margin:40px auto;padding:24px">
-<h2 class="sec-title">Engineering Portfolio</h2>
-<p><strong>About me.</strong> I am a Freedom High School junior in Chantilly, Virginia, aiming for a service academy appointment and a career in military aviation. I build Python tools for aerospace, sports analytics, and everyday problems, and I lead through my Military Leadership and Pathways Club, varsity swimming, DECA, and club soccer.</p>
-<h3>Technical skills, with evidence</h3>
-<ul>
-<li><strong>Python, Flask, OpenCV:</strong> Pitch Replay Stats, Rocket Flight Simulator, Satellite Tracker, Virtual Wind Tunnel, and three daily problem apps, all downloadable from this page.</li>
-<li><strong>Java and object oriented programming:</strong> AP Computer Science A coursework and algorithms.</li>
-<li><strong>Fusion 360 CAD:</strong> engineering design coursework and aircraft modeling practice.</li>
-<li><strong>Physics and aerospace:</strong> dual enrollment physics, Aerospace Science I, AP Precalculus, and Project Lead The Way Intro To Engineering Design Honors.</li>
-</ul>
-<h3>Project case studies</h3>
-<h4>Pitch Replay Stats</h4>
-<p><strong>Problem:</strong> ordinary soccer footage does not come with player tracking, heatmaps, or space control.<br><strong>Approach:</strong> Python and OpenCV map players from video onto a 2D pitch using visible field landmarks, camera tracking for pans and zooms, and motion detection.<br><strong>Result:</strong> tested end to end on a panning and zooming match clip with 9.3 players found per sampled frame and nonzero heatmap and movement stats.<br><strong>What went wrong:</strong> the first versions needed all four field corners and failed on zoomed footage, so calibration and detection had to be rebuilt.<br><strong>Learnt:</strong> real footage breaks clean assumptions, and diagnostics matter as much as the demo.</p>
-<h4>Rocket Flight Simulator</h4>
-<p><strong>Problem:</strong> rocket height is not just thrust, drag and parachute descent change the whole flight.<br><strong>Approach:</strong> model thrust, propellant mass loss, gravity, altitude dependent air density, drag, coast, and parachute descent.<br><strong>Result:</strong> interactive flight path, apogee, max speed, flight time, range, and CSV export.<br><strong>What went wrong:</strong> early runs treated drag as a minor correction and produced unrealistic height, so the model had to include air density changing with altitude.<br><strong>Learnt:</strong> small drag coefficient changes can move apogee a lot.</p>
-<h4>Satellite Tracker</h4>
-<p><strong>Problem:</strong> satellites are only useful to watch when they pass overhead.<br><strong>Approach:</strong> live CelesTrak orbital data with SGP4 propagation for ISS, NOAA 19, Terra, Aqua, and Suomi NPP.<br><strong>Result:</strong> current position, ground track, and next passes above 10 degrees from Chantilly, Virginia.<br><strong>What went wrong:</strong> live orbital data can fail or go stale, so the tracker needed a clearly labelled sample data fallback.<br><strong>Learnt:</strong> real data needs a fallback when the internet or feed fails.</p>
-<h4>Virtual Wind Tunnel</h4>
-<p><strong>Problem:</strong> lift and drag are hard to picture from equations alone.<br><strong>Approach:</strong> animated streamlines around an airfoil, F/A-18 style jet, car, sphere, cylinder, box, and teardrop, with standard coefficients and thin airfoil theory.<br><strong>Result:</strong> lift, drag, coefficients, dynamic pressure, Reynolds number, and stall warning.<br><strong>What went wrong:</strong> a pretty streamline picture can look more accurate than the math behind it.<br><strong>Learnt:</strong> label the model honestly.<br><strong>Honest limit:</strong> educational estimator, not CFD.</p>
-<h4>Daily problem apps</h4>
-<p>Check Splitter splits itemized bills with proportional tax and tip and exact cent rounding. Sleep Calculator plans bedtime around sleep cycles and logs rested score. Muscle Macro Planner estimates calories and protein for a 160 lb to 175 lb lean gain goal.<br><strong>Problem:</strong> small daily calculations waste time and create arguments.<br><strong>Approach:</strong> build focused tools with exact rounding, saved plans, and CSV export.<br><strong>Result:</strong> three working apps for bills, sleep, and macros.<br><strong>What went wrong:</strong> placeholder inputs, like height in the macro planner, can make a precise looking answer wrong.<br><strong>Learnt:</strong> useful software starts with a real annoyance and exact edge cases, like cents that must add up.</p>
-<h3>Work experience</h3>
-<ul>
-<li><strong>Junior Coach, South Riding Stingrays, Summer 2026:</strong> coached swimmers ages 5 to 18 at daily practices.</li>
-<li><strong>Lifeguard, High Sierra Pools, Summer 2026:</strong> patron safety, rule enforcement, and emergency response.</li>
-</ul>
-<h3>Certifications</h3>
-<p>Lifeguarding, CPR/AED for Professional Rescuers, and Bloodborne Pathogens Training.</p>
-<h3>Extracurricular leadership</h3>
-<p>Founder and President, Military Leadership and Pathways Club. Captain of varsity swimming. Virginia Valor ECNL RL soccer starting center back and club captain. DECA officer and state level competitor. 82 supervisor approved volunteer hours.</p>
-<h3>Goals</h3>
-<p>Earn a service academy appointment, study aerospace or mechanical engineering, and become a military pilot. Near term, keep building projects I can explain, test, and improve in public.</p>
-</section>
-<section id="pitch-replay-history" style="max-width:1100px;margin:40px auto;padding:24px">
+</section><section class="block" id="sports" data-group-section="sports" style="padding-top:26px">
+    <div class="sec-head"><div><div class="sec-index">SECTION 02</div><h2 class="sec-title">Sports Analytics</h2><p class="sec-sub">Computer vision and data science applied to soccer.</p></div></div>
+    <div class="grid">
+<!-- 1. Pitch Replay -->
+      <article class="card wide" data-group="sports">
+        <div class="card-top">
+          <div>
+            <div class="cat">Computer Vision / Sports Analytics</div>
+            <h3>Pitch Replay Stats</h3>
+          </div>
+          <span class="badge">In active development</span>
+        </div>
+        <p>Pitch Replay is my computer vision project for soccer match video. It detects players in each frame and maps them onto a 2D pitch using a <strong>homography transform</strong>, then estimates distance covered, top speed, heatmaps, space control, team width and length, defensive line height, and possession, with match events tagged by hand and results exportable to CSV. The current version calibrates from visible pitch landmarks, such as the halfway line and the penalty box, instead of the four corners, because the corners are out of frame in most real match footage.</p>
+        <div class="visual">
+          <div class="pitch-compare">
+            <div>
+              <h4>Actual match segment, Hull City official highlights</h4>
+              <div class="pitch-video"><div id="pitchVideo"></div></div>
+            </div>
+            <div>
+              <h4>Synced 2D tracking map</h4>
+              <canvas id="pitchCanvas" width="980" height="440" aria-label="2D pitch map with player dots tracked from the Hull City vs Tottenham broadcast segment, synced to the video"></canvas>
+            </div>
+          </div>
+          <p class="vcap">Press play on the left. The right map is synced to one continuous wide replay segment (54.5 to 63.2 seconds in the Hull City official highlights, no cuts). Player dots were tracked from that broadcast segment with Pitch Replay v11 and mapped to pitch coordinates with a homography from the penalty box landmarks. Amber dots are Hull, purple dots are Spurs, grey dots are uncertain team or officials. Players outside the broadcast frame are missing, positions are approximate, and this is not official tracking data.</p>
+          <div class="row-btns" style="margin-top:10px">
+            <button type="button" class="btn small" id="pitchToggle">Replay tracked segment</button>
+            <span class="mono" id="pitchReadout" style="font-size:.85rem;color:var(--muted)">Press play, dots sync to the video segment</span>
+          </div>
+        </div>
+        <ul class="feat">
+          <li><b>Full match fast mode.</b> A 40 minute video is sampled at 2 frames per second and processed at 960 px wide, using a median background model to find players faster.</li>
+          <li><b>Progress you can see.</b> A progress bar with frame count, time estimate, and a cancel button, so a long analysis never looks frozen.</li>
+          <li><b>Team shape metrics.</b> Space control, team width and length, and line height come from the spread of tracked positions across the pitch.</li>
+          <li><b>CSV export.</b> Per player and per team numbers export for closer analysis after the match.</li>
+        </ul>
+        <div class="honest"><b>Current status, honestly:</b> the built in demo simulation works, and full match fast mode was tested on a synthetic match. On my own real 40 minute video, the original corner based setup failed because the pitch corners are not visible in the footage, and the heatmap and stats did not display. The current version fixes that setup with landmark calibration, the heatmap on by default, and on screen diagnostics, and it passed a test on a synthetic zoomed clip that shows only part of the pitch. Verification on my real match is still in progress. Tracking stats such as distance and speed are estimates from video, and event counts like shots and tackles are tagged manually by the user, not detected automatically.</div>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">OpenCV</span><span class="tag">NumPy</span><span class="tag">HTML</span><span class="tag">Homography</span>
+        </div>
+      </article>
+
+          </div>
+  </section>
+<section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
+<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
+<p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, expected goals xG, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. Estimates only, not betting advice. Injuries and lineups are not fully captured.</p>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>xG 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>xG 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>xG 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>xG 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>xG 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>xG 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>xG 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>xG 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>xG 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>xG 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
+<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
+
+<section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
 <p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v11</strong>.</p>
 <ol>
@@ -868,13 +700,10 @@ draw();
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
-<section id="premier-league-predictor" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
-<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
-<p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, expected goals xG, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. Estimates only, not betting advice. Injuries and lineups are not fully captured.</p>
-<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>xG 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>xG 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>xG 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>xG 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>xG 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>xG 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>xG 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>xG 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>xG 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>xG 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
-
-<section id="sign-language-translator" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
+<section class="block" id="accessibility-daily" data-group-section="daily" style="padding-top:26px">
+    <div class="sec-head"><div><div class="sec-index">SECTION 03</div><h2 class="sec-title">Accessibility and Daily Tools</h2><p class="sec-sub">Sign language translation, air writing, and smaller tools for everyday problems.</p></div></div>
+  </section>
+<section id="sign-language-translator" data-group-section="daily" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION AND MACHINE LEARNING</p><h2>Sign Language Translator</h2>
 <p>Live webcam or uploaded video in, English text out. MediaPipe Hands, a pretrained landmark detector, finds 21 landmarks per hand in your browser, so video never leaves your device. My original classifier normalizes landmarks to the wrist and hand scale, measures finger extension, curl angles, thumb position, and wrist motion, then predicts ASL fingerspelling A to Z plus hello, thank you, please, yes, no, and I love you with a confidence score. Hold a sign steady and it builds into a sentence you can speak aloud or download. Browser camera permission is required for webcam mode. Works best with one hand facing the camera in good light. Honest limits: J and Z motion is hard, A, S, and T look similar, M and N look similar, and full sign language needs face, body, context, and a large dataset. This is fingerspelling plus common signs, not full ASL grammar.</p>
 <div style="display:flex;gap:10px;margin:12px 0"><button id="sltTabSign" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Sign mode</button><button id="sltTabAir" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Air Writing mode</button></div>
@@ -1458,6 +1287,172 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
  var stage=document.getElementById('sltSignStage');stage.insertBefore(video,stage.firstChild);};})();
 </script>
 </section>
+<section class="block" id="daily" data-group-section="daily" style="padding-top:30px">
+    <div class="sec-head">
+      <div>
+        <div class="sec-index">DAILY TOOLS</div>
+        <h3 class="sec-title">Daily Problem Apps</h3>
+        <p class="sec-sub">Smaller tools built around problems I actually run into: splitting checks with friends, getting enough sleep on school nights, and eating enough to gain muscle. Each one has a working mini demo below it.</p>
+      </div>
+    </div>
+
+    <div class="grid">
+
+      <!-- 4. Check Splitter -->
+      <article class="card" data-group="daily">
+        <div class="card-top">
+          <div>
+            <div class="cat">Everyday Money</div>
+            <h3>Check Splitter</h3>
+          </div>
+        </div>
+        <p>An itemized way to split a restaurant check. Add what each person ordered, mark items shared by the table, and the app splits tax and tip in proportion to what each person actually ordered, applies any discount, and works out who owes whom.</p>
+        <ul class="feat">
+          <li><b>Exact cent rounding,</b> so the split always adds up to the real total.</li>
+          <li><b>Settle up list,</b> a copyable group chat summary, and CSV export.</li>
+          <li><b>Handles the awkward cases:</b> shared appetizers, one person paying the whole check, and discounts.</li>
+        </ul>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="splitDemo" aria-expanded="false">Try the mini splitter</button>
+          <div class="demo-panel" id="splitDemo" hidden>
+            <h4>Mini check splitter</h4>
+            <p class="dsub">A sample dinner for three. Edit a price or change who an item belongs to, then split it.</p>
+            <table class="mini" aria-label="Sample check items">
+              <thead><tr><th>Item</th><th>Belongs to</th><th class="num">Price</th></tr></thead>
+              <tbody id="splitRows"></tbody>
+            </table>
+            <div class="field-grid" style="margin-top:14px">
+              <div class="field"><label for="spTax">Tax (%)</label><input id="spTax" type="number" step="0.1" min="0" value="6" /></div>
+              <div class="field"><label for="spTip">Tip (%)</label><input id="spTip" type="number" step="0.5" min="0" value="18" /></div>
+              <div class="field"><label for="spPayer">Who paid the check?</label>
+                <select id="spPayer"><option>Niko</option><option>Alex</option><option>Sam</option></select>
+              </div>
+            </div>
+            <button type="button" class="btn primary small" id="spCalc">Split the check</button>
+            <div id="splitResults"></div>
+            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Sleep -->
+      <article class="card" data-group="daily">
+        <div class="card-top">
+          <div>
+            <div class="cat">Health and Recovery</div>
+            <h3>Sleep Calculator</h3>
+          </div>
+        </div>
+        <p>Works backwards from your wake up time using 90 minute sleep cycles, plus time to fall asleep, to give bedtimes that land at the end of a full cycle. Built for school nights, early practices, and meet days.</p>
+        <ul class="feat">
+          <li><b>Teen recommendation built in.</b> For a 6:30 AM wake up, it recommends a <b>9:15 PM bedtime</b> for a full 9 hours.</li>
+          <li><b>A full evening plan:</b> wind down time, screen dimming time, and a caffeine cutoff.</li>
+          <li><b>Sleep log</b> in the full app tracks your weekly average and a rested score.</li>
+        </ul>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="sleepDemo" aria-expanded="false">Try the mini calculator</button>
+          <div class="demo-panel" id="sleepDemo" hidden>
+            <h4>Mini sleep calculator</h4>
+            <p class="dsub">Pick a wake up time. Bedtimes assume 15 minutes to fall asleep.</p>
+            <div class="field-grid">
+              <div class="field"><label for="slWake">Wake up time</label><input id="slWake" type="time" value="06:30" /></div>
+            </div>
+            <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
+            <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
+            <p class="demo-note" id="sleepPlan"></p>
+          </div>
+        </div>
+      </article>
+
+      <!-- 6. Macros -->
+      <article class="card wide" data-group="daily">
+        <div class="card-top">
+          <div>
+            <div class="cat">Nutrition and Training</div>
+            <h3>Muscle Macro Planner</h3>
+          </div>
+          <span class="badge">Built for my own training</span>
+        </div>
+        <p>I built this to plan my own lean bulk, from about 160 lb toward 175 lb for soccer, swimming, and academy fitness prep. It estimates maintenance calories with the <strong>Mifflin St Jeor equation</strong> and activity level, adds a modest surplus for lean gain, and breaks the day into calories, protein, carbs, fat, and per meal targets with a realistic timeline.</p>
+        <ul class="feat">
+          <li><b>Example plan at my defaults:</b> about <b>3,349 calories</b> a day, with <b>158 g protein</b>, <b>470 g carbs</b>, and <b>93 g fat</b>.</li>
+          <li><b>Deliberately slow gain:</b> about 0.35 lb per week reaches 175 lb in roughly <b>43 weeks</b>, which keeps most of the gain usable muscle instead of fat.</li>
+          <li><b>Per meal targets</b> across four meals, so the daily number turns into actual plates of food.</li>
+        </ul>
+        <div class="honest"><b>Estimate, not a prescription:</b> the numbers are a starting point. The app tells you to compare your weekly average weight against the target rate and adjust by about 150 calories if the trend is off for two weeks.</div>
+        <div class="tags">
+          <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">HTML</span><span class="tag">Mifflin St Jeor</span>
+        </div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="macroDemo" aria-expanded="false">Try the mini planner</button>
+          <div class="demo-panel" id="macroDemo" hidden>
+            <h4>Mini macro planner</h4>
+            <p class="dsub">Defaults are my own starting point. Change any value and recalculate.</p>
+            <div class="field-grid">
+              <div class="field"><label for="mcWeight">Current weight (lb)</label><input id="mcWeight" type="number" step="1" min="80" value="160" /></div>
+              <div class="field"><label for="mcGoal">Goal weight (lb)</label><input id="mcGoal" type="number" step="1" min="80" value="175" /></div>
+              <div class="field"><label for="mcHeight">Height (inches)</label><input id="mcHeight" type="number" step="0.5" min="48" value="70" /></div>
+              <div class="field"><label for="mcAge">Age</label><input id="mcAge" type="number" step="1" min="13" value="17" /></div>
+              <div class="field"><label for="mcActivity">Activity level</label>
+                <select id="mcActivity">
+                  <option value="1.2">Sedentary, 1.2</option>
+                  <option value="1.375">Light, 1.375</option>
+                  <option value="1.55">Moderate, 1.55</option>
+                  <option value="1.725">Active, 1.725</option>
+                  <option value="1.805" selected>Athlete, 1.805</option>
+                </select>
+              </div>
+              <div class="field"><label for="mcMeals">Meals per day</label><input id="mcMeals" type="number" step="1" min="1" max="8" value="4" /></div>
+            </div>
+            <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
+            <div class="out-grid" id="macroResults"></div>
+            <p class="demo-note" id="macroNote"></p>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <section id="engineering-portfolio" style="max-width:1100px;margin:40px auto;padding:24px">
+<h2 class="sec-title">Engineering Portfolio</h2>
+<p><strong>About me.</strong> I am a Freedom High School junior in Chantilly, Virginia, aiming for a service academy appointment and a career in military aviation. I build Python tools for aerospace, sports analytics, and everyday problems, and I lead through my Military Leadership and Pathways Club, varsity swimming, DECA, and club soccer.</p>
+<h3>Technical skills, with evidence</h3>
+<ul>
+<li><strong>Python, Flask, OpenCV:</strong> Pitch Replay Stats, Rocket Flight Simulator, Satellite Tracker, Virtual Wind Tunnel, and three daily problem apps, all downloadable from this page.</li>
+<li><strong>Java and object oriented programming:</strong> AP Computer Science A coursework and algorithms.</li>
+<li><strong>Fusion 360 CAD:</strong> engineering design coursework and aircraft modeling practice.</li>
+<li><strong>Physics and aerospace:</strong> dual enrollment physics, Aerospace Science I, AP Precalculus, and Project Lead The Way Intro To Engineering Design Honors.</li>
+</ul>
+<h3>Project case studies</h3>
+<h4>Pitch Replay Stats</h4>
+<p><strong>Problem:</strong> ordinary soccer footage does not come with player tracking, heatmaps, or space control.<br><strong>Approach:</strong> Python and OpenCV map players from video onto a 2D pitch using visible field landmarks, camera tracking for pans and zooms, and motion detection.<br><strong>Result:</strong> tested end to end on a panning and zooming match clip with 9.3 players found per sampled frame and nonzero heatmap and movement stats.<br><strong>What went wrong:</strong> the first versions needed all four field corners and failed on zoomed footage, so calibration and detection had to be rebuilt.<br><strong>Learnt:</strong> real footage breaks clean assumptions, and diagnostics matter as much as the demo.</p>
+<h4>Rocket Flight Simulator</h4>
+<p><strong>Problem:</strong> rocket height is not just thrust, drag and parachute descent change the whole flight.<br><strong>Approach:</strong> model thrust, propellant mass loss, gravity, altitude dependent air density, drag, coast, and parachute descent.<br><strong>Result:</strong> interactive flight path, apogee, max speed, flight time, range, and CSV export.<br><strong>What went wrong:</strong> early runs treated drag as a minor correction and produced unrealistic height, so the model had to include air density changing with altitude.<br><strong>Learnt:</strong> small drag coefficient changes can move apogee a lot.</p>
+<h4>Satellite Tracker</h4>
+<p><strong>Problem:</strong> satellites are only useful to watch when they pass overhead.<br><strong>Approach:</strong> live CelesTrak orbital data with SGP4 propagation for ISS, NOAA 19, Terra, Aqua, and Suomi NPP.<br><strong>Result:</strong> current position, ground track, and next passes above 10 degrees from Chantilly, Virginia.<br><strong>What went wrong:</strong> live orbital data can fail or go stale, so the tracker needed a clearly labelled sample data fallback.<br><strong>Learnt:</strong> real data needs a fallback when the internet or feed fails.</p>
+<h4>Virtual Wind Tunnel</h4>
+<p><strong>Problem:</strong> lift and drag are hard to picture from equations alone.<br><strong>Approach:</strong> animated streamlines around an airfoil, F/A-18 style jet, car, sphere, cylinder, box, and teardrop, with standard coefficients and thin airfoil theory.<br><strong>Result:</strong> lift, drag, coefficients, dynamic pressure, Reynolds number, and stall warning.<br><strong>What went wrong:</strong> a pretty streamline picture can look more accurate than the math behind it.<br><strong>Learnt:</strong> label the model honestly.<br><strong>Honest limit:</strong> educational estimator, not CFD.</p>
+<h4>Daily problem apps</h4>
+<p>Check Splitter splits itemized bills with proportional tax and tip and exact cent rounding. Sleep Calculator plans bedtime around sleep cycles and logs rested score. Muscle Macro Planner estimates calories and protein for a 160 lb to 175 lb lean gain goal.<br><strong>Problem:</strong> small daily calculations waste time and create arguments.<br><strong>Approach:</strong> build focused tools with exact rounding, saved plans, and CSV export.<br><strong>Result:</strong> three working apps for bills, sleep, and macros.<br><strong>What went wrong:</strong> placeholder inputs, like height in the macro planner, can make a precise looking answer wrong.<br><strong>Learnt:</strong> useful software starts with a real annoyance and exact edge cases, like cents that must add up.</p>
+<h3>Work experience</h3>
+<ul>
+<li><strong>Junior Coach, South Riding Stingrays, Summer 2026:</strong> coached swimmers ages 5 to 18 at daily practices.</li>
+<li><strong>Lifeguard, High Sierra Pools, Summer 2026:</strong> patron safety, rule enforcement, and emergency response.</li>
+</ul>
+<h3>Certifications</h3>
+<p>Lifeguarding, CPR/AED for Professional Rescuers, and Bloodborne Pathogens Training.</p>
+<h3>Extracurricular leadership</h3>
+<p>Founder and President, Military Leadership and Pathways Club. Captain of varsity swimming. Virginia Valor ECNL RL soccer starting center back and club captain. DECA officer and state level competitor. 82 supervisor approved volunteer hours.</p>
+<h3>Goals</h3>
+<p>Earn a service academy appointment, study aerospace or mechanical engineering, and become a military pilot. Near term, keep building projects I can explain, test, and improve in public.</p>
+</section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
 <p>Download all nine Python projects in one zip, or open each project folder to view the source code.</p>
@@ -1474,7 +1469,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sign-language-translator">Sign Language Translator source code</a></li>
 </ul>
 </section>
-<h2 class="sec-title">About Niko</h2>
+<h2 class="sec-title" id="about">About Niko</h2>
       </div>
     </div>
     <div class="about-grid">
