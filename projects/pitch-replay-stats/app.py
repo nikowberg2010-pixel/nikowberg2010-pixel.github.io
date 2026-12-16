@@ -77,7 +77,7 @@ def detect_ball(frame):
     return best[1] if best else None
 
 
-def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, cancelled=None) -> dict:
+def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, cancelled=None, calibration_time: float = 0, max_duration: float = 0) -> dict:
     """Analyse short clips and full matches.
 
     Long videos use a fast path: frames are sampled at 2 fps, resized to at
@@ -123,12 +123,27 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
     background = np.median(np.stack(samples), axis=0).astype(np.uint8)
     background = cv2.GaussianBlur(background, (5, 5), 0)
 
+    # Camera tracking: match each sampled frame back to the calibration
+    # frame with ORB features from pitch lines and markings, so the
+    # landmark calibration follows pans and zooms.
+    cap = cv2.VideoCapture(str(path))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(calibration_time * fps))
+    ok_ref, ref_raw = cap.read(); cap.release()
+    orb = cv2.ORB_create(1500)
+    ref_gray = cv2.cvtColor(resized(ref_raw), cv2.COLOR_BGR2GRAY) if ok_ref else background
+    ref_kp, ref_desc = orb.detectAndCompute(ref_gray, None)
+    matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+    current_homography = homography.copy(); camera_tracked = 0
+
     cap = cv2.VideoCapture(str(path))
     tracks, active, frames_out, next_id = [], [], [], 1
+    prev_gray = None; prev_cam_h = None; current_cam_h = None
     frame_no = sampled = 0
     expected = max(1, total // step)
     started = time.time()
     while True:
+        if max_duration and frame_no / fps > max_duration:
+            break
         if cancelled and cancelled():
             cap.release(); raise InterruptedError("Analysis cancelled.")
         if frame_no % step:
@@ -140,9 +155,44 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
             break
         frame = resized(raw); sampled += 1
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
-        mask = cv2.threshold(cv2.absdiff(gray, background), 18, 255, cv2.THRESH_BINARY)[1]
+        # Update calibration for camera pan and zoom.
+        if ref_desc is not None and sampled % 2 == 1:
+            kp, desc = orb.detectAndCompute(gray, None)
+            if desc is not None and len(kp) >= 20:
+                matches = sorted(matcher.match(desc, ref_desc), key=lambda m: m.distance)[:160]
+                if len(matches) >= 18:
+                    src_pts = np.float32([kp[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+                    dst_pts = np.float32([ref_kp[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
+                    cam_h, inliers = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 4.0)
+                    if cam_h is not None and inliers is not None and int(inliers.sum()) >= 14:
+                        candidate = homography @ cam_h
+                        if np.all(np.isfinite(candidate)):
+                            current_homography = candidate; current_cam_h = cam_h; camera_tracked += 1
+        # Detection ensemble: moving/non-green objects on the grass.
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        green = cv2.inRange(hsv, np.array([32, 35, 25]), np.array([95, 255, 255]))
+        field = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+        non_green = cv2.bitwise_not(green)
+        bg_diff = cv2.threshold(cv2.absdiff(gray, background), 16, 255, cv2.THRESH_BINARY)[1]
+        if prev_gray is None:
+            frame_diff = bg_diff
+        else:
+            aligned_prev = prev_gray
+            if prev_cam_h is not None and current_cam_h is not None:
+                try:
+                    warp = np.linalg.inv(current_cam_h) @ prev_cam_h
+                    aligned_prev = cv2.warpPerspective(prev_gray, warp, (width, height))
+                except np.linalg.LinAlgError:
+                    pass
+            frame_diff = cv2.threshold(cv2.absdiff(gray, aligned_prev), 14, 255, cv2.THRESH_BINARY)[1]
+        prev_gray = gray; prev_cam_h = current_cam_h
+        # Players move relative to the pitch; pitch lines mostly cancel out
+        # after camera alignment. Keep non-green moving blobs only.
+        mask = cv2.bitwise_and(non_green, frame_diff)
+        mask = cv2.bitwise_and(mask, cv2.dilate(field, np.ones((9, 9), np.uint8)))
+        # Remove long thin pitch lines: players are compact vertical blobs.
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 9)))
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         detections = []
         min_area = max(45, width * height * 0.00008); max_area = width * height * 0.06
@@ -150,7 +200,7 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
             x, y, w, h = cv2.boundingRect(c); area = cv2.contourArea(c)
             if min_area <= area <= max_area and h > w * 0.75 and h > height * 0.022:
                 feet = np.array([[[x + w / 2, y + h]]], dtype=np.float32)
-                mapped = cv2.perspectiveTransform(feet, homography)[0][0]
+                mapped = cv2.perspectiveTransform(feet, current_homography)[0][0]
                 if -18 <= mapped[0] <= PITCH_W + 18 and -12 <= mapped[1] <= PITCH_H + 12:
                     detections.append({"pos": [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
                                                round(float(np.clip(mapped[1], 0, PITCH_H)), 2)],
@@ -158,14 +208,21 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
                                        "colour": jersey_colour(frame, x, y, w, h).tolist()})
         detections = sorted(detections, key=lambda d: -d["box"][2] * d["box"][3])[:30]
         t = round(frame_no / fps, 2)
-        active = [tr for tr in active if t - tr["points"][-1]["t"] <= 2.0]
+        active = [tr for tr in active if t - tr["points"][-1]["t"] <= 4.0]
         used, frame_players = set(), []
         for det in detections:
-            best, best_dist = None, 7.0
+            best, best_dist = None, 11.0
             for track in active:
                 if track["id"] in used:
                     continue
-                dist = math.dist(track["points"][-1]["pos"], det["pos"])
+                last = track["points"][-1]
+                predicted = last["pos"]
+                if len(track["points"]) >= 2:
+                    prev = track["points"][-2]; dt = max(0.1, last["t"] - prev["t"])
+                    gap = min(2.0, t - last["t"])
+                    predicted = [last["pos"][0] + (last["pos"][0] - prev["pos"][0]) / dt * gap,
+                                 last["pos"][1] + (last["pos"][1] - prev["pos"][1]) / dt * gap]
+                dist = math.dist(predicted, det["pos"])
                 if dist < best_dist:
                     best, best_dist = track, dist
             if best is None:
@@ -177,7 +234,7 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
             frame_players.append({"track": best["id"], "pos": det["pos"]})
         ball_px = detect_ball(frame); ball = None
         if ball_px:
-            mapped = cv2.perspectiveTransform(np.array([[ball_px]], dtype=np.float32), homography)[0][0]
+            mapped = cv2.perspectiveTransform(np.array([[ball_px]], dtype=np.float32), current_homography)[0][0]
             if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
                 ball = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
         frames_out.append({"t": t, "players": frame_players, "ball": ball})
@@ -189,13 +246,13 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
     cap.release()
     if progress:
         progress(100, sampled, expected, 0)
-    tracks = [t for t in tracks if len(t["points"]) >= 3]
+    tracks = [t for t in tracks if len(t["points"]) >= 8]
     assign_teams(tracks)
     result = build_result(info, tracks, frames_out, source=path.name)
     result["diagnostics"] = {
         "frames_with_players": sum(1 for f in frames_out if f["players"]),
         "average_players_per_frame": round(float(np.mean([len(f["players"]) for f in frames_out])) if frames_out else 0, 1),
-        "calibration_points": len(corners_norm)}
+        "calibration_points": len(corners_norm), "camera_tracked_frames": camera_tracked}
     result["analysis"] = {"sample_fps": sample_fps, "sampled_frames": sampled,
                           "processing_width": width, "mode": "full match fast mode" if duration > 600 else "clip mode"}
     return result
@@ -350,7 +407,7 @@ def analyse():
     if len(corners) < 4:
         return jsonify(error="Click at least four calibration points first."), 400
     try:
-        result = analyse_video(path, corners)
+        result = analyse_video(path, corners, calibration_time=float(body.get("calibration_time", 0)), max_duration=float(body.get("max_duration", 0)))
     except Exception as exc:
         return jsonify(error=str(exc)), 400
     save_result(result)
@@ -378,7 +435,7 @@ def analyse_start():
                 path, corners,
                 progress=lambda pct, done, total, eta: job.update(
                     percent=pct, sampled=done, expected=total, eta_s=eta),
-                cancelled=lambda: job["cancel"])
+                cancelled=lambda: job["cancel"], calibration_time=float(body.get("calibration_time", 0)), max_duration=float(body.get("max_duration", 0)))
             save_result(result); job.update(status="done", percent=100, result=result)
         except InterruptedError:
             job.update(status="cancelled")
@@ -467,7 +524,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px so
 <b id="cornerCount">0 landmarks clicked, need at least 4</b></div>
 <div class="wrap" id="posterWrap"><img id="poster" style="width:100%;border-radius:10px"></div>
 <div id="calibrationList" class="muted"></div>
-<button class="secondary" onclick="undoCorner()">Undo last point</button><button class="secondary" onclick="resetCorners()">Reset calibration</button><button onclick="analyse()">Analyse video</button><button class="secondary" id="cancelBtn" onclick="cancelAnalyse()" style="display:none">Cancel analysis</button><div id="progressWrap" style="display:none;margin-top:12px"><div style="background:#284434;border-radius:99px;height:18px;overflow:hidden"><div id="progressBar" style="background:#f5c518;height:100%;width:0%"></div></div><p id="progressText" class="muted"></p></div></section>
+<label>Analyse <select id="maxDuration"><option value="120">First 2 minutes (test)</option><option value="300">First 5 minutes</option><option value="0">Full video</option></select></label><button class="secondary" onclick="undoCorner()">Undo last point</button><button class="secondary" onclick="resetCorners()">Reset calibration</button><button onclick="analyse()">Analyse video</button><button class="secondary" id="cancelBtn" onclick="cancelAnalyse()" style="display:none">Cancel analysis</button><div id="progressWrap" style="display:none;margin-top:12px"><div style="background:#284434;border-radius:99px;height:18px;overflow:hidden"><div id="progressBar" style="background:#f5c518;height:100%;width:0%"></div></div><p id="progressText" class="muted"></p></div></section>
 <section id="results" style="display:none">
 <div class="grid"><div class="card"><h2>Game video</h2><video id="video" controls></video>
 <h3>Tag events while you watch</h3><label>Team <select id="eventTeam"><option value="0">Blue</option><option value="1">White</option></select></label>
@@ -517,7 +574,7 @@ $('posterWrap').onclick=e=>{const r=$('poster').getBoundingClientRect();
 let currentJob=null;
 async function analyse(){if(!uploaded||corners.length<4)return alert('Upload and click at least four visible landmarks first');
  $('status').textContent='Analysing...';$('progressWrap').style.display='block';$('cancelBtn').style.display='inline-block';
- const r=await fetch('/api/analyse/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,corners})});
+ const r=await fetch('/api/analyse/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,corners,calibration_time:+$('posterTime').value||0,max_duration:+$('maxDuration').value})});
  const started=await r.json();if(started.error)return alert(started.error);currentJob=started.job_id;
  while(true){await new Promise(resolve=>setTimeout(resolve,1000));
   const job=await(await fetch('/api/analyse/status/'+currentJob)).json();
