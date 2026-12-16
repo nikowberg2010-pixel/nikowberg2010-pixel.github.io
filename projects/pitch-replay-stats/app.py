@@ -3,7 +3,8 @@
 Run:  python app.py
 Then open http://127.0.0.1:5000
 
-Upload a game clip, click the four pitch corners, and analyze. Player
+Upload a game clip, click visible pitch landmarks such as the center spot,
+penalty spots, and line intersections, then analyze. Player
 detection uses OpenCV background subtraction, team grouping uses jersey
 colour clustering, and a homography maps players onto a 105m x 68m pitch.
 Distance, speed, space control and possession are estimates. Shots, passes,
@@ -12,7 +13,7 @@ normal game clip cannot prove those automatically.
 """
 from __future__ import annotations
 
-import csv, io, json, math, os, threading, time, uuid
+import csv, io, json, math, os, shutil, subprocess, threading, time, uuid
 from pathlib import Path
 
 import cv2
@@ -21,8 +22,8 @@ from flask import Flask, jsonify, request, send_file, send_from_directory
 from werkzeug.utils import secure_filename
 
 BASE = Path(__file__).resolve().parent
-UPLOADS, DATA = BASE / "uploads", BASE / "data"
-UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True)
+UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
+UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
@@ -77,7 +78,370 @@ def detect_ball(frame):
     return best[1] if best else None
 
 
-def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, cancelled=None, calibration_time: float = 0, max_duration: float = 0) -> dict:
+def box_iou(a, b):
+    ax, ay, aw, ah = a; bx, by, bw, bh = b
+    x0, y0 = max(ax, bx), max(ay, by)
+    x1, y1 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    inter = max(0, x1 - x0) * max(0, y1 - y0)
+    return inter / max(1, aw * ah + bw * bh - inter)
+
+
+def suppress_duplicates(detections):
+    """Keep the strongest detection when boxes overlap or map to one spot.
+
+    V8 is much stricter than v7. One player can produce a torso blob, a
+    leg blob, a shadow blob, and a HOG box in the same frame. Those must
+    become one person, not four. A soccer frame cannot contain more than
+    22 players plus the referee on the pitch, so the final list is capped
+    at 23 by score. The cap is a sanity limit, not a claim that 23 were
+    really seen.
+    """
+    kept = []
+    for det in sorted(detections, key=lambda d: -d.get("score", 0)):
+        duplicate = False
+        dx, dy, dw, dh = det["box"]
+        dcx, dcy = dx + dw / 2, dy + dh / 2
+        for other in kept:
+            ox, oy, ow, oh = other["box"]
+            ocx, ocy = ox + ow / 2, oy + oh / 2
+            overlap_x = max(0, min(dx + dw, ox + ow) - max(dx, ox))
+            overlap_y = max(0, min(dy + dh, oy + oh) - max(dy, oy))
+            containment = overlap_x * overlap_y / max(1, min(dw * dh, ow * oh))
+            centre_dist = math.hypot(dcx - ocx, dcy - ocy)
+            if box_iou(det["box"], other["box"]) > 0.16:
+                duplicate = True; break
+            if containment > 0.42:
+                duplicate = True; break
+            if centre_dist < 0.62 * min(dh, oh):
+                duplicate = True; break
+            if overlap_x > 0.55 * min(dw, ow) and abs((dy + dh) - (oy + oh)) < 0.45 * min(dh, oh):
+                duplicate = True; break
+            if math.dist(det["pos"], other["pos"]) < 1.7:
+                duplicate = True; break
+        if not duplicate:
+            kept.append(det)
+            if len(kept) >= 23:
+                break
+    return kept
+
+
+def stitch_tracks(tracks):
+    """Join track fragments from the same player after brief occlusions."""
+    tracks = [dict(t, points=sorted(t["points"], key=lambda q: q["t"])) for t in tracks if len(t["points"]) >= 3]
+    changed = True
+    while changed:
+        changed = False
+        candidates = []
+        for a in tracks:
+            if not a["points"]:
+                continue
+            end = a["points"][-1]
+            vel = [0.0, 0.0]
+            if len(a["points"]) >= 2:
+                prev = a["points"][-2]; dt = max(0.1, end["t"] - prev["t"])
+                vel = [(end["pos"][k] - prev["pos"][k]) / dt for k in (0, 1)]
+                speed = math.hypot(*vel)
+                if speed > 9:
+                    vel = [v / speed * 9 for v in vel]
+            for b in tracks:
+                if a is b or not b["points"]:
+                    continue
+                start = b["points"][0]; gap = start["t"] - end["t"]
+                if not (0.2 <= gap <= 8.0):
+                    continue
+                predicted = [end["pos"][k] + vel[k] * gap for k in (0, 1)]
+                dist = math.dist(predicted, start["pos"])
+                if dist > max(4.0, gap * 5.0):
+                    continue
+                colour_penalty = 0.0
+                if a.get("colours") and b.get("colours"):
+                    colour_penalty = float(np.linalg.norm(np.median(a["colours"], axis=0) - np.median(b["colours"], axis=0)))
+                    if colour_penalty > 115:
+                        continue
+                candidates.append((dist + colour_penalty / 60.0, id(a), id(b)))
+        by_obj = {id(t): t for t in tracks}
+        used = set()
+        for _cost, aid, bid in sorted(candidates):
+            if aid in used or bid in used:
+                continue
+            a, b = by_obj[aid], by_obj[bid]
+            a["points"] = sorted(a["points"] + b["points"], key=lambda q: q["t"])
+            a["colours"] = (a.get("colours", []) + b.get("colours", []))[:40]
+            b["points"] = []
+            used.update((aid, bid)); changed = True
+        tracks = [t for t in tracks if t["points"]]
+    return tracks
+
+
+
+def merge_overlapping_tracks(tracks):
+    """Merge concurrent duplicate tracks that follow the same player.
+
+    Stitching only joins fragments separated in time. Shadows and split
+    blobs can instead create a second track at the same time as the real
+    player. If two tracks overlap in time, stay close on the pitch, and
+    have similar colours, keep the longer one and drop the duplicate.
+    """
+    tracks = [t for t in tracks if len(t.get("points", [])) >= 3]
+    changed = True
+    while changed:
+        changed = False
+        tracks.sort(key=lambda t: -len(t["points"]))
+        drop = set()
+        for i, a in enumerate(tracks):
+            if id(a) in drop:
+                continue
+            a_by_t = {round(q["t"], 2): q["pos"] for q in a["points"]}
+            for b in tracks[i + 1:]:
+                if id(b) in drop:
+                    continue
+                common = [t for t in (round(q["t"], 2) for q in b["points"]) if t in a_by_t]
+                if len(common) < 4:
+                    continue
+                b_by_t = {round(q["t"], 2): q["pos"] for q in b["points"]}
+                close = sum(1 for t in common if math.dist(a_by_t[t], b_by_t[t]) < 2.2)
+                colour_ok = True
+                if a.get("colours") and b.get("colours"):
+                    colour_ok = float(np.linalg.norm(np.median(a["colours"], axis=0) - np.median(b["colours"], axis=0))) < 120
+                if colour_ok and close >= max(4, 0.65 * len(common)):
+                    drop.add(id(b)); changed = True
+        tracks = [t for t in tracks if id(t) not in drop]
+    return tracks
+
+def clean_and_smooth_tracks(tracks, frames_out):
+    """Remove jump outliers, smooth jitter, and fill short gaps.
+
+    Returns cleaned tracks and a rebuilt frame list containing only tracks
+    that passed the length filter, so short false tracks no longer appear
+    in the 2D replay or inflate the average players per frame.
+    """
+    cleaned = []
+    for track in tracks:
+        pts = sorted(track["points"], key=lambda q: q["t"])
+        deduped = []
+        for pt in pts:
+            if deduped and abs(pt["t"] - deduped[-1]["t"]) < 0.01:
+                continue
+            if deduped:
+                dt = pt["t"] - deduped[-1]["t"]
+                if dt > 0 and math.dist(pt["pos"], deduped[-1]["pos"]) / dt > 13:
+                    continue  # tracking jump, not a sprint
+            deduped.append({"t": pt["t"], "pos": list(pt["pos"])})
+        if len(deduped) < 8:
+            continue
+        # Median filter (window 3) then light exponential smoothing.
+        smoothed = []
+        for i, pt in enumerate(deduped):
+            window = deduped[max(0, i - 1):i + 2]
+            med = [float(np.median([q["pos"][k] for q in window])) for k in (0, 1)]
+            if smoothed:
+                prev = smoothed[-1]["pos"]
+                med = [0.65 * med[k] + 0.35 * prev[k] for k in (0, 1)]
+            smoothed.append({"t": pt["t"], "pos": [round(med[0], 2), round(med[1], 2)]})
+        # Fill gaps up to 1.2 seconds by straight line interpolation.
+        filled = []
+        for a, b in zip(smoothed, smoothed[1:]):
+            filled.append(a)
+            gap = b["t"] - a["t"]
+            if 0.45 < gap <= 1.2:
+                steps = int(gap / 0.2)
+                for j in range(1, steps):
+                    frac = j / steps
+                    filled.append({"t": round(a["t"] + gap * frac, 2),
+                                   "pos": [round(a["pos"][k] + (b["pos"][k] - a["pos"][k]) * frac, 2) for k in (0, 1)]})
+        filled.append(smoothed[-1])
+        track = dict(track); track["points"] = filled
+        cleaned.append(track)
+    # Image space box series per track. Boxes are median filtered and
+    # exponentially smoothed, then interpolated onto every track point,
+    # including gap filled points, so floating labels glide instead of
+    # jumping between sampled detections.
+    raw_boxes = {}
+    for frame in frames_out:
+        for pl in frame.get("players", []):
+            if pl.get("box"):
+                raw_boxes.setdefault(pl["track"], []).append((frame["t"], [float(v) for v in pl["box"]]))
+    def smoothed_box_at(track_id, t):
+        series = raw_boxes.get(track_id) or []
+        if not series:
+            return None
+        series = sorted(series)
+        if t <= series[0][0]:
+            return series[0][1] if series[0][0] - t <= 0.6 else None
+        if t >= series[-1][0]:
+            return series[-1][1] if t - series[-1][0] <= 0.6 else None
+        for (ta, ba), (tb, bb) in zip(series, series[1:]):
+            if ta <= t <= tb:
+                if tb - ta > 2.0:
+                    return ba if t - ta <= 0.6 else (bb if tb - t <= 0.6 else None)
+                frac = 0 if tb == ta else (t - ta) / (tb - ta)
+                return [ba[k] + (bb[k] - ba[k]) * frac for k in range(4)]
+        return None
+    for track_id, series in list(raw_boxes.items()):
+        series = sorted(series); smoothed_series = []
+        for i, (t, box) in enumerate(series):
+            window = series[max(0, i - 1):i + 2]
+            med = [float(np.median([q[1][k] for q in window])) for k in range(4)]
+            if smoothed_series:
+                prev = smoothed_series[-1][1]
+                med = [0.55 * med[k] + 0.45 * prev[k] for k in range(4)]
+            smoothed_series.append((t, med))
+        raw_boxes[track_id] = smoothed_series
+    by_time = {}
+    for track in cleaned:
+        for pt in track["points"]:
+            entry = {"track": track["id"], "pos": pt["pos"]}
+            box = smoothed_box_at(track["id"], pt["t"])
+            if box:
+                entry["box"] = [round(v, 1) for v in box]
+            by_time.setdefault(round(pt["t"], 2), []).append(entry)
+    new_frames = []
+    for frame in frames_out:
+        players = by_time.get(round(frame["t"], 2), [])
+        # Interpolated points may fall between sampled frame times; attach
+        # any point within 0.11s that is not already in this frame.
+        seen = {pl["track"] for pl in players}
+        for t_key, pls in by_time.items():
+            if abs(t_key - frame["t"]) <= 0.11:
+                for pl in pls:
+                    if pl["track"] not in seen:
+                        players.append(pl); seen.add(pl["track"])
+        new_frames.append({"t": frame["t"], "players": players, "ball": frame.get("ball")})
+    return cleaned, new_frames
+
+
+def calibration_spread(landmarks_norm, homography=None, width=960, height=540):
+    """Check whether landmarks can make a believable pitch map.
+
+    The failure this catches is the vertical strip: landmarks chosen
+    mostly on one line, for example center spot plus halfway line points,
+    can make a homography that crushes most players into a narrow strip
+    near the center circle. Image spread alone misses that, because the
+    clicks can be spread up and down the frame while their pitch points
+    all share almost the same pitch x coordinate.
+    """
+    image_pts = [c["image"] if isinstance(c, dict) else c for c in landmarks_norm]
+    pitch_pts = [c["pitch"] for c in landmarks_norm if isinstance(c, dict) and "pitch" in c]
+    if len(image_pts) < 2:
+        return {"image_width": 0, "image_height": 0, "clustered": True,
+                "strip_risk": True, "pitch_x_range": 0, "pitch_y_range": 0,
+                "mapped_frame_width_m": 0, "mapped_frame_height_m": 0,
+                "warning": "Not enough landmarks to make a pitch map."}
+    xs = [q[0] for q in image_pts]; ys = [q[1] for q in image_pts]
+    w = round(max(xs) - min(xs), 2); h = round(max(ys) - min(ys), 2)
+    pitch_x = round(max(q[0] for q in pitch_pts) - min(q[0] for q in pitch_pts), 1) if pitch_pts else 0
+    pitch_y = round(max(q[1] for q in pitch_pts) - min(q[1] for q in pitch_pts), 1) if pitch_pts else 0
+    mapped_w = mapped_h = 0.0
+    anisotropy = 0.0
+    if homography is not None:
+        corners = np.array([[[0, 0], [width, 0], [width, height], [0, height]]], dtype=np.float32)
+        try:
+            mapped = cv2.perspectiveTransform(corners, homography)[0]
+            if np.all(np.isfinite(mapped)):
+                clipped = np.clip(mapped, [-30, -20], [PITCH_W + 30, PITCH_H + 20])
+                mapped_w = round(float(clipped[:, 0].max() - clipped[:, 0].min()), 1)
+                mapped_h = round(float(clipped[:, 1].max() - clipped[:, 1].min()), 1)
+            # Local stretch at frame center. A very large ratio means one
+            # pitch direction is being crushed compared with the other.
+            eps = 8.0
+            probe = np.array([[[width / 2, height / 2], [width / 2 + eps, height / 2],
+                               [width / 2, height / 2 + eps]]], dtype=np.float32)
+            pm = cv2.perspectiveTransform(probe, homography)[0]
+            if np.all(np.isfinite(pm)):
+                jacobian = np.column_stack([(pm[1] - pm[0]) / eps, (pm[2] - pm[0]) / eps])
+                singular = np.linalg.svd(jacobian, compute_uv=False)
+                if singular[-1] > 1e-9:
+                    anisotropy = round(float(singular[0] / singular[-1]), 1)
+        except cv2.error:
+            pass
+    clustered = bool(w < 0.35 or h < 0.22)
+    strip_risk = bool((pitch_pts and pitch_x < 30) or (pitch_pts and pitch_y < 18)
+                      or anisotropy > 7 or (mapped_w and mapped_w < 32))
+    warning = ""
+    if strip_risk:
+        warning = ("Calibration may crush players into a narrow strip. Your landmarks cover only "
+                   f"{pitch_x} m across the pitch length and {pitch_y} m across the width. "
+                   "Add visible landmarks far left and far right of the halfway line, 6 to 8 total, "
+                   "for example a penalty spot or box line crossing plus a center or halfway landmark.")
+    elif clustered:
+        warning = "Landmarks are clustered in one part of the frame. Add landmarks spread left, right, near, and far."
+    return {"image_width": w, "image_height": h, "clustered": clustered,
+            "strip_risk": strip_risk, "pitch_x_range": pitch_x, "pitch_y_range": pitch_y,
+            "mapped_frame_width_m": mapped_w, "mapped_frame_height_m": mapped_h,
+            "anisotropy": anisotropy, "warning": warning}
+
+
+def quality_diagnostics(frames_out, tracks, camera_tracked, landmarks_norm, homography=None, width=960, height=540):
+    counts = [len(f["players"]) for f in frames_out] or [0]
+    avg = float(np.mean(counts))
+    with_players = float(np.mean([c > 0 for c in counts]) * 100)
+    cam_pct = round(camera_tracked / max(1, len(frames_out)) * 100)
+    spread = calibration_spread(landmarks_norm, homography, width, height)
+    durations = [t["points"][-1]["t"] - t["points"][0]["t"] for t in tracks] or [0]
+    median_duration = round(float(np.median(durations)), 1)
+    count_std = round(float(np.std(counts)), 1)
+    fragmentation = round(len(tracks) / max(avg, 1.0), 1)
+    median_count = float(np.median(counts))
+    stable_pct = round(float(np.mean([c >= max(4, median_count * 0.6) for c in counts]) * 100))
+    score = 0
+    score += min(32, avg / 14 * 32)          # players found
+    score += with_players * 0.18             # coverage
+    score += min(12, cam_pct / 60 * 12)      # camera tracking
+    score += 10 if not spread["clustered"] else 3
+    score += min(12, median_duration / 20 * 12)
+    score += stable_pct * 0.08               # steady player count
+    score += max(0, 8 - max(0, fragmentation - 2) * 2.4)
+    score = int(round(max(0, min(100, score))))
+    # Hard caps. Fragmentation 8.7 means about nine track pieces per
+    # visible player, so it can never be called Good, however many blobs
+    # were found. A strip calibration also caps the grade.
+    if fragmentation > 6:
+        score = min(score, 44)
+    elif fragmentation > 4:
+        score = min(score, 59)
+    elif fragmentation > 3:
+        score = min(score, 69)
+    if spread.get("strip_risk"):
+        score = min(score, 54)
+    if len(landmarks_norm) < 6:
+        score = min(score, 69)
+    grade = "Good" if score >= 70 else "Usable" if score >= 45 else "Poor"
+    suggestions = []
+    if avg < 6:
+        suggestions.append("Few players were found. Try a wider frame time, or analyse a section where more players are visible.")
+    if spread.get("warning"):
+        suggestions.append(spread["warning"])
+    elif spread["clustered"]:
+        suggestions.append("Your landmarks are clustered in one part of the frame. Add landmarks spread left, right, near, and far so the pitch map is steadier.")
+    if len(landmarks_norm) < 6:
+        suggestions.append("Add 6 to 8 visible landmarks if you can. More spread out landmarks usually means a steadier 2D map.")
+    if cam_pct < 30:
+        suggestions.append("Camera tracking covered few frames. Pick landmarks on clear white lines and avoid frames with lots of players standing on the lines.")
+    if fragmentation > 5 and tracks:
+        suggestions.append("Many short track fragments were found for the number of players visible. Stats may split one player into several tracks, so treat distance totals carefully.")
+    if count_std > max(3.0, avg * 0.45) and avg > 0:
+        suggestions.append("The player count jumps a lot between frames. A wider or steadier section usually gives a cleaner count.")
+    if median_duration < 5 and tracks:
+        suggestions.append("Tracks are short, which means players are being lost and found again. A steadier, wider clip will give cleaner stats.")
+    if not suggestions:
+        suggestions.append("Detection looks healthy. Check the 2D replay against the video before trusting distance and speed numbers.")
+    return {
+        "frames_with_players": int(sum(1 for c in counts if c)),
+        "frames_with_players_pct": round(with_players),
+        "average_players_per_frame": round(avg, 1),
+        "calibration_points": len(landmarks_norm),
+        "calibration_spread": spread,
+        "camera_tracked_frames": camera_tracked,
+        "camera_tracked_pct": cam_pct,
+        "tracks_kept": len(tracks),
+        "median_track_seconds": median_duration,
+        "player_count_std": count_std, "stable_frames_pct": stable_pct,
+        "track_fragmentation": fragmentation,
+        "quality_score": score, "quality_grade": grade,
+        "suggestions": suggestions}
+
+
+def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, cancelled=None, calibration_time: float = 0, max_duration: float = 0) -> dict:
     """Analyse short clips and full matches.
 
     Long videos use a fast path: frames are sampled at 2 fps, resized to at
@@ -93,9 +457,10 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
     step = max(1, int(round(fps / sample_fps)))
     scale = min(1.0, 960 / max(info["width"], 1))
     width, height = int(info["width"] * scale), int(info["height"] * scale)
+    width -= width % 2; height -= height % 2
     image_points, pitch_points = [], []
     default_pitch = [[0, 0], [PITCH_W, 0], [PITCH_W, PITCH_H], [0, PITCH_H]]
-    for i, c in enumerate(corners_norm):
+    for i, c in enumerate(landmarks_norm):
         if isinstance(c, dict):
             image_points.append(c["image"]); pitch_points.append(c["pitch"])
         else:
@@ -133,8 +498,21 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
     ref_gray = cv2.cvtColor(resized(ref_raw), cv2.COLOR_BGR2GRAY) if ok_ref else background
     ref_kp, ref_desc = orb.detectAndCompute(ref_gray, None)
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
-    current_homography = homography.copy(); camera_tracked = 0
+    grass_low, grass_high = np.array([32, 35, 25]), np.array([95, 255, 255])
+    if ok_ref:
+        ref_hsv = cv2.cvtColor(resized(ref_raw), cv2.COLOR_BGR2HSV)
+        grass_seed = cv2.inRange(ref_hsv, grass_low, grass_high) > 0
+        if grass_seed.sum() > 1000:
+            hue = float(np.median(ref_hsv[:, :, 0][grass_seed]))
+            sat = float(np.median(ref_hsv[:, :, 1][grass_seed]))
+            grass_low = np.array([max(0, hue - 30), max(22, sat - 85), 18])
+            grass_high = np.array([min(179, hue + 30), 255, 255])
+    current_homography = homography.copy(); camera_tracked = 0; camera_valid = False; last_ball = None
 
+    hog = None
+    if hasattr(cv2, "HOGDescriptor") and hasattr(cv2, "HOGDescriptor_getDefaultPeopleDetector"):
+        hog = cv2.HOGDescriptor()
+        hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
     cap = cv2.VideoCapture(str(path))
     tracks, active, frames_out, next_id = [], [], [], 1
     prev_gray = None; prev_cam_h = None; current_cam_h = None
@@ -156,7 +534,7 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
         frame = resized(raw); sampled += 1
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
         # Update calibration for camera pan and zoom.
-        if ref_desc is not None and sampled % 2 == 1:
+        if ref_desc is not None and sampled % 3 == 1:
             kp, desc = orb.detectAndCompute(gray, None)
             if desc is not None and len(kp) >= 20:
                 matches = sorted(matcher.match(desc, ref_desc), key=lambda m: m.distance)[:160]
@@ -167,13 +545,18 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
                     if cam_h is not None and inliers is not None and int(inliers.sum()) >= 14:
                         candidate = homography @ cam_h
                         if np.all(np.isfinite(candidate)):
-                            current_homography = candidate; current_cam_h = cam_h; camera_tracked += 1
+                            current_homography = candidate; current_cam_h = cam_h; camera_valid = True
+        if camera_valid:
+            camera_tracked += 1
         # Detection ensemble: moving/non-green objects on the grass.
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-        green = cv2.inRange(hsv, np.array([32, 35, 25]), np.array([95, 255, 255]))
-        field = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+        green = cv2.inRange(hsv, grass_low, grass_high)
+        field = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
         non_green = cv2.bitwise_not(green)
-        bg_diff = cv2.threshold(cv2.absdiff(gray, background), 16, 255, cv2.THRESH_BINARY)[1]
+        bg_raw = cv2.absdiff(gray, background)
+        noise = float(np.median(bg_raw))
+        bg_thr = int(max(14, min(34, 14 + noise * 1.6)))
+        bg_diff = cv2.threshold(bg_raw, bg_thr, 255, cv2.THRESH_BINARY)[1]
         if prev_gray is None:
             frame_diff = bg_diff
         else:
@@ -184,55 +567,150 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
                     aligned_prev = cv2.warpPerspective(prev_gray, warp, (width, height))
                 except np.linalg.LinAlgError:
                     pass
-            frame_diff = cv2.threshold(cv2.absdiff(gray, aligned_prev), 14, 255, cv2.THRESH_BINARY)[1]
+            diff_raw = cv2.absdiff(gray, aligned_prev)
+            motion_noise = float(np.median(diff_raw))
+            motion_thr = int(max(11, min(30, 11 + motion_noise * 2.0)))
+            frame_diff = cv2.threshold(diff_raw, motion_thr, 255, cv2.THRESH_BINARY)[1]
         prev_gray = gray; prev_cam_h = current_cam_h
         # Players move relative to the pitch; pitch lines mostly cancel out
         # after camera alignment. Keep non-green moving blobs only.
-        mask = cv2.bitwise_and(non_green, frame_diff)
+        motion_mask = cv2.bitwise_and(non_green, frame_diff)
+        strong_bg = cv2.threshold(bg_raw, min(255, bg_thr + 12), 255, cv2.THRESH_BINARY)[1]
+        stationary_mask = cv2.bitwise_and(non_green, strong_bg)
+        mask = motion_mask if cv2.countNonZero(motion_mask) > width * height * 0.004 else cv2.bitwise_or(motion_mask, stationary_mask)
+        # Long dark shadows are usually low value and grass hued. Removing
+        # them reduces fake wide blobs beside players on sunny days.
+        shadow = cv2.inRange(hsv, np.array([grass_low[0], 18, 0]), np.array([grass_high[0], 150, 68]))
+        mask = cv2.bitwise_and(mask, cv2.bitwise_not(cv2.dilate(shadow, np.ones((3, 3), np.uint8))))
         mask = cv2.bitwise_and(mask, cv2.dilate(field, np.ones((9, 9), np.uint8)))
         # Remove long thin pitch lines: players are compact vertical blobs.
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 9)))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 11)))
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         detections = []
-        min_area = max(45, width * height * 0.00008); max_area = width * height * 0.06
+        min_area = max(34, width * height * 0.000055); max_area = width * height * 0.06
+        def add_detection(x, y, w, h, score):
+            # Plausible player size for where the feet are in the frame.
+            # Far players near the top are small, near players at the
+            # bottom are larger. Long shadows and sideline clutter often
+            # fail this shape test.
+            feet_y_frac = (y + h) / max(height, 1)
+            min_h = height * (0.012 + 0.020 * feet_y_frac)
+            max_h = height * (0.16 + 0.30 * feet_y_frac)
+            if h < min_h or h > max_h:
+                return
+            if w > h * 1.35:
+                return
+            # Shadow check inside the box: dark, grass hued pixels with
+            # low value are mostly shadow, not a jersey.
+            crop_hsv = hsv[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
+            if crop_hsv.size:
+                shadow_px = ((crop_hsv[:, :, 2] < 62) &
+                             (crop_hsv[:, :, 0] >= grass_low[0]) &
+                             (crop_hsv[:, :, 0] <= grass_high[0]))
+                shadow_frac = float(shadow_px.mean())
+                if shadow_frac > 0.78:
+                    return
+                score -= shadow_frac * 1.6
+            feet = np.array([[[x + w / 2, y + h]]], dtype=np.float32)
+            mapped = cv2.perspectiveTransform(feet, current_homography)[0][0]
+            if -18 <= mapped[0] <= PITCH_W + 18 and -12 <= mapped[1] <= PITCH_H + 12:
+                detections.append({"pos": [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
+                                           round(float(np.clip(mapped[1], 0, PITCH_H)), 2)],
+                                   "box": [int(x), int(y), int(w), int(h)], "score": round(float(score), 2),
+                                   "colour": jersey_colour(frame, int(x), int(y), int(w), int(h)).tolist()})
+        raw_boxes = []
         for c in contours:
             x, y, w, h = cv2.boundingRect(c); area = cv2.contourArea(c)
-            if min_area <= area <= max_area and h > w * 0.75 and h > height * 0.022:
-                feet = np.array([[[x + w / 2, y + h]]], dtype=np.float32)
-                mapped = cv2.perspectiveTransform(feet, current_homography)[0][0]
-                if -18 <= mapped[0] <= PITCH_W + 18 and -12 <= mapped[1] <= PITCH_H + 12:
-                    detections.append({"pos": [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
-                                               round(float(np.clip(mapped[1], 0, PITCH_H)), 2)],
-                                       "box": [int(x), int(y), int(w), int(h)],
-                                       "colour": jersey_colour(frame, x, y, w, h).tolist()})
-        detections = sorted(detections, key=lambda d: -d["box"][2] * d["box"][3])[:30]
+            if not (min_area <= area <= max_area and h > height * 0.016):
+                continue
+            extent = area / max(1, w * h)
+            hull_area = cv2.contourArea(cv2.convexHull(c)) or 1
+            solidity = area / hull_area
+            aspect = h / max(w, 1)
+            if extent < 0.15 or solidity < 0.35:
+                continue
+            score = min(3.0, area / max(min_area, 1)) + min(1.5, aspect) + extent + solidity
+            if w > h * 1.45 and w > 54:
+                # Two players merged into one wide blob: split into halves.
+                raw_boxes.append([x, y, w // 2, h, score])
+                raw_boxes.append([x + w // 2, y, w - w // 2, h, score])
+            elif aspect > 0.72:
+                raw_boxes.append([x, y, w, h, score])
+        # Merge head, torso, and leg fragments stacked in one column.
+        raw_boxes.sort(key=lambda b: (b[0], b[1]))
+        merged_boxes = []
+        for box in raw_boxes:
+            merged = False
+            for other in merged_boxes:
+                overlap = max(0, min(box[0] + box[2], other[0] + other[2]) - max(box[0], other[0]))
+                vertical_gap = max(box[1] - (other[1] + other[3]), other[1] - (box[1] + box[3]))
+                if max(box[3], other[3]) < height * 0.07 and overlap > 0.65 * min(box[2], other[2]) and 0 <= vertical_gap < 0.25 * max(box[3], other[3]):
+                    x0, y0 = min(box[0], other[0]), min(box[1], other[1])
+                    x1 = max(box[0] + box[2], other[0] + other[2])
+                    y1 = max(box[1] + box[3], other[1] + other[3])
+                    other[:] = [x0, y0, x1 - x0, y1 - y0, max(box[4], other[4]) + 0.2]
+                    merged = True; break
+            if not merged:
+                merged_boxes.append(box)
+        for x, y, w, h, score in merged_boxes:
+            add_detection(x, y, w, h, score)
+        # HOG people detector as a second opinion on some frames. It helps
+        # on real footage when motion masks miss a standing player. It is
+        # not a neural network and it never replaces the motion ensemble.
+        if hog is not None and sampled % 5 == 1:
+            try:
+                hog_boxes, hog_weights = hog.detectMultiScale(
+                    frame, winStride=(8, 8), padding=(8, 8), scale=1.06)
+                for (hx, hy, hw, hh), weight in zip(hog_boxes, hog_weights):
+                    if hh > height * 0.05 and float(weight) > 0.35:
+                        add_detection(int(hx), int(hy), int(hw), int(hh), 2.0 + float(weight))
+            except cv2.error:
+                pass
+        detections = suppress_duplicates(detections)
         t = round(frame_no / fps, 2)
-        active = [tr for tr in active if t - tr["points"][-1]["t"] <= 4.0]
-        used, frame_players = set(), []
-        for det in detections:
-            best, best_dist = None, 11.0
+        active = [tr for tr in active if t - tr["points"][-1]["t"] <= 6.0]
+        # Global greedy matching: closest detection-track pairs first, with
+        # velocity prediction and a small jersey colour bonus. This reduces
+        # identity swaps when players cross.
+        pairs = []
+        for di, det in enumerate(detections):
             for track in active:
-                if track["id"] in used:
-                    continue
                 last = track["points"][-1]
                 predicted = last["pos"]
                 if len(track["points"]) >= 2:
                     prev = track["points"][-2]; dt = max(0.1, last["t"] - prev["t"])
                     gap = min(2.0, t - last["t"])
-                    predicted = [last["pos"][0] + (last["pos"][0] - prev["pos"][0]) / dt * gap,
-                                 last["pos"][1] + (last["pos"][1] - prev["pos"][1]) / dt * gap]
+                    vx = (last["pos"][0] - prev["pos"][0]) / dt
+                    vy = (last["pos"][1] - prev["pos"][1]) / dt
+                    speed = math.hypot(vx, vy)
+                    if speed > 11:
+                        vx, vy = vx / speed * 11, vy / speed * 11
+                    predicted = [last["pos"][0] + vx * gap, last["pos"][1] + vy * gap]
                 dist = math.dist(predicted, det["pos"])
-                if dist < best_dist:
-                    best, best_dist = track, dist
+                if track["colours"]:
+                    colour_dist = float(np.linalg.norm(np.array(det["colour"]) - np.median(track["colours"], axis=0)))
+                    dist += min(3.0, colour_dist / 90.0)
+                if dist < 14.0:
+                    pairs.append((dist, di, track["id"]))
+        pairs.sort()
+        det_to_track, used_tracks = {}, set()
+        track_by_id = {tr["id"]: tr for tr in active}
+        for dist, di, tid in pairs:
+            if di in det_to_track or tid in used_tracks:
+                continue
+            det_to_track[di] = track_by_id[tid]; used_tracks.add(tid)
+        frame_players = []
+        for di, det in enumerate(detections):
+            best = det_to_track.get(di)
             if best is None:
                 best = {"id": next_id, "points": [], "colours": []}; next_id += 1
                 tracks.append(best); active.append(best)
-            used.add(best["id"]); best["points"].append({"t": t, "pos": det["pos"]})
+            best["points"].append({"t": t, "pos": det["pos"]})
             if len(best["colours"]) < 40 and len(best["points"]) % 10 == 1:
                 best["colours"].append(det["colour"])
-            frame_players.append({"track": best["id"], "pos": det["pos"]})
-        ball_px = detect_ball(frame); ball = None
+            frame_players.append({"track": best["id"], "pos": det["pos"], "box": det["box"]})
+        ball_px = detect_ball(frame) if sampled % 2 == 1 else last_ball; last_ball = ball_px; ball = None
         if ball_px:
             mapped = cv2.perspectiveTransform(np.array([[ball_px]], dtype=np.float32), current_homography)[0][0]
             if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
@@ -246,13 +724,12 @@ def analyse_video(path: Path, corners_norm: list[list[float]], progress=None, ca
     cap.release()
     if progress:
         progress(100, sampled, expected, 0)
-    tracks = [t for t in tracks if len(t["points"]) >= 8]
+    tracks = merge_overlapping_tracks(stitch_tracks(tracks))
+    tracks = stitch_tracks(tracks)
+    tracks, frames_out = clean_and_smooth_tracks(tracks, frames_out)
     assign_teams(tracks)
     result = build_result(info, tracks, frames_out, source=path.name)
-    result["diagnostics"] = {
-        "frames_with_players": sum(1 for f in frames_out if f["players"]),
-        "average_players_per_frame": round(float(np.mean([len(f["players"]) for f in frames_out])) if frames_out else 0, 1),
-        "calibration_points": len(corners_norm), "camera_tracked_frames": camera_tracked}
+    result["diagnostics"] = quality_diagnostics(frames_out, tracks, camera_tracked, landmarks_norm, homography, width, height)
     result["analysis"] = {"sample_fps": sample_fps, "sampled_frames": sampled,
                           "processing_width": width, "mode": "full match fast mode" if duration > 600 else "clip mode"}
     return result
@@ -303,7 +780,7 @@ def build_result(info, tracks, frames_out, source="demo") -> dict:
         for x, y in pos:
             heat[min(16, int(y / PITCH_H * 17)), min(25, int(x / PITCH_W * 26))] += 1
         players.append({
-            "id": track["id"], "name": f"Player {track['id']}", "team": track.get("team", 0),
+            "id": track["id"], "name": f"Track {track['id']}", "jersey_number": "", "team": track.get("team", 0),
             "distance_m": round(distance, 1), "top_speed_kmh": round(max(speeds, default=0), 1),
             "avg_pos": [round(float(pos[:, 0].mean()), 1), round(float(pos[:, 1].mean()), 1)],
             "thirds_pct": [round(float(np.mean(pos[:, 0] < 35) * 100)), round(float(np.mean((pos[:, 0] >= 35) & (pos[:, 0] < 70)) * 100)), round(float(np.mean(pos[:, 0] >= 70) * 100))],
@@ -397,17 +874,87 @@ def uploaded(name):
     return send_from_directory(UPLOADS, name)
 
 
+@app.get("/api/suggest-landmarks")
+def suggest_landmarks():
+    """Suggest white line crossing points. Suggestions only: the user still
+    chooses which named landmark each point is, because the app cannot know
+    whether a crossing is a penalty box crossing or a halfway line point."""
+    path = UPLOADS / Path(request.args.get("file", "")).name
+    if not path.exists():
+        return jsonify(error="Upload the video again."), 404
+    cap = cv2.VideoCapture(str(path)); fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(float(request.args.get("t", 0)) * fps))
+    ok, frame = cap.read(); cap.release()
+    if not ok:
+        return jsonify(error="Could not load that frame."), 400
+    h, w = frame.shape[:2]
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    white = cv2.inRange(hsv, np.array([0, 0, 185]), np.array([180, 65, 255]))
+    edges = cv2.Canny(white, 50, 150)
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=max(35, w // 16),
+                            minLineLength=max(40, w // 14), maxLineGap=18)
+    segments = []
+    if lines is not None:
+        for x1, y1, x2, y2 in np.array(lines).reshape(-1, 4):
+            angle = abs(math.degrees(math.atan2(y2 - y1, x2 - x1))) % 180
+            segments.append((x1, y1, x2, y2, angle))
+    points = []
+    for i, a in enumerate(segments):
+        for b in segments[i + 1:]:
+            if abs(a[4] - b[4]) < 25 or abs(abs(a[4] - b[4]) - 180) < 25:
+                continue
+            # Line intersection
+            x1, y1, x2, y2, _ = a; x3, y3, x4, y4, _ = b
+            den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+            if abs(den) < 1e-6:
+                continue
+            t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den
+            px, py = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+            if 0 <= px < w and 0 <= py < h:
+                points.append((px / w, py / h))
+    # Fallback suggestions: ends of long white lines and small white spots
+    # are often useful landmarks even when no crossing is detected.
+    for x1, y1, x2, y2, _angle in segments:
+        points.append((x1 / w, y1 / h)); points.append((x2 / w, y2 / h))
+    contours, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in contours:
+        area = cv2.contourArea(c); x, y, cw, ch = cv2.boundingRect(c)
+        if 20 <= area <= 900 and 0.5 <= cw / max(ch, 1) <= 2.0:
+            points.append(((x + cw / 2) / w, (y + ch / 2) / h))
+    clustered = []
+    for px, py in points:
+        for c in clustered:
+            if math.dist((px, py), (c[0], c[1])) < 0.045:
+                c[2] += 1; break
+        else:
+            clustered.append([px, py, 1])
+    clustered.sort(key=lambda c: -c[2])
+    selected = []
+    for c in clustered:
+        if all(math.dist((c[0], c[1]), (q[0], q[1])) >= 0.09 for q in selected):
+            selected.append(c)
+        if len(selected) >= 12:
+            break
+    for c in clustered:
+        if len(selected) >= 12:
+            break
+        if c not in selected:
+            selected.append(c)
+    return jsonify(points=[{"x": round(c[0], 3), "y": round(c[1], 3), "strength": c[2]}
+                           for c in selected[:12]])
+
+
 @app.post("/api/analyse")
 def analyse():
     body = request.get_json(force=True)
     path = UPLOADS / Path(body.get("file", "")).name
-    corners = body.get("corners") or []
+    clicked = body.get("landmarks") or []
     if not path.exists():
         return jsonify(error="Upload the video again."), 400
-    if len(corners) < 4:
+    if len(clicked) < 4:
         return jsonify(error="Click at least four calibration points first."), 400
     try:
-        result = analyse_video(path, corners, calibration_time=float(body.get("calibration_time", 0)), max_duration=float(body.get("max_duration", 0)))
+        result = analyse_video(path, clicked, calibration_time=float(body.get("calibration_time", 0)), max_duration=float(body.get("max_duration", 0)))
     except Exception as exc:
         return jsonify(error=str(exc)), 400
     save_result(result)
@@ -420,10 +967,10 @@ JOBS = {}
 def analyse_start():
     body = request.get_json(force=True)
     path = UPLOADS / Path(body.get("file", "")).name
-    corners = body.get("corners") or []
+    clicked = body.get("landmarks") or []
     if not path.exists():
         return jsonify(error="Upload the video again."), 400
-    if len(corners) < 4:
+    if len(clicked) < 4:
         return jsonify(error="Click at least four calibration points first."), 400
     job_id = uuid.uuid4().hex[:10]
     job = {"status": "running", "percent": 0, "sampled": 0, "expected": 0,
@@ -432,7 +979,7 @@ def analyse_start():
     def run():
         try:
             result = analyse_video(
-                path, corners,
+                path, clicked,
                 progress=lambda pct, done, total, eta: job.update(
                     percent=pct, sampled=done, expected=total, eta_s=eta),
                 cancelled=lambda: job["cancel"], calibration_time=float(body.get("calibration_time", 0)), max_duration=float(body.get("max_duration", 0)))
@@ -503,78 +1050,326 @@ def export():
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
 
+
+def _interp_series(series, t, max_gap=2.0, hold=0.6):
+    """Interpolate (t, values) series at time t. Holds briefly at the
+    ends so labels do not blink out between detections."""
+    if not series:
+        return None
+    if t <= series[0][0]:
+        return series[0][1] if series[0][0] - t <= hold else None
+    if t >= series[-1][0]:
+        return series[-1][1] if t - series[-1][0] <= hold else None
+    import bisect
+    times = [q[0] for q in series]
+    i = bisect.bisect_right(times, t) - 1
+    ta, va = series[i]; tb, vb = series[i + 1]
+    if tb - ta > max_gap:
+        return va if t - ta <= hold else (vb if tb - t <= hold else None)
+    frac = 0 if tb == ta else (t - ta) / (tb - ta)
+    return [va[k] + (vb[k] - va[k]) * frac for k in range(len(va))]
+
+
+@app.post("/api/annotate")
+def annotate_video():
+    """Main output: annotate the original video with floating labels.
+
+    Labels are interpolated onto every original video frame, not snapped
+    to sampled detections, then smoothed with a Kalman style filter and
+    a jump clamp so they glide above the real players. Landmarks only
+    set the speed scale. Weak calibration still labels players, but the
+    speed is marked as a rough estimate. Jersey numbers are manual
+    entry only and are not read automatically from the video.
+    """
+    body = request.get_json(force=True)
+    name = secure_filename(body.get("file", ""))
+    result = body.get("result") or {}
+    max_duration = float(body.get("max_duration") or 120)
+    show_labels = body.get("labels", True); show_trails = body.get("trails", True); show_passes = body.get("passes", True)
+    src = UPLOADS / name
+    if not src.exists() or not result.get("frames"):
+        return jsonify(error="Upload and analyse a video first, then export the annotated video."), 400
+    info = video_info(src); fps = info["fps"] or 30
+    scale = min(1.0, 960 / max(info["width"], 1))
+    width, height = int(info["width"] * scale), int(info["height"] * scale)
+    width -= width % 2; height -= height % 2
+    # Boxes were measured at processing width. Convert to output width.
+    proc_w = float((result.get("analysis") or {}).get("processing_width") or width)
+    box_scale = width / max(proc_w, 1)
+    diag = result.get("diagnostics") or {}
+    weak_cal = bool(diag.get("strip_risk")) or int(diag.get("calibration_points") or 0) < 6
+    players_by_id = {pl["id"]: pl for pl in result.get("players", [])}
+    frames = sorted(result["frames"], key=lambda f: f["t"])
+    # Per track time series in image space and pitch space.
+    box_series, pos_series = {}, {}
+    for fr in frames:
+        for pl in fr.get("players", []):
+            pos_series.setdefault(pl["track"], []).append((fr["t"], [float(pl["pos"][0]), float(pl["pos"][1])]))
+            if pl.get("box"):
+                box_series.setdefault(pl["track"], []).append((fr["t"], [float(v) * box_scale for v in pl["box"]]))
+    ball_series = [(fr["t"], [float(fr["ball"][0]), float(fr["ball"][1])]) for fr in frames if fr.get("ball")]
+    # Pass events: possession owner changes, stored as track ids so the
+    # line endpoints follow the interpolated players.
+    pass_events = []; last_owner = None
+    for fr in frames:
+        owner = None; best = 3.0
+        if fr.get("ball"):
+            for pl in fr["players"]:
+                dist = math.dist(pl["pos"], fr["ball"])
+                if dist < best:
+                    best = dist; owner = pl["track"]
+        if owner and last_owner and owner != last_owner:
+            pass_events.append({"t": fr["t"], "from": last_owner, "to": owner})
+        if owner:
+            last_owner = owner
+    out_name = f"pitch-replay-annotated-{uuid.uuid4().hex[:8]}.mp4"
+    out_path = OUTPUT / out_name
+    writer = None; codec_used = ""
+    for codec in ("avc1", "H264", "mp4v"):
+        w = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*codec), fps, (width, height))
+        if w.isOpened():
+            writer = w; codec_used = codec; break
+        w.release()
+    if writer is None:
+        return jsonify(error="Could not create annotated MP4 on this computer. Check that the app folder is writable, then try again."), 500
+    cap = cv2.VideoCapture(str(src)); frame_no = 0; written = 0
+    label_state = {}   # track -> [x, y, vx, vy] Kalman style anchor
+    speed_state = {}
+    trail_history = {}
+    max_label_jump = 0.0
+    while True:
+        t = frame_no / fps
+        if max_duration and t > max_duration:
+            break
+        ok, raw = cap.read()
+        if not ok:
+            break
+        frame = cv2.resize(raw, (width, height), interpolation=cv2.INTER_AREA) if scale < 1 else raw
+        ball = _interp_series(ball_series, t, max_gap=1.5, hold=0.4)
+        states = {}
+        for track_id, series in box_series.items():
+            box = _interp_series(series, t)
+            if box is None:
+                continue
+            pos = _interp_series(pos_series.get(track_id, []), t)
+            states[track_id] = {"box": box, "pos": pos}
+        owner_id = None; best = 3.0
+        if ball:
+            for track_id, st in states.items():
+                if st["pos"] and math.dist(st["pos"], ball) < best:
+                    best = math.dist(st["pos"], ball); owner_id = track_id
+        if show_passes:
+            for ev in pass_events:
+                if 0 <= t - ev["t"] <= 2.0 and ev["from"] in states and ev["to"] in states:
+                    a = states[ev["from"]]["box"]; b = states[ev["to"]]["box"]
+                    pa = (int(a[0] + a[2] / 2), int(a[1] + a[3] / 2)); pb = (int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
+                    cv2.line(frame, pa, pb, (0, 215, 255), 3)
+                    cv2.putText(frame, "PASS", (pb[0] + 8, max(18, pb[1] - 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 215, 255), 2)
+        for track_id, st in states.items():
+            x, y, w, h = st["box"]
+            feet = (x + w / 2, y + h)
+            hist = trail_history.setdefault(track_id, [])
+            hist.append((t, feet)); trail_history[track_id] = [q for q in hist if t - q[0] <= 3.0]
+            if show_trails and len(trail_history[track_id]) > 1:
+                pts = [(int(q[1][0]), int(q[1][1])) for q in trail_history[track_id]]
+                for a, b in zip(pts, pts[1:]):
+                    cv2.line(frame, a, b, (80, 200, 255), 2)
+            meta = players_by_id.get(track_id, {})
+            team = meta.get("team", 0)
+            colour = (255, 255, 255) if team else (255, 170, 60)
+            cv2.rectangle(frame, (int(x), int(y)), (int(x + w), int(y + h)), colour, 2)
+            if not show_labels:
+                continue
+            # Speed from pitch positions half a second apart, smoothed.
+            speed = speed_state.get(track_id, 0.0)
+            pos_now, pos_then = st["pos"], _interp_series(pos_series.get(track_id, []), t - 0.5)
+            if pos_now and pos_then:
+                raw_speed = math.dist(pos_now, pos_then) / 0.5 * 3.6
+                if raw_speed <= 35:  # faster than that is a tracking jump
+                    speed = 0.75 * speed + 0.25 * raw_speed
+                speed_state[track_id] = speed
+            label = meta.get("name") or f"Track {track_id}"
+            jersey = str(meta.get("jersey_number") or "").strip()
+            if jersey:
+                label += f" #{jersey}"
+            label += f" {'White' if team else 'Blue'} {'~' if weak_cal else ''}{speed:.0f} km/h"
+            if track_id == owner_id:
+                label += " ON BALL"
+            # Anchor above the head, Kalman style smoothing, jump clamp.
+            target = (x + w / 2, max(26.0, y - 14))
+            prev = label_state.get(track_id)
+            if prev is None:
+                anchor = target; vel = (0.0, 0.0)
+            else:
+                px, py, vx, vy = prev
+                pred = (px + vx / fps, py + vy / fps)
+                anchor = (pred[0] + 0.35 * (target[0] - pred[0]), pred[1] + 0.35 * (target[1] - pred[1]))
+                step = math.dist(anchor, (px, py)); max_step = max(4.0, width * 0.008)
+                if step > max_step:
+                    anchor = (px + (anchor[0] - px) / step * max_step, py + (anchor[1] - py) / step * max_step)
+                    step = max_step
+                max_label_jump = max(max_label_jump, step)
+                vel = ((anchor[0] - px) * fps * 0.5 + vx * 0.5, (anchor[1] - py) * fps * 0.5 + vy * 0.5)
+            label_state[track_id] = [anchor[0], anchor[1], vel[0], vel[1]]
+            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 2)
+            lx = int(max(0, min(width - tw - 8, anchor[0] - tw / 2))); ly = int(max(th + 8, anchor[1]))
+            cv2.line(frame, (int(anchor[0]), ly + 4), (int(x + w / 2), int(y)), (0, 255, 170) if track_id == owner_id else (220, 220, 220), 1)
+            cv2.rectangle(frame, (lx - 4, ly - th - 6), (lx + tw + 4, ly + 4), (15, 25, 20), -1)
+            cv2.putText(frame, label, (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 255, 170) if track_id == owner_id else (255, 255, 255), 2)
+        if weak_cal:
+            cv2.putText(frame, "Speed is a rough estimate. Landmarks set the scale.", (12, height - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 215, 255), 2)
+        writer.write(frame); written += 1; frame_no += 1
+    cap.release(); writer.release()
+    if written == 0 or not out_path.exists() or out_path.stat().st_size == 0:
+        return jsonify(error="Annotated render produced no video frames. Analyse the first 2 minutes, then try again."), 500
+    # Chrome plays H.264 MP4 reliably. mp4v often downloads but will not
+    # preview. If ffmpeg is available and codec was not H.264, transcode.
+    transcoded = False
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg and codec_used not in ("avc1", "H264"):
+        tmp_path = OUTPUT / (out_path.stem + "-h264.mp4")
+        try:
+            proc = subprocess.run([ffmpeg, "-y", "-i", str(out_path), "-c:v", "libx264",
+                                   "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                                   "-an", str(tmp_path)], capture_output=True, timeout=600)
+            if proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0:
+                tmp_path.replace(out_path); transcoded = True; codec_used = "h264-ffmpeg"
+            else:
+                tmp_path.unlink(missing_ok=True)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+    size = out_path.stat().st_size
+    return jsonify(ok=True, file=out_name,
+                   preview_url=f"/output/{out_name}",
+                   download_url=f"/output/{out_name}?download=1",
+                   saved_to=str(out_path), size_bytes=size,
+                   size_mb=round(size / 1048576, 2), frames=written,
+                   fps=fps, width=width, height=height, codec=codec_used,
+                   transcoded=transcoded,
+                   max_label_jump_px=round(max_label_jump, 1),
+                   duration_seconds=round(written / fps, 1) if fps else 0,
+                   note="Saved in the app output folder. Preview below, or use the direct download link.")
+
+
+@app.get("/output/<path:name>")
+def serve_output(name):
+    safe = secure_filename(name)
+    path = OUTPUT / safe
+    if not path.exists():
+        return jsonify(error="Annotated video not found. Render it again."), 404
+    download = request.args.get("download") == "1"
+    resp = send_file(path, mimetype="video/mp4", as_attachment=download,
+                     download_name="pitch-replay-annotated.mp4", conditional=True)
+    resp.headers["Accept-Ranges"] = "bytes"
+    return resp
+
+
 INDEX_HTML = r"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pitch Replay Stats</title><style>
 body{margin:0;font-family:Arial,sans-serif;background:#0d1512;color:#eef5ef}header{padding:18px 22px;background:#12241a}h1{margin:0}main{max-width:1180px;margin:auto;padding:18px}
 .card{background:#16241c;border:1px solid #2b4636;border-radius:14px;padding:16px;margin:14px 0}button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer;margin:4px}
 button.secondary{background:#284434;color:white}input,select{padding:10px;border-radius:8px;border:1px solid #466653;background:#0d1512;color:white}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
-video,canvas{width:100%;border-radius:10px;background:#000}.wrap{position:relative}.dot{position:absolute;width:16px;height:16px;border:3px solid #f5c518;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+video,canvas{width:100%;border-radius:10px;background:#000}.wrap{position:relative}.dot{position:absolute;width:36px;height:36px;cursor:grab;touch-action:none;border:3px solid #f5c518;border-radius:50%;transform:translate(-50%,-50%);background:rgba(17,17,17,.88);color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
 table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2b4636;text-align:left}.muted{color:#b7c9bb}.stat{font-size:30px;font-weight:800}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-.pill{display:inline-block;background:#284434;border-radius:99px;padding:5px 10px;margin:3px}.event{background:#284434;color:white}.event:hover{background:#f5c518;color:#111}
-</style></head><body><header><h1>Pitch Replay Stats</h1><div class="muted">Upload a game clip. Calibrate the pitch. Get player and team stats.</div></header><main>
+.pill{display:inline-block;cursor:pointer;background:#284434;border-radius:99px;padding:5px 10px;margin:3px}.event{background:#284434;color:white}.event:hover{background:#f5c518;color:#111}
+</style></head><body><header><h1>Pitch Replay Stats</h1><div class="muted">Upload a game clip. Get floating labels above the real players in your original video.</div></header><main>
 <section class="card"><h2>1. Upload or try the demo</h2><input type="file" id="file" accept="video/*"><button onclick="upload()">Upload video</button>
 <button class="secondary" onclick="demo()">Run demo</button> <span id="status"></span>
 <p class="muted">Works with short clips and full matches up to about an hour. Long videos switch to fast mode automatically. Best results come from a fixed wide camera. Distance, speed, space control and possession are estimates.</p><div id="history"></div></section>
 <section class="card" id="calCard" style="display:none"><h2>2. Calibrate using landmarks you can actually see</h2>
-<p>You do <b>not</b> need the four field corners. Pick a landmark from the list, then click where it is in the frame. Add at least four spread out landmarks. Good choices are the center spot, penalty spots, box corners, halfway line where it meets the touchline, and goal centers.</p>
+<p>Only click landmarks you can actually see in this frame. Pick a landmark name, then click that exact spot or line crossing. Use 6 to 8. Four is the minimum and often makes a narrow strip map. Spread them left, right, near, and far. Good choices are the center spot, penalty spots, penalty box line crossings, halfway line crossings, and goal centers. If a landmark is not visible, skip it and choose another one.</p>
 <div><label>Landmark <select id="landmark"></select></label>
 <label>Frame time seconds <input id="posterTime" type="number" min="0" step="1" value="0" style="width:90px"></label>
 <button class="secondary" onclick="loadPosterFrame()">Load this frame</button>
-<b id="cornerCount">0 landmarks clicked, need at least 4</b></div>
-<div class="wrap" id="posterWrap"><img id="poster" style="width:100%;border-radius:10px"></div>
-<div id="calibrationList" class="muted"></div>
-<label>Analyse <select id="maxDuration"><option value="120">First 2 minutes (test)</option><option value="300">First 5 minutes</option><option value="0">Full video</option></select></label><button class="secondary" onclick="undoCorner()">Undo last point</button><button class="secondary" onclick="resetCorners()">Reset calibration</button><button onclick="analyse()">Analyse video</button><button class="secondary" id="cancelBtn" onclick="cancelAnalyse()" style="display:none">Cancel analysis</button><div id="progressWrap" style="display:none;margin-top:12px"><div style="background:#284434;border-radius:99px;height:18px;overflow:hidden"><div id="progressBar" style="background:#f5c518;height:100%;width:0%"></div></div><p id="progressText" class="muted"></p></div></section>
+<b id="landmarkCount">0 landmarks clicked, need at least 4</b></div>
+<p id="stepPrompt" style="font-weight:700;color:#ffd166">Step 1: pick a landmark name. Step 2: click that exact spot, or click a green suggested dot to snap to it. Step 3: drag the big numbered dot to adjust. Repeat until you have 6 to 8.</p><div class="wrap" id="posterWrap"><img id="poster" style="width:100%;border-radius:10px"><div id="magnifier" style="display:none;position:absolute;width:170px;height:170px;border:3px solid #f5c518;border-radius:50%;pointer-events:none;background-repeat:no-repeat;box-shadow:0 4px 18px #000;z-index:5"></div></div>
+<div id="calibrationList" class="muted"></div><p id="spreadWarning" style="color:#ffd166"></p><button class="secondary" onclick="suggestLandmarks()">Suggest visible line crossings</button><button class="secondary" onclick="document.querySelectorAll('.suggestDot').forEach(d=>d.remove())">Clear suggestions</button><span class="muted">Suggestions are hollow dots only. You still pick the landmark name, then click the matching crossing.</span>
+<label>Analyse <select id="maxDuration"><option value="120">First 2 minutes (test)</option><option value="300">First 5 minutes</option><option value="0">Full video</option></select></label><button class="secondary" onclick="undoLandmark()">Undo last point</button><button class="secondary" onclick="deleteSelectedLandmark()">Delete selected landmark</button><button class="secondary" onclick="resetLandmarks()">Reset calibration</button><button onclick="analyse()">Analyse video</button><button class="secondary" id="cancelBtn" onclick="cancelAnalyse()" style="display:none">Cancel analysis</button><div id="progressWrap" style="display:none;margin-top:12px"><div style="background:#284434;border-radius:99px;height:18px;overflow:hidden"><div id="progressBar" style="background:#f5c518;height:100%;width:0%"></div></div><p id="progressText" class="muted"></p></div></section>
 <section id="results" style="display:none">
 <div class="grid"><div class="card"><h2>Game video</h2><video id="video" controls></video>
 <h3>Tag events while you watch</h3><label>Team <select id="eventTeam"><option value="0">Blue</option><option value="1">White</option></select></label>
 <label>Player <input id="eventPlayer" placeholder="Optional name"></label><div id="eventButtons"></div><div id="eventCounts"></div></div>
-<div class="card"><h2>2D pitch replay</h2><canvas id="pitch" width="1050" height="680"></canvas>
+<div class="card"><h2>Annotated original video (main output)</h2><p class="muted">Floating labels above the real players in your video, interpolated onto every frame so they glide instead of jumping. Landmarks only set the speed scale, so labels still work if calibration is weak. Speed then shows with a ~ as a rough estimate.</p><label><input type="checkbox" id="showLabels" checked> Floating labels</label>
+<label><input type="checkbox" id="showTrails" checked> Route trails</label>
+<label><input type="checkbox" id="showPasses" checked> Pass lines</label>
+<br><button id="annotateBtn" onclick="downloadAnnotated()" style="font-size:18px;padding:14px 20px">Create annotated video</button>
+<p id="annotateStatus" style="font-weight:700"></p>
+<video id="annotatedVideo" controls playsinline style="display:none"></video>
+<p><a id="annotatedDownload" href="#" download="pitch-replay-annotated.mp4" style="display:none;font-size:18px;font-weight:800;color:#f5c518">Download annotated MP4</a> <span id="annotatedMeta" class="muted"></span></p>
+<p class="muted">The annotated video is saved in the app output folder first, then previewed here. Default render is the analysed first 2 minutes so it does not try to render the full match.</p><p class="muted">Track numbers are computer track IDs, not jersey shirt numbers. Jersey numbers are not read automatically from the video. Type a jersey number in the player table if you know it, and it will show in labels.</p><details><summary style="cursor:pointer;font-weight:700">Experimental 2D pitch render (can jump around, not the main output)</summary><h3>2D pitch replay</h3><canvas id="pitch" width="1050" height="680"></canvas>
 <input type="range" id="scrub" min="0" max="0" value="0" style="width:100%"><button onclick="playReplay()">Play replay</button>
-<label><input type="checkbox" id="heat" checked> Heatmap for selected player</label> <span id="clock"></span></div></div>
+<label><input type="checkbox" id="heat" checked> Heatmap</label>
+<span id="clock"></span></details></div></div>
+<section class="card" id="diagnosticsCard"><h2>Detection quality</h2><div id="diagnostics"></div></section>
 <section class="card"><h2>Team stats</h2><div class="cards" id="teamCards"></div></section>
 <section class="card"><h2>Player stats</h2><p class="muted">Rename a track and tick Me for your own stats. Tracks can split when players cross or leave the frame.</p>
-<div style="overflow:auto"><table><thead><tr><th>Me</th><th>Player</th><th>Team</th><th>Distance est.</th><th>Top speed est.</th><th>Average position</th><th>Thirds L/M/R</th><th>Tracked</th></tr></thead><tbody id="players"></tbody></table></div>
+<div style="overflow:auto"><table><thead><tr><th>Me</th><th>Player name</th><th>Jersey number manual</th><th>Team</th><th>Distance est.</th><th>Top speed est.</th><th>Average position</th><th>Thirds L/M/R</th><th>Tracked</th></tr></thead><tbody id="players"></tbody></table></div>
 <button onclick="exportCsv()">Export CSV</button></section></section></main>
 <script>
-let uploaded=null,corners=[],result=null,selected=null,playing=false;
+let uploaded=null,clickedLandmarks=[],result=null,selected=null,playing=false,selectedLandmark=-1,suggestedPoints=[];
 const $=id=>document.getElementById(id);
 async function upload(){const f=$('file').files[0];if(!f)return alert('Choose a video first');$('status').textContent='Uploading...';
  const fd=new FormData();fd.append('video',f);const r=await fetch('/api/upload',{method:'POST',body:fd});uploaded=await r.json();
  if(uploaded.error)return alert(uploaded.error);$('poster').src=uploaded.poster;$('video').src=uploaded.video_url;$('calCard').style.display='block';
- $('posterTime').value=Math.round(uploaded.info.duration/2);$('status').textContent=`${uploaded.info.width}x${uploaded.info.height}, ${uploaded.info.duration}s`;resetCorners();}
+ $('posterTime').value=Math.round(uploaded.info.duration/2);$('status').textContent=`${uploaded.info.width}x${uploaded.info.height}, ${uploaded.info.duration}s`;resetLandmarks();}
 const landmarks=[
  ['Center spot',[52.5,34]],['Halfway line, far touchline',[52.5,0]],['Halfway line, near touchline',[52.5,68]],
  ['Left penalty spot',[11,34]],['Right penalty spot',[94,34]],
- ['Left box corner, far side',[16.5,13.84]],['Left box corner, near side',[16.5,54.16]],
- ['Right box corner, far side',[88.5,13.84]],['Right box corner, near side',[88.5,54.16]],
- ['Left six yard corner, far side',[5.5,24.84]],['Left six yard corner, near side',[5.5,43.16]],
- ['Right six yard corner, far side',[99.5,24.84]],['Right six yard corner, near side',[99.5,43.16]],
+ ['Left penalty box line crossing, far side',[16.5,13.84]],['Left penalty box line crossing, near side',[16.5,54.16]],
+ ['Right penalty box line crossing, far side',[88.5,13.84]],['Right penalty box line crossing, near side',[88.5,54.16]],
+ ['Left six yard box line crossing, far side',[5.5,24.84]],['Left six yard box line crossing, near side',[5.5,43.16]],
+ ['Right six yard box line crossing, far side',[99.5,24.84]],['Right six yard box line crossing, near side',[99.5,43.16]],
  ['Left goal center',[0,34]],['Right goal center',[105,34]],
- ['Top left corner flag',[0,0]],['Top right corner flag',[105,0]],
- ['Bottom right corner flag',[105,68]],['Bottom left corner flag',[0,68]]];
+ ['Left penalty box edge on goal line, far side',[0,13.84]],['Left penalty box edge on goal line, near side',[0,54.16]],
+ ['Right penalty box edge on goal line, far side',[105,13.84]],['Right penalty box edge on goal line, near side',[105,54.16]]];
 $('landmark').innerHTML=landmarks.map((l,i)=>`<option value="${i}">${l[0]}</option>`).join('');
 async function loadPosterFrame(){if(!uploaded)return;const t=+$('posterTime').value||0;
  const r=await fetch(`/api/poster?file=${encodeURIComponent(uploaded.file)}&t=${t}`);const data=await r.json();
- if(data.error)return alert(data.error);$('poster').src=data.poster;resetCorners();}
+ if(data.error)return alert(data.error);$('poster').src=data.poster;resetLandmarks();}
 function renderCalibration(){document.querySelectorAll('.dot').forEach(d=>d.remove());
- corners.forEach((c,i)=>{const d=document.createElement('div');d.className='dot';d.title=c.name;
-  d.style.left=(c.image[0]*100)+'%';d.style.top=(c.image[1]*100)+'%';$('posterWrap').appendChild(d);});
- $('cornerCount').textContent=`${corners.length} landmarks clicked`+(corners.length>=4?', ready to analyse':`, need ${4-corners.length} more`);
- $('calibrationList').innerHTML=corners.map((c,i)=>`<span class="pill">${i+1}. ${c.name}</span>`).join('');}
-function resetCorners(){corners=[];renderCalibration();}
-function undoCorner(){corners.pop();renderCalibration();}
-$('posterWrap').onclick=e=>{const r=$('poster').getBoundingClientRect();
- const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+ clickedLandmarks.forEach((c,i)=>{const d=document.createElement('div');d.className='dot';d.title=c.name;
+  d.textContent=i+1;d.title=c.name+' drag to adjust';d.onpointerdown=e=>startDragLandmark(e,i);d.style.left=(c.image[0]*100)+'%';d.style.top=(c.image[1]*100)+'%';$('posterWrap').appendChild(d);});
+ $('landmarkCount').textContent=`${clickedLandmarks.length} landmarks clicked`+(clickedLandmarks.length>=4?', ready to analyse':`, need ${4-clickedLandmarks.length} more`);
+ $('calibrationList').innerHTML=clickedLandmarks.map((c,i)=>`<span class="pill" onclick="selectedLandmark=${i};renderCalibration()" style="${i===selectedLandmark?'outline:3px solid #f5c518':''}">✓ ${i+1}. ${c.name}</span>`).join('')||'<span class="muted">No landmarks yet. Start with the center spot if you can see it.</span>';
+ if(clickedLandmarks.length>=4){const xs=clickedLandmarks.map(c=>c.image[0]),ys=clickedLandmarks.map(c=>c.image[1]);
+  const w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
+  const zones=[];if(Math.min(...xs)>0.3)zones.push('left side');if(Math.max(...xs)<0.7)zones.push('right side');if(Math.min(...ys)>0.3)zones.push('far side');if(Math.max(...ys)<0.7)zones.push('near side');
+  const pxs=clickedLandmarks.map(c=>c.pitch[0]),pys=clickedLandmarks.map(c=>c.pitch[1]);
+  const pitchX=Math.max(...pxs)-Math.min(...pxs),pitchY=Math.max(...pys)-Math.min(...pys);
+  let warn=zones.length?'Still add a visible landmark on the '+zones.join(' and ')+' if you can. ':'';
+  if(clickedLandmarks.length<6)warn+='Add more landmarks, 6 to 8 total. ';
+  if(pitchX<30)warn+='Warning: landmarks cover only '+pitchX.toFixed(0)+' m across the pitch length, so players may crush into a vertical strip. Add a visible penalty spot, box line crossing, or goal landmark far from the halfway line. ';
+  if(pitchY<18)warn+='Warning: landmarks cover little pitch width. Add near and far landmarks. ';
+  $('spreadWarning').textContent=warn||'Landmark spread looks good: left, right, far, and near are covered.';
+ }else{$('spreadWarning').textContent='';}}
+
+function startDragLandmark(e,i){e.preventDefault();e.stopPropagation();selectedLandmark=i;const move=ev=>{const r=$('poster').getBoundingClientRect();clickedLandmarks[i].image=[Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height))];renderCalibration();};const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);};addEventListener('pointermove',move);addEventListener('pointerup',up);}
+function deleteSelectedLandmark(){if(selectedLandmark>=0&&clickedLandmarks[selectedLandmark]){clickedLandmarks.splice(selectedLandmark,1);selectedLandmark=-1;renderCalibration();}else alert('Click a numbered landmark dot or checklist pill first, then delete it.');}
+function addLandmarkAt(x,y){const landmark=landmarks[+$('landmark').value];if(clickedLandmarks.some(c=>c.name===landmark[0]))return alert('That landmark is already clicked. Pick a different one, drag its dot, or delete it first.');clickedLandmarks.push({name:landmark[0],image:[x,y],pitch:landmark[1]});selectedLandmark=clickedLandmarks.length-1;renderCalibration();const next=landmarks.findIndex(l=>!clickedLandmarks.some(c=>c.name===l[0]));if(next>=0)$('landmark').value=next;$('stepPrompt').textContent=clickedLandmarks.length>=6?'Good, you have '+clickedLandmarks.length+' landmarks. Drag any dot to adjust, then analyse.':'Step 2 again: pick the next visible landmark name, then click it or snap to a green dot. Aim for 6 to 8 total.';}
+function resetLandmarks(){clickedLandmarks=[];renderCalibration();}
+function undoLandmark(){clickedLandmarks.pop();renderCalibration();}
+$('posterWrap').onclick=e=>{if(e.target.classList.contains('dot')&&!e.target.classList.contains('suggestDot'))return;const r=$('poster').getBoundingClientRect();
+ let x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
  if(x<0||x>1||y<0||y>1)return;
- const landmark=landmarks[+$('landmark').value];
- if(corners.some(c=>c.name===landmark[0]))return alert('That landmark is already clicked. Pick a different one.');
- corners.push({name:landmark[0],image:[x,y],pitch:landmark[1]});renderCalibration();
- const next=landmarks.findIndex(l=>!corners.some(c=>c.name===l[0]));if(next>=0)$('landmark').value=next;};
+ const snap=suggestedPoints.find(pt=>Math.hypot(pt.x-x,pt.y-y)<0.035);
+ if(snap){x=snap.x;y=snap.y;}
+ addLandmarkAt(x,y);};
+$('posterWrap').onpointermove=e=>{const r=$('poster').getBoundingClientRect();const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;const m=$('magnifier');if(x<0||x>1||y<0||y>1){m.style.display='none';return;}m.style.display='block';m.style.left=(x*100)+'%';m.style.top=(y*100)+'%';m.style.transform='translate(-50%,-115%)';m.style.backgroundImage=`url(${$('poster').src})`;m.style.backgroundSize=(r.width*3)+'px '+(r.height*3)+'px';m.style.backgroundPosition=(-(x*r.width*3-85))+'px '+(-(y*r.height*3-85))+'px';};
+$('posterWrap').onpointerleave=()=>{$('magnifier').style.display='none';};
+async function suggestLandmarks(){if(!uploaded)return;
+ const t=+$('posterTime').value||0;
+ const data=await(await fetch(`/api/suggest-landmarks?file=${encodeURIComponent(uploaded.file)}&t=${t}`)).json();
+ if(data.error)return alert(data.error);
+ document.querySelectorAll('.suggestDot').forEach(d=>d.remove());
+ suggestedPoints=data.points||[];suggestedPoints.forEach((pt,i)=>{const d=document.createElement('div');d.className='dot suggestDot';d.title='Click to snap selected landmark here';d.onclick=e=>{e.stopPropagation();addLandmarkAt(pt.x,pt.y);};d.textContent=i+1;
+  d.style.borderColor='#7ee2a8';d.style.background='transparent';
+  d.style.left=(pt.x*100)+'%';d.style.top=(pt.y*100)+'%';$('posterWrap').appendChild(d);});
+ $('spreadWarning').textContent=(data.points&&data.points.length)?'Green hollow dots are possible line crossings. Pick a landmark name above, then click a green dot to snap to it.':'No clear line crossings found in this frame. Try a wider frame time.';}
 let currentJob=null;
-async function analyse(){if(!uploaded||corners.length<4)return alert('Upload and click at least four visible landmarks first');
+async function analyse(){if(!uploaded||clickedLandmarks.length<4)return alert('Upload and click at least four visible landmarks first');
  $('status').textContent='Analysing...';$('progressWrap').style.display='block';$('cancelBtn').style.display='inline-block';
- const r=await fetch('/api/analyse/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,corners,calibration_time:+$('posterTime').value||0,max_duration:+$('maxDuration').value})});
+ const r=await fetch('/api/analyse/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,landmarks:clickedLandmarks,calibration_time:+$('posterTime').value||0,max_duration:+$('maxDuration').value})});
  const started=await r.json();if(started.error)return alert(started.error);currentJob=started.job_id;
  while(true){await new Promise(resolve=>setTimeout(resolve,1000));
   const job=await(await fetch('/api/analyse/status/'+currentJob)).json();
@@ -588,13 +1383,19 @@ async function demo(){result=await(await fetch('/api/demo',{method:'POST'})).jso
 function showResult(){$('results').style.display='block';selected=result.players.length?result.players[0].id:null;
  $('status').textContent=`${result.players.length} player tracks found`+(result.diagnostics?`, average ${result.diagnostics.average_players_per_frame} players per sampled frame`:'');
  if(!result.players.length)$('status').textContent='No player tracks found. Try a frame where more of the pitch is visible, add more landmarks, or use a wider camera clip.';
+ renderDiagnostics();
  $('scrub').max=Math.max(0,result.frames.length-1);renderTeams();renderPlayers();renderEvents();drawFrame(0);loadHistory();}
+function renderDiagnostics(){const d=result.diagnostics;
+ if(!d){$('diagnostics').innerHTML='<p class="muted">No diagnostics for this saved result.</p>';return;}
+ $('diagnostics').innerHTML=`<div class="stat">${d.quality_score??'-'} / 100 ${d.quality_grade||''}</div>
+ <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
+ <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
  <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}</p></div>`).join('');}
-function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="8">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
+function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
  <td><input type="checkbox" ${selected===p.id?'checked':''} onchange="selectPlayer(${p.id})"></td>
- <td><input value="${p.name}" onchange="result.players[${i}].name=this.value"></td><td>${p.team?'White':'Blue'}</td>
+ <td><input value="${p.name}" onchange="result.players[${i}].name=this.value;drawFrame(+$('scrub').value)"></td><td><input value="${p.jersey_number||''}" placeholder="manual" style="width:70px" onchange="result.players[${i}].jersey_number=this.value;drawFrame(+$('scrub').value)"></td><td>${p.team?'White':'Blue'}</td>
  <td>${p.distance_m} m</td><td>${p.top_speed_kmh} km/h</td><td>${p.avg_pos.join(', ')}</td><td>${p.thirds_pct.join('% / ')}%</td><td>${p.tracked_s}s</td></tr>`).join('');}
 function selectPlayer(id){selected=id;renderPlayers();drawFrame(+$('scrub').value);}
 const eventTypes=['Shot','Goal','Assist','Pass','Tackle','Interception','Foul','Corner'];
@@ -609,11 +1410,19 @@ function drawFrame(i){if(!result||!result.frames.length)return;const f=result.fr
  const c=$('pitch'),ctx=c.getContext('2d');drawPitch(ctx);
  if($('heat').checked){const p=result.players.find(p=>p.id===selected)||result.players[0];
   if(p){const max=Math.max(...p.heatmap.flat(),1);p.heatmap.forEach((row,y)=>row.forEach((v,x)=>{if(v){ctx.fillStyle=`rgba(255,60,0,${0.15+0.65*v/max})`;ctx.fillRect(x*1050/26,y*680/17,1050/26,680/17)}}));}}
+ const prev=result.frames[Math.max(0,i-1)];const prevPos={};(prev?prev.players:[]).forEach(q=>prevPos[q.track]=q.pos);
+ let owner=null,best=3;if(f.ball)f.players.forEach(p=>{const d=Math.hypot(p.pos[0]-f.ball[0],p.pos[1]-f.ball[1]);if(d<best){best=d;owner=p.track;}});
+ if($('showTrails').checked){f.players.forEach(p=>{ctx.strokeStyle=p.team?'rgba(255,255,255,.75)':'rgba(77,178,255,.85)';ctx.lineWidth=3;ctx.beginPath();let started=false;result.frames.slice(Math.max(0,i-25),i+1).forEach(old=>{const q=old.players.find(z=>z.track===p.track);if(q){const x=q.pos[0]/105*1050,y=q.pos[1]/68*680;started?ctx.lineTo(x,y):ctx.moveTo(x,y);started=true;}});ctx.stroke();});}
+ if($('showPasses').checked&&owner!==null){let lastOwner=null,lastPos=null;result.frames.slice(0,i+1).forEach(old=>{if(!old.ball)return;let o=null,b=3;old.players.forEach(p=>{const d=Math.hypot(p.pos[0]-old.ball[0],p.pos[1]-old.ball[1]);if(d<b){b=d;o=p;}});if(o&&lastOwner&&o.track!==lastOwner&&f.t-old.t<=2){ctx.strokeStyle='#ffd700';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(lastPos[0]/105*1050,lastPos[1]/68*680);ctx.lineTo(o.pos[0]/105*1050,o.pos[1]/68*680);ctx.stroke();ctx.fillStyle='#ffd700';ctx.font='bold 20px Arial';ctx.fillText('PASS',o.pos[0]/105*1050+12,o.pos[1]/68*680-18);}if(o){lastOwner=o.track;lastPos=o.pos;}});}
  f.players.forEach(p=>{const x=p.pos[0]/105*1050,y=p.pos[1]/68*680;ctx.beginPath();ctx.arc(x,y,p.track===selected?15:10,0,7);
-  ctx.fillStyle=p.team?'white':'#4db2ff';ctx.fill();ctx.strokeStyle=p.track===selected?'#f5c518':'#111';ctx.lineWidth=p.track===selected?5:2;ctx.stroke();});
+  ctx.fillStyle=p.team?'white':'#4db2ff';ctx.fill();ctx.strokeStyle=p.track===selected?'#f5c518':'#111';ctx.lineWidth=p.track===selected?5:2;ctx.stroke();
+  if($('showLabels').checked){const meta=result.players.find(z=>z.id===p.track)||{};const dt=Math.max(.05,f.t-(prev?prev.t:f.t-.2));const speed=prevPos[p.track]?Math.min(40,Math.hypot(p.pos[0]-prevPos[p.track][0],p.pos[1]-prevPos[p.track][1])/dt*3.6):0;
+   let label=(meta.name||('Track '+p.track))+(meta.jersey_number?' #'+meta.jersey_number:'')+' '+(p.team?'White':'Blue')+' '+speed.toFixed(0)+' km/h'+(p.track===owner?' ON BALL':'');
+   ctx.font='bold 17px Arial';const tw=ctx.measureText(label).width;ctx.fillStyle='rgba(10,20,15,.88)';ctx.fillRect(x-tw/2-6,y-48,tw+12,26);ctx.fillStyle=p.track===owner?'#00ffaa':'white';ctx.fillText(label,x-tw/2,y-29);}});
  if(f.ball){ctx.beginPath();ctx.arc(f.ball[0]/105*1050,f.ball[1]/68*680,8,0,7);ctx.fillStyle='#f5c518';ctx.fill();}}
-$('scrub').oninput=e=>drawFrame(+e.target.value);$('heat').onchange=()=>drawFrame(+$('scrub').value);
+$('scrub').oninput=e=>drawFrame(+e.target.value);['heat','showLabels','showTrails','showPasses'].forEach(id=>$(id).onchange=()=>drawFrame(+$('scrub').value));
 function playReplay(){playing=!playing;let i=+$('scrub').value;const tick=()=>{if(!playing)return;drawFrame(i);i=(i+1)%result.frames.length;setTimeout(tick,120)};tick();}
+async function downloadAnnotated(){const st=$('annotateStatus'),btn=$('annotateBtn');if(!uploaded||!result){st.textContent='Analyse a video first, then create the annotated video.';return;}btn.disabled=true;st.textContent='Rendering annotated video, please wait. First 2 minutes by default...';try{const r=await fetch('/api/annotate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,result:result,max_duration:Math.min(+$('maxDuration').value||120,120),labels:$('showLabels').checked,trails:$('showTrails').checked,passes:$('showPasses').checked})});const data=await r.json().catch(()=>({}));if(!r.ok||!data.preview_url)throw new Error(data.error||('Render failed, server said '+r.status));const v=$('annotatedVideo');v.src=data.preview_url;v.style.display='block';v.load();const a=$('annotatedDownload');a.href=data.download_url;a.style.display='inline';$('annotatedMeta').textContent=data.size_mb+' MB, '+data.frames+' frames, '+data.duration_seconds+' seconds, saved to '+data.saved_to;st.textContent='Done. Watch the preview below or click Download annotated MP4.';}catch(e){st.textContent='Annotated render failed: '+e.message+' Try First 2 minutes, keep this tab open, and check the black app window for errors.';}finally{btn.disabled=false;}}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pitch-replay-stats.csv';a.click();}
 async function loadHistory(){const rows=await(await fetch('/api/history')).json();

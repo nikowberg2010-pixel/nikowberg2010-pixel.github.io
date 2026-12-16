@@ -790,6 +790,24 @@ draw();
 <h3>Goals</h3>
 <p>Earn a service academy appointment, study aerospace or mechanical engineering, and become a military pilot. Near term, keep building projects I can explain, test, and improve in public.</p>
 </section>
+<section id="pitch-replay-history" style="max-width:1100px;margin:40px auto;padding:24px">
+<h2>Pitch Replay version history</h2>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v10</strong>. V11 is in progress and will replace it when tested.</p>
+<ol>
+<li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
+<li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
+<li><strong>v3, full match fast mode:</strong> sampled long videos at 2 frames per second with progress and cancel. Failed: fast, but the 2D map, heatmap, and stats still broke when corners were out of frame.</li>
+<li><strong>v4, landmark calibration:</strong> replaced corners with visible landmarks like the center spot and box lines. Failed: camera pans and zooms broke the single calibration, detection missed players.</li>
+<li><strong>v5, camera tracking:</strong> ORB feature tracking followed pans and zooms, camera aligned motion detection, first 2 minutes test mode. Passed synthetic panning test. Failed on real footage: too many duplicate people from shadows and split tracks.</li>
+<li><strong>v6, honest quality score:</strong> suggested line crossings, clustered landmark warnings, detection quality card. Failed: landmark clicking was still hard, and the quality score was too generous.</li>
+<li><strong>v7, faster and steadier:</strong> numbered landmarks, shadow reduction, track stitching, faster analysis. Failed: real run showed 11.7 players per frame with fragmentation 8.7, meaning one player split into about nine tracks, and the 2D map squished into a vertical strip.</li>
+<li><strong>v8, annotated original video:</strong> duplicate and shadow rejection, quality score capped when fragmentation is bad, easier draggable landmarks with magnifier, floating labels, trails, and pass lines on the original video. Failed: labels jumped between sampled frames and the download silently did nothing.</li>
+<li><strong>v9, smooth labels:</strong> interpolated player boxes onto every original frame so labels glide, 2D render hidden as experimental. Failed: download still relied on a browser blob and failed on a real run.</li>
+<li><strong>v10, reliable download, current:</strong> annotated MP4 saved to the output folder first, playable preview inside the page, direct download link, clear errors. Tested end to end. Real footage limits remain: boxes miss some players, pass lines are unreliable, and camera pans move screen space lines.</li>
+<li><strong>v11, in progress:</strong> camera motion compensation so annotations stick to the field during pans, boxes on every detected player, and ball tracking so pass lines follow the real ball path. Will replace v10 in the download when tested.</li>
+</ol>
+<p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
+</section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
 <p>Download all seven Python projects in one zip, or open each project folder to view the source code.</p>
