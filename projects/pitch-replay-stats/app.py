@@ -358,107 +358,158 @@ def merge_overlapping_tracks(tracks):
         tracks = [t for t in tracks if id(t) not in drop]
     return tracks
 
-def clean_and_smooth_tracks(tracks, frames_out):
-    """Remove jump outliers, smooth jitter, and fill short gaps.
+def _track_jump_metrics(frames):
+    """Dot movement by track ID, never by list position."""
+    prev={}; jumps=[]
+    for frame in frames:
+        cur={}
+        for pl in frame.get("players",[]):
+            tid=pl["track"]; cur[tid]=pl["pos"]
+            if tid in prev:
+                pt,ppos=prev[tid]; dt=frame["t"]-pt
+                if 0<dt<=1.0: jumps.append(math.dist(ppos,pl["pos"]))
+        for tid,pos in cur.items(): prev[tid]=(frame["t"],pos)
+    return {"max_jump_m":round(max(jumps,default=0),2),
+            "mean_jump_m":round(float(np.mean(jumps)),3) if jumps else 0,
+            "jump_samples":len(jumps)}
 
-    Returns cleaned tracks and a rebuilt frame list containing only tracks
-    that passed the length filter, so short false tracks no longer appear
-    in the 2D replay or inflate the average players per frame.
+
+def build_2d_frames(tracks, frames_out):
+    """Uniform 2D timeline interpolated per track ID.
+
+    A dot is always the same track ID. Gaps up to 2 seconds interpolate
+    and fade. A track holds and fades for 0.6 seconds after its last
+    point, then disappears instead of teleporting to another player.
     """
-    cleaned = []
+    if not frames_out: return []
+    times=[f["t"] for f in frames_out]
+    diffs=[b-a for a,b in zip(times,times[1:]) if 0.03<b-a<2]
+    dt=float(np.median(diffs)) if diffs else 0.2
+    dt=min(0.5,max(0.1,dt))
+    ball_by_t={round(f["t"],2):f.get("ball") for f in frames_out}
+    out=[]; t=times[0]
+    series={tr["id"]:(tr,sorted(tr["points"],key=lambda q:q["t"])) for tr in tracks}
+    while t<=times[-1]+1e-6:
+        players=[]
+        for tid,(tr,pts) in series.items():
+            if not pts: continue
+            alpha=None; pos=None
+            if t<pts[0]["t"]:
+                if pts[0]["t"]-t<=0.6: pos=pts[0]["pos"]; alpha=max(0.15,1-(pts[0]["t"]-t)/0.6)
+            elif t>pts[-1]["t"]:
+                if t-pts[-1]["t"]<=0.6: pos=pts[-1]["pos"]; alpha=max(0.15,1-(t-pts[-1]["t"])/0.6)
+            else:
+                for a,b in zip(pts,pts[1:]):
+                    if a["t"]<=t<=b["t"]:
+                        gap=b["t"]-a["t"]
+                        if gap<=2.0:
+                            frac=0 if gap==0 else (t-a["t"])/gap
+                            pos=[a["pos"][k]+(b["pos"][k]-a["pos"][k])*frac for k in (0,1)]
+                            alpha=1.0 if gap<=0.45 else max(0.35,1-0.45*math.sin(math.pi*frac))
+                        elif t-a["t"]<=0.6:
+                            pos=a["pos"]; alpha=max(0.15,1-(t-a["t"])/0.6)
+                        elif b["t"]-t<=0.6:
+                            pos=b["pos"]; alpha=max(0.15,1-(b["t"]-t)/0.6)
+                        break
+                if pos is None and pts[-1]["t"]==t: pos=pts[-1]["pos"]; alpha=1.0
+            if pos is not None:
+                players.append({"track":tid,"team":tr.get("team",0),
+                                "pos":[round(float(pos[0]),2),round(float(pos[1]),2)],
+                                "alpha":round(float(alpha),2)})
+        nearest=min(ball_by_t,key=lambda bt:abs(bt-t),default=None)
+        ball=ball_by_t.get(nearest) if nearest is not None and abs(nearest-t)<=dt else None
+        out.append({"t":round(t,2),"players":players,"ball":ball})
+        t=round(t+dt,4)
+    return out
+
+
+def visible_pitch_bounds(tracks, landmarks_norm=None):
+    pts=[]
+    if landmarks_norm:
+        pts += [c["pitch"] for c in landmarks_norm if isinstance(c,dict) and "pitch" in c]
+    for tr in tracks:
+        pts += [q["pos"] for q in tr.get("points",[])]
+    if len(pts)<4: return [0,0,PITCH_W,PITCH_H]
+    arr=np.array(pts,dtype=float)
+    lo=np.percentile(arr,2,axis=0); hi=np.percentile(arr,98,axis=0)
+    pad=np.maximum((hi-lo)*0.12,[4,3]); lo-=pad; hi+=pad
+    # Keep a usable minimum window so a box-only clip is zoomed, not microscopic.
+    for k,minimum,limit in [(0,42,PITCH_W),(1,30,PITCH_H)]:
+        if hi[k]-lo[k]<minimum:
+            mid=(hi[k]+lo[k])/2; lo[k]=mid-minimum/2; hi[k]=mid+minimum/2
+    lo=np.clip(lo,[0,0],[PITCH_W,PITCH_H]); hi=np.clip(hi,[0,0],[PITCH_W,PITCH_H])
+    return [round(float(lo[0]),1),round(float(lo[1]),1),round(float(hi[0]),1),round(float(hi[1]),1)]
+
+
+def clean_and_smooth_tracks(tracks, frames_out):
+    """V12: remove fragments, kill jump outliers, smooth by track ID.
+
+    Median window 5, then EMA. Any step faster than 10 m/s is clamped
+    toward the detection instead of teleporting. Short tracks under
+    8 points or 1.6 seconds are removed from stats and the 2D render.
+    """
+    cleaned=[]
     for track in tracks:
-        pts = sorted(track["points"], key=lambda q: q["t"])
-        deduped = []
+        pts=sorted(track["points"],key=lambda q:q["t"])
+        deduped=[]
         for pt in pts:
-            if deduped and abs(pt["t"] - deduped[-1]["t"]) < 0.01:
-                continue
-            if deduped:
-                dt = pt["t"] - deduped[-1]["t"]
-                if dt > 0 and math.dist(pt["pos"], deduped[-1]["pos"]) / dt > 13:
-                    continue  # tracking jump, not a sprint
-            deduped.append({"t": pt["t"], "pos": list(pt["pos"])})
-        if len(deduped) < 5:
+            if deduped and abs(pt["t"]-deduped[-1]["t"])<0.01: continue
+            deduped.append({"t":float(pt["t"]),"pos":[float(pt["pos"][0]),float(pt["pos"][1])]})
+        if len(deduped)<8 or deduped[-1]["t"]-deduped[0]["t"]<1.6:
             continue
-        # Median filter (window 3) then light exponential smoothing.
-        smoothed = []
-        for i, pt in enumerate(deduped):
-            window = deduped[max(0, i - 1):i + 2]
-            med = [float(np.median([q["pos"][k] for q in window])) for k in (0, 1)]
+        medians=[]
+        for i,pt in enumerate(deduped):
+            window=deduped[max(0,i-2):i+3]
+            medians.append({"t":pt["t"],"pos":[float(np.median([q["pos"][k] for q in window])) for k in (0,1)]})
+        smoothed=[]
+        for pt in medians:
+            pos=list(pt["pos"])
             if smoothed:
-                prev = smoothed[-1]["pos"]
-                med = [0.65 * med[k] + 0.35 * prev[k] for k in (0, 1)]
-            smoothed.append({"t": pt["t"], "pos": [round(med[0], 2), round(med[1], 2)]})
-        # Fill gaps up to 1.2 seconds by straight line interpolation.
-        filled = []
-        for a, b in zip(smoothed, smoothed[1:]):
-            filled.append(a)
-            gap = b["t"] - a["t"]
-            if 0.45 < gap <= 1.2:
-                steps = int(gap / 0.2)
-                for j in range(1, steps):
-                    frac = j / steps
-                    filled.append({"t": round(a["t"] + gap * frac, 2),
-                                   "pos": [round(a["pos"][k] + (b["pos"][k] - a["pos"][k]) * frac, 2) for k in (0, 1)]})
-        filled.append(smoothed[-1])
-        track = dict(track); track["points"] = filled
-        cleaned.append(track)
-    # Image space box series per track. Boxes are median filtered and
-    # exponentially smoothed, then interpolated onto every track point,
-    # including gap filled points, so floating labels glide instead of
-    # jumping between sampled detections.
-    raw_boxes = {}
+                prev=smoothed[-1]; dt=max(0.05,pt["t"]-prev["t"])
+                alpha=1-math.exp(-dt/0.35)
+                pos=[prev["pos"][k]+alpha*(pos[k]-prev["pos"][k]) for k in (0,1)]
+                step=math.dist(prev["pos"],pos); max_step=10.0*dt
+                if step>max_step:
+                    pos=[prev["pos"][k]+(pos[k]-prev["pos"][k])*max_step/step for k in (0,1)]
+            pos=[min(PITCH_W,max(0,pos[0])),min(PITCH_H,max(0,pos[1]))]
+            smoothed.append({"t":pt["t"],"pos":[round(pos[0],2),round(pos[1],2)]})
+        track=dict(track); track["points"]=smoothed; cleaned.append(track)
+    raw_boxes={}
     for frame in frames_out:
-        for pl in frame.get("players", []):
-            if pl.get("box"):
-                raw_boxes.setdefault(pl["track"], []).append((frame["t"], [float(v) for v in pl["box"]]))
-    def smoothed_box_at(track_id, t):
-        series = raw_boxes.get(track_id) or []
-        if not series:
-            return None
-        series = sorted(series)
-        if t <= series[0][0]:
-            return series[0][1] if series[0][0] - t <= 1.0 else None
-        if t >= series[-1][0]:
-            return series[-1][1] if t - series[-1][0] <= 1.0 else None
-        for (ta, ba), (tb, bb) in zip(series, series[1:]):
-            if ta <= t <= tb:
-                if tb - ta > 2.0:
-                    return ba if t - ta <= 0.6 else (bb if tb - t <= 0.6 else None)
-                frac = 0 if tb == ta else (t - ta) / (tb - ta)
-                return [ba[k] + (bb[k] - ba[k]) * frac for k in range(4)]
+        for pl in frame.get("players",[]):
+            if pl.get("box"): raw_boxes.setdefault(pl["track"],[]).append((frame["t"],[float(v) for v in pl["box"]]))
+    for track_id,series in list(raw_boxes.items()):
+        series=sorted(series); sm=[]
+        for i,(t,box) in enumerate(series):
+            window=series[max(0,i-1):i+2]
+            med=[float(np.median([q[1][k] for q in window])) for k in range(4)]
+            if sm: med=[0.55*med[k]+0.45*sm[-1][1][k] for k in range(4)]
+            sm.append((t,med))
+        raw_boxes[track_id]=sm
+    def smoothed_box_at(track_id,t):
+        series=raw_boxes.get(track_id) or []
+        if not series: return None
+        if t<=series[0][0]: return series[0][1] if series[0][0]-t<=1 else None
+        if t>=series[-1][0]: return series[-1][1] if t-series[-1][0]<=1 else None
+        for (ta,ba),(tb,bb) in zip(series,series[1:]):
+            if ta<=t<=tb:
+                if tb-ta>2: return ba if t-ta<=0.6 else (bb if tb-t<=0.6 else None)
+                frac=0 if tb==ta else (t-ta)/(tb-ta)
+                return [ba[k]+(bb[k]-ba[k])*frac for k in range(4)]
         return None
-    for track_id, series in list(raw_boxes.items()):
-        series = sorted(series); smoothed_series = []
-        for i, (t, box) in enumerate(series):
-            window = series[max(0, i - 1):i + 2]
-            med = [float(np.median([q[1][k] for q in window])) for k in range(4)]
-            if smoothed_series:
-                prev = smoothed_series[-1][1]
-                med = [0.55 * med[k] + 0.45 * prev[k] for k in range(4)]
-            smoothed_series.append((t, med))
-        raw_boxes[track_id] = smoothed_series
-    by_time = {}
+    by_time={}
     for track in cleaned:
         for pt in track["points"]:
-            entry = {"track": track["id"], "pos": pt["pos"]}
-            box = smoothed_box_at(track["id"], pt["t"])
-            if box:
-                entry["box"] = [round(v, 1) for v in box]
-            by_time.setdefault(round(pt["t"], 2), []).append(entry)
-    new_frames = []
+            entry={"track":track["id"],"pos":pt["pos"]}
+            box=smoothed_box_at(track["id"],pt["t"])
+            if box: entry["box"]=[round(v,1) for v in box]
+            by_time.setdefault(round(pt["t"],2),[]).append(entry)
+    new_frames=[]
     for frame in frames_out:
-        players = by_time.get(round(frame["t"], 2), [])
-        # Interpolated points may fall between sampled frame times; attach
-        # any point within 0.11s that is not already in this frame.
-        seen = {pl["track"] for pl in players}
-        for t_key, pls in by_time.items():
-            if abs(t_key - frame["t"]) <= 0.11:
-                for pl in pls:
-                    if pl["track"] not in seen:
-                        players.append(pl); seen.add(pl["track"])
-        new_frames.append({"t": frame["t"], "players": players, "ball": frame.get("ball"),
-                           "ball_px": frame.get("ball_px"), "cam_h": frame.get("cam_h")})
-    return cleaned, new_frames
+        players=list(by_time.get(round(frame["t"],2),[]))
+        new_frames.append({"t":frame["t"],"players":players,"ball":frame.get("ball"),
+                           "ball_px":frame.get("ball_px"),"cam_h":frame.get("cam_h")})
+    return cleaned,new_frames
 
 
 def calibration_spread(landmarks_norm, homography=None, width=960, height=540):
@@ -970,8 +1021,9 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     tracks = stitch_tracks(tracks)
     tracks, frames_out = clean_and_smooth_tracks(tracks, frames_out)
     assign_teams(tracks)
-    result = build_result(info, tracks, frames_out, source=path.name)
+    result = build_result(info, tracks, frames_out, source=path.name, landmarks_norm=landmarks_norm)
     result["diagnostics"] = quality_diagnostics(frames_out, tracks, camera_tracked, landmarks_norm, homography, width, height)
+    result["diagnostics"].update(result.get("jump_metrics_2d", {}))
     result["analysis"] = {"sample_fps": sample_fps, "sampled_frames": sampled, "ball_found_frames": ball_found_frames, "camera_compensated_frames": camera_tracked,
                           "processing_width": width, "mode": "full match fast mode" if duration > 600 else "clip mode"}
     return result
@@ -1003,7 +1055,7 @@ def space_control(positions, teams):
     return [round(blue, 1), round(100 - blue, 1)]
 
 
-def build_result(info, tracks, frames_out, source="demo") -> dict:
+def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -> dict:
     team_of = {t["id"]: t.get("team", 0) for t in tracks}
     for frame in frames_out:
         for p in frame["players"]:
@@ -1055,9 +1107,12 @@ def build_result(info, tracks, frames_out, source="demo") -> dict:
                           "avg_pos": [avg("avg_x"), avg("avg_y")], "width_m": avg("width"),
                           "length_m": avg("length"), "line_height_m": avg("line"),
                           "possession_est_pct": round(possession[team] / max(1, sum(possession)) * 100, 1)})
+    frames_2d = build_2d_frames(tracks, frames_out)
     return {"id": uuid.uuid4().hex[:10], "created": int(time.time()), "source": source,
             "video": info, "players": sorted(players, key=lambda p: -p["distance_m"]),
-            "teams": teams_out, "frames": frames_out, "events": []}
+            "teams": teams_out, "frames": frames_out, "frames_2d": frames_2d,
+            "visible_bounds": visible_pitch_bounds(tracks, landmarks_norm),
+            "jump_metrics_2d": _track_jump_metrics(frames_2d), "events": []}
 
 
 def demo_result() -> dict:
@@ -1588,7 +1643,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px so
 <p id="annotateStatus" style="font-weight:700"></p>
 <video id="annotatedVideo" controls playsinline style="display:none"></video>
 <p><a id="annotatedDownload" href="#" download="pitch-replay-annotated.mp4" style="display:none;font-size:18px;font-weight:800;color:#f5c518">Download annotated MP4</a> <span id="annotatedMeta" class="muted"></span></p>
-<p class="muted">The annotated video is saved in the app output folder first, then previewed here. Default render is the analysed first 2 minutes so it does not try to render the full match.</p><p class="muted">Track numbers are computer track IDs, not jersey shirt numbers. Jersey numbers are not read automatically from the video. Type a jersey number in the player table if you know it, and it will show in labels.</p><details><summary style="cursor:pointer;font-weight:700">Experimental 2D pitch render (can jump around, not the main output)</summary><h3>2D pitch replay</h3><canvas id="pitch" width="1050" height="680"></canvas>
+<p class="muted">The annotated video is saved in the app output folder first, then previewed here. Default render is the analysed first 2 minutes so it does not try to render the full match.</p><p class="muted">Track numbers are computer track IDs, not jersey shirt numbers. Jersey numbers are not read automatically from the video. Type a jersey number in the player table if you know it, and it will show in labels.</p><details><summary style="cursor:pointer;font-weight:700">2D pitch replay v12, smoothed by track ID</summary><h3>2D pitch replay</h3><p class="muted">Dots are matched by track ID and interpolated between sampled frames. Visible area zooms to the calibrated part of the pitch so a box-only clip does not cram everyone into one corner.</p><label>View <select id="pitchView"><option value="visible" selected>Visible area</option><option value="full">Full pitch</option></select></label><canvas id="pitch" width="1050" height="680"></canvas>
 <input type="range" id="scrub" min="0" max="0" value="0" style="width:100%"><button onclick="playReplay()">Play replay</button>
 <label><input type="checkbox" id="heat" checked> Heatmap</label>
 <span id="clock"></span></details></div></div>
@@ -1675,11 +1730,11 @@ function showResult(){$('results').style.display='block';selected=result.players
  $('status').textContent=`${result.players.length} player tracks found`+(result.diagnostics?`, average ${result.diagnostics.average_players_per_frame} players per sampled frame`:'');
  if(!result.players.length)$('status').textContent='No player tracks found. Try a frame where more of the pitch is visible, add more landmarks, or use a wider camera clip.';
  renderDiagnostics();
- $('scrub').max=Math.max(0,result.frames.length-1);renderTeams();renderPlayers();renderEvents();drawFrame(0);loadHistory();}
+ $('scrub').max=Math.max(0,(result.frames_2d||result.frames).length-1);$('scrub').step='0.01';renderTeams();renderPlayers();renderEvents();drawFrame(0);loadHistory();}
 function renderDiagnostics(){const d=result.diagnostics;
  if(!d){$('diagnostics').innerHTML='<p class="muted">No diagnostics for this saved result.</p>';return;}
  $('diagnostics').innerHTML=`<div class="stat">${d.quality_score??'-'} / 100 ${d.quality_grade||''}</div>
- <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
+ <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
  <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}</p></div>`).join('');}
@@ -1694,25 +1749,41 @@ $('eventButtons').innerHTML=eventTypes.map(e=>`<button class="event" onclick="ta
 function tagEvent(type){result.events.push({type,team:+$('eventTeam').value,player:$('eventPlayer').value,t:Math.round(($('video').currentTime||0)*10)/10});renderEvents();}
 function renderEvents(){const counts={};(result.events||[]).forEach(e=>{const k=`${e.team?'White':'Blue'} ${e.type}`;counts[k]=(counts[k]||0)+1});
  $('eventCounts').innerHTML=Object.entries(counts).map(([k,v])=>`<span class="pill">${k}: ${v}</span>`).join('')||'<span class="muted">No events tagged yet.</span>';}
-function drawPitch(ctx){ctx.fillStyle='#256b3a';ctx.fillRect(0,0,1050,680);ctx.strokeStyle='white';ctx.lineWidth=3;
- ctx.strokeRect(10,10,1030,660);ctx.beginPath();ctx.moveTo(525,10);ctx.lineTo(525,670);ctx.stroke();
- ctx.beginPath();ctx.arc(525,340,92,0,7);ctx.stroke();ctx.strokeRect(10,135,165,410);ctx.strokeRect(875,135,165,410);}
-function drawFrame(i){if(!result||!result.frames.length)return;const f=result.frames[i];$('scrub').value=i;$('clock').textContent=f.t+'s';
+function pitchBounds(){return ($('pitchView')&&$('pitchView').value==='visible'&&result&&result.visible_bounds)?result.visible_bounds:[0,0,105,68];}
+function pitchXY(pos){const b=pitchBounds();return [(pos[0]-b[0])/(b[2]-b[0])*1050,(pos[1]-b[1])/(b[3]-b[1])*680];}
+function drawPitch(ctx){const b=pitchBounds();ctx.fillStyle='#256b3a';ctx.fillRect(0,0,1050,680);ctx.strokeStyle='white';ctx.lineWidth=3;ctx.save();ctx.beginPath();ctx.rect(0,0,1050,680);ctx.clip();
+ const rect=(x,y,w,h)=>{const a=pitchXY([x,y]),c=pitchXY([x+w,y+h]);ctx.strokeRect(a[0],a[1],c[0]-a[0],c[1]-a[1]);};
+ const line=(x1,y1,x2,y2)=>{const a=pitchXY([x1,y1]),c=pitchXY([x2,y2]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c[0],c[1]);ctx.stroke();};
+ rect(0,0,105,68);line(52.5,0,52.5,68);const cc=pitchXY([52.5,34]);ctx.beginPath();ctx.ellipse(cc[0],cc[1],9.15/(b[2]-b[0])*1050,9.15/(b[3]-b[1])*680,0,0,7);ctx.stroke();
+ rect(0,13.84,16.5,40.32);rect(88.5,13.84,16.5,40.32);rect(0,24.84,5.5,18.32);rect(99.5,24.84,5.5,18.32);ctx.restore();}
+function interpolatedFrame(fi){const frames=(result.frames_2d&&result.frames_2d.length)?result.frames_2d:result.frames;
+ const i=Math.max(0,Math.min(frames.length-1,Math.floor(fi))),j=Math.min(frames.length-1,i+1),frac=Math.max(0,Math.min(1,fi-i));
+ const a=frames[i],b=frames[j],byId={};b.players.forEach(q=>byId[q.track]=q);
+ const players=a.players.map(p=>{const q=byId[p.track];if(!q)return p;return {...p,pos:[p.pos[0]+(q.pos[0]-p.pos[0])*frac,p.pos[1]+(q.pos[1]-p.pos[1])*frac],alpha:(p.alpha??1)+((q.alpha??1)-(p.alpha??1))*frac};});
+ const ball=(a.ball&&b.ball)?[a.ball[0]+(b.ball[0]-a.ball[0])*frac,a.ball[1]+(b.ball[1]-a.ball[1])*frac]:(frac<0.5?a.ball:b.ball);
+ return {t:a.t+(b.t-a.t)*frac,players,ball,index:i};}
+function drawFrame(fi){if(!result||!result.frames.length)return;const f=interpolatedFrame(+fi);$('scrub').value=fi;$('clock').textContent=f.t.toFixed(1)+'s';
+ const frames=(result.frames_2d&&result.frames_2d.length)?result.frames_2d:result.frames;
  const c=$('pitch'),ctx=c.getContext('2d');drawPitch(ctx);
  if($('heat').checked){const p=result.players.find(p=>p.id===selected)||result.players[0];
-  if(p){const max=Math.max(...p.heatmap.flat(),1);p.heatmap.forEach((row,y)=>row.forEach((v,x)=>{if(v){ctx.fillStyle=`rgba(255,60,0,${0.15+0.65*v/max})`;ctx.fillRect(x*1050/26,y*680/17,1050/26,680/17)}}));}}
- const prev=result.frames[Math.max(0,i-1)];const prevPos={};(prev?prev.players:[]).forEach(q=>prevPos[q.track]=q.pos);
+  if(p){const max=Math.max(...p.heatmap.flat(),1);p.heatmap.forEach((row,y)=>row.forEach((v,x)=>{if(v){const a=pitchXY([x*105/26,y*68/17]),d=pitchXY([(x+1)*105/26,(y+1)*68/17]);ctx.fillStyle=`rgba(255,60,0,${0.15+0.65*v/max})`;ctx.fillRect(a[0],a[1],d[0]-a[0],d[1]-a[1])}}));}}
+ const prev=frames[Math.max(0,f.index-1)];const prevPos={};(prev?prev.players:[]).forEach(q=>prevPos[q.track]=q.pos);
  let owner=null,best=3;if(f.ball)f.players.forEach(p=>{const d=Math.hypot(p.pos[0]-f.ball[0],p.pos[1]-f.ball[1]);if(d<best){best=d;owner=p.track;}});
- if($('showTrails').checked){f.players.forEach(p=>{ctx.strokeStyle=p.team?'rgba(255,255,255,.75)':'rgba(77,178,255,.85)';ctx.lineWidth=3;ctx.beginPath();let started=false;result.frames.slice(Math.max(0,i-25),i+1).forEach(old=>{const q=old.players.find(z=>z.track===p.track);if(q){const x=q.pos[0]/105*1050,y=q.pos[1]/68*680;started?ctx.lineTo(x,y):ctx.moveTo(x,y);started=true;}});ctx.stroke();});}
- if($('showPasses').checked&&owner!==null){let lastOwner=null,lastPos=null;result.frames.slice(0,i+1).forEach(old=>{if(!old.ball)return;let o=null,b=3;old.players.forEach(p=>{const d=Math.hypot(p.pos[0]-old.ball[0],p.pos[1]-old.ball[1]);if(d<b){b=d;o=p;}});if(o&&lastOwner&&o.track!==lastOwner&&f.t-old.t<=2){ctx.strokeStyle='#ffd700';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(lastPos[0]/105*1050,lastPos[1]/68*680);ctx.lineTo(o.pos[0]/105*1050,o.pos[1]/68*680);ctx.stroke();ctx.fillStyle='#ffd700';ctx.font='bold 20px Arial';ctx.fillText('PASS',o.pos[0]/105*1050+12,o.pos[1]/68*680-18);}if(o){lastOwner=o.track;lastPos=o.pos;}});}
- f.players.forEach(p=>{const x=p.pos[0]/105*1050,y=p.pos[1]/68*680;ctx.beginPath();ctx.arc(x,y,p.track===selected?15:10,0,7);
+ if($('showTrails').checked){f.players.forEach(p=>{ctx.save();ctx.globalAlpha=p.alpha??1;ctx.strokeStyle=p.team?'rgba(255,255,255,.75)':'rgba(77,178,255,.85)';ctx.lineWidth=3;ctx.beginPath();let started=false;frames.slice(Math.max(0,f.index-25),f.index+1).forEach(old=>{const q=old.players.find(z=>z.track===p.track);if(q){const xy=pitchXY(q.pos);started?ctx.lineTo(xy[0],xy[1]):ctx.moveTo(xy[0],xy[1]);started=true;}});const xy=pitchXY(p.pos);if(started)ctx.lineTo(xy[0],xy[1]);ctx.stroke();ctx.restore();});}
+ if($('showPasses').checked&&owner!==null){let lastOwner=null,lastPos=null;frames.slice(0,f.index+1).forEach(old=>{if(!old.ball)return;let o=null,b=3;old.players.forEach(p=>{const d=Math.hypot(p.pos[0]-old.ball[0],p.pos[1]-old.ball[1]);if(d<b){b=d;o=p;}});if(o&&lastOwner&&o.track!==lastOwner&&f.t-old.t<=2){const a=pitchXY(lastPos),d=pitchXY(o.pos);ctx.strokeStyle='#ffd700';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(d[0],d[1]);ctx.stroke();ctx.fillStyle='#ffd700';ctx.font='bold 20px Arial';ctx.fillText('PASS',d[0]+12,d[1]-18);}if(o){lastOwner=o.track;lastPos=o.pos;}});}
+ f.players.forEach(p=>{const xy=pitchXY(p.pos),x=xy[0],y=xy[1];ctx.save();ctx.globalAlpha=p.alpha??1;ctx.beginPath();ctx.arc(x,y,p.track===selected?15:10,0,7);
   ctx.fillStyle=p.team?'white':'#4db2ff';ctx.fill();ctx.strokeStyle=p.track===selected?'#f5c518':'#111';ctx.lineWidth=p.track===selected?5:2;ctx.stroke();
-  if($('showLabels').checked){const meta=result.players.find(z=>z.id===p.track)||{};const dt=Math.max(.05,f.t-(prev?prev.t:f.t-.2));const speed=prevPos[p.track]?Math.min(40,Math.hypot(p.pos[0]-prevPos[p.track][0],p.pos[1]-prevPos[p.track][1])/dt*3.6):0;
+  if($('showLabels').checked){const meta=result.players.find(z=>z.id===p.track)||{};const dt=Math.max(.05,f.t-(prev?prev.t:f.t-.2));const speed=prevPos[p.track]?Math.min(36,Math.hypot(p.pos[0]-prevPos[p.track][0],p.pos[1]-prevPos[p.track][1])/dt*3.6):0;
    let label=(meta.name||('Track '+p.track))+(meta.jersey_number?' #'+meta.jersey_number:'')+' '+(p.team?'White':'Blue')+' '+speed.toFixed(0)+' km/h'+(p.track===owner?' ON BALL':'');
-   ctx.font='bold 17px Arial';const tw=ctx.measureText(label).width;ctx.fillStyle='rgba(10,20,15,.88)';ctx.fillRect(x-tw/2-6,y-48,tw+12,26);ctx.fillStyle=p.track===owner?'#00ffaa':'white';ctx.fillText(label,x-tw/2,y-29);}});
- if(f.ball){ctx.beginPath();ctx.arc(f.ball[0]/105*1050,f.ball[1]/68*680,8,0,7);ctx.fillStyle='#f5c518';ctx.fill();}}
-$('scrub').oninput=e=>drawFrame(+e.target.value);['heat','showLabels','showTrails','showPasses'].forEach(id=>$(id).onchange=()=>drawFrame(+$('scrub').value));
-function playReplay(){playing=!playing;let i=+$('scrub').value;const tick=()=>{if(!playing)return;drawFrame(i);i=(i+1)%result.frames.length;setTimeout(tick,120)};tick();}
+   ctx.font='bold 17px Arial';const tw=ctx.measureText(label).width;ctx.fillStyle='rgba(10,20,15,.88)';ctx.fillRect(x-tw/2-6,y-48,tw+12,26);ctx.fillStyle=p.track===owner?'#00ffaa':'white';ctx.fillText(label,x-tw/2,y-29);}ctx.restore();});
+ if(f.ball){const xy=pitchXY(f.ball);ctx.beginPath();ctx.arc(xy[0],xy[1],8,0,7);ctx.fillStyle='#f5c518';ctx.fill();}}
+$('scrub').oninput=e=>drawFrame(+e.target.value);['heat','showLabels','showTrails','showPasses','pitchView'].forEach(id=>{const el=$(id);if(el)el.onchange=()=>drawFrame(+$('scrub').value);});
+function playReplay(){playing=!playing;if(!playing)return;const frames=(result.frames_2d&&result.frames_2d.length)?result.frames_2d:result.frames;
+ let startFi=+$('scrub').value;if(startFi>=frames.length-1)startFi=0;const startT=performance.now(),startVideoT=frames[Math.floor(startFi)].t;
+ const tick=now=>{if(!playing)return;const vt=startVideoT+(now-startT)/1000;let fi=frames.findIndex(fr=>fr.t>=vt);
+  if(fi<0){drawFrame(frames.length-1);playing=false;return;}
+  if(fi>0){const a=frames[fi-1],b=frames[fi];fi=fi-1+(vt-a.t)/Math.max(0.01,b.t-a.t);}
+  drawFrame(fi);requestAnimationFrame(tick);};requestAnimationFrame(tick);}
 async function downloadAnnotated(){const st=$('annotateStatus'),btn=$('annotateBtn');if(!uploaded||!result){st.textContent='Analyse a video first, then create the annotated video.';return;}btn.disabled=true;st.textContent='Rendering annotated video, please wait. First 2 minutes by default...';try{const r=await fetch('/api/annotate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,result:result,max_duration:Math.min(+$('maxDuration').value||120,120),labels:$('showLabels').checked,trails:$('showTrails').checked,passes:$('showPasses').checked,boxes:$('showBoxes').checked})});const data=await r.json().catch(()=>({}));if(!r.ok||!data.preview_url)throw new Error(data.error||('Render failed, server said '+r.status));const v=$('annotatedVideo');v.src=data.preview_url;v.style.display='block';v.load();const a=$('annotatedDownload');a.href=data.download_url;a.style.display='inline';$('annotatedMeta').textContent=data.size_mb+' MB, '+data.frames+' frames, '+data.duration_seconds+' seconds, boxes per frame '+(data.boxes_per_frame??'-')+', ball found '+(data.ball_found_pct??'-')+'%, camera compensation '+(data.camera_compensated_pct??'-')+'%, passes '+(data.pass_events??'-')+', saved to '+data.saved_to;st.textContent='Done. Watch the preview below or click Download annotated MP4.';}catch(e){st.textContent='Annotated render failed: '+e.message+' Try First 2 minutes, keep this tab open, and check the black app window for errors.';}finally{btn.disabled=false;}}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pitch-replay-stats.csv';a.click();}
