@@ -63,20 +63,170 @@ def jersey_colour(frame, x, y, w, h):
     return np.median(pixels, axis=0)
 
 
-def detect_ball(frame):
-    hsv = cv2.cvtColor(frame, cv2.COLOR_HSV2BGR) if False else cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, np.array([0, 0, 190]), np.array([180, 70, 255]))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+def detect_ball(frame, prev_gray=None, predicted=None, debug=False):
+    """Find the ball: small, white, round, on grass, and moving.
+
+    White line paint is the main false positive, so candidates are
+    scored on roundness, size, green surround, frame motion, and
+    distance from the predicted position. Returns [x, y] or None.
+    """
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, np.array([0, 0, 175]), np.array([180, 85, 255]))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    # Cut thin line paint out of the white mask first. A ball sitting
+    # on a line otherwise merges into the whole line contour and
+    # disappears. Only thin line components are removed.
+    def thin(opened, horizontal):
+        keep = np.zeros_like(opened)
+        contours, _ = cv2.findContours(opened, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in contours:
+            x, y, w, h = cv2.boundingRect(c)
+            if (horizontal and h <= 7 and w >= 31) or (not horizontal and w <= 7 and h >= 31):
+                cv2.drawContours(keep, [c], -1, 255, -1)
+        return keep
+    lines = cv2.bitwise_or(
+        thin(cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (31, 1))), True),
+        thin(cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, 31))), False))
+    mask = cv2.bitwise_and(mask, cv2.bitwise_not(lines))
+    green = cv2.inRange(hsv, np.array([32, 35, 25]), np.array([95, 255, 255]))
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    motion = cv2.absdiff(gray, prev_gray) if prev_gray is not None else None
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     best = None
     for c in contours:
         area = cv2.contourArea(c)
         x, y, w, h = cv2.boundingRect(c)
-        if 8 <= area <= 500 and 0.6 <= w / max(h, 1) <= 1.7:
-            if best is None or area > best[0]:
-                best = (area, [x + w / 2, y + h / 2])
-    return best[1] if best else None
+        if not (5 <= area <= 300 and 3 <= w <= 28 and 3 <= h <= 28):
+            continue
+        aspect = w / max(h, 1)
+        if not (0.55 <= aspect <= 1.8):
+            continue
+        extent = area / max(1, w * h)
+        if extent < 0.52:  # line fragments are thin, a ball is filled
+            continue
+        cx, cy = x + w / 2, y + h / 2
+        pad = max(6, w)
+        surround = green[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
+        green_frac = float((surround > 0).mean()) if surround.size else 0
+        if green_frac < 0.25:
+            continue
+        below = green[y + h:y + h + 24, max(0, int(cx) - 4):int(cx) + 5]
+        if below.size and float((below > 0).mean()) < 0.25:
+            continue  # jersey directly underneath: this is a head
+        ring = mask[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
+        if ring.size and float((ring > 0).mean()) > 0.42:
+            continue  # white continues around it: line paint, not a ball
+        score = extent * 2 + green_frac * 2 - abs(1 - aspect)
+        score += 1.0 if 35 <= area <= 150 else (-1.2 if area > 170 else 0.0)
+        if w > 15 or h > 15:
+            score -= 0.7
+        if motion is not None:
+            patch = motion[max(0, y):y + h, max(0, x):x + w]
+            if patch.size and float(patch.mean()) > 14:
+                score += 1.2
+        if predicted is not None:
+            dist = math.dist([cx, cy], predicted)
+            if dist > 150:
+                continue
+            score += max(0.0, 2.2 - dist / 90.0)
+        if debug:
+            print('ball cand', round(score,2), round(cx), round(cy), w, h, round(area), round(extent,2), round(green_frac,2))
+        if best is None or score > best[0]:
+            best = (score, [cx, cy])
+    threshold = 1.1 if predicted is not None else 3.6
+    return best[1] if best and best[0] > threshold else None
 
+
+def transform_point(point, homography):
+    """Apply a 3x3 homography to one [x, y] point, or return it as is."""
+    if homography is None:
+        return [float(point[0]), float(point[1])]
+    pt = np.array([[[float(point[0]), float(point[1])]]], dtype=np.float32)
+    out = cv2.perspectiveTransform(pt, np.asarray(homography, dtype=np.float64))[0][0]
+    return [float(out[0]), float(out[1])]
+
+
+def sane_camera_step(homography, width, height, max_shift_frac=0.42):
+    """Reject garbage camera homographies from repetitive line matches.
+
+    A real pan or zoom between sampled frames moves corners a limited
+    amount, keeps scale near 1, and never flips the frame. Repetitive
+    pitch lines can otherwise produce a wild homography that throws
+    every player off the pitch map.
+    """
+    if homography is None or not np.all(np.isfinite(homography)):
+        return False
+    corners = np.array([[[0, 0], [width, 0], [width, height], [0, height]]], dtype=np.float32)
+    try:
+        mapped = cv2.perspectiveTransform(corners, np.asarray(homography, dtype=np.float64))[0]
+    except cv2.error:
+        return False
+    if not np.all(np.isfinite(mapped)):
+        return False
+    shifts = np.linalg.norm(mapped - corners[0], axis=1)
+    if float(shifts.max()) > max(width, height) * max_shift_frac:
+        return False
+    def area(pts):
+        return 0.5 * abs(float(np.dot(pts[:, 0], np.roll(pts[:, 1], 1))
+                               - np.dot(pts[:, 1], np.roll(pts[:, 0], 1))))
+    ratio = area(mapped) / max(area(corners[0]), 1.0)
+    return 0.5 <= ratio <= 2.0
+
+
+def detect_pass_events(frames):
+    """Real passes only: owned, released, travelled, received.
+
+    A pass needs one player close to the ball for at least two sampled
+    frames, the ball then travelling at least 4 m, and a different
+    player close to it for at least two sampled frames within 3.5 s.
+    If the ball is lost for over 0.8 s mid pass, the event is dropped
+    instead of drawing a fake line.
+    """
+    owners = []
+    for fr in frames:
+        owner, best = None, 2.2
+        if fr.get("ball"):
+            for pl in fr.get("players", []):
+                dist = math.dist(pl["pos"], fr["ball"])
+                if dist < best:
+                    best, owner = dist, pl["track"]
+        owners.append(owner)
+    events, i = [], 0
+    while i < len(frames):
+        owner = owners[i]
+        if owner is None or i + 2 >= len(frames) or owners[i + 1] != owner or owners[i + 2] != owner:
+            i += 1; continue
+        start = i
+        while i < len(frames) and owners[i] == owner:
+            i += 1
+        release = i - 1
+        start_ball = frames[release].get("ball")
+        if not start_ball:
+            continue
+        # Ball in flight: find the next stable owner.
+        j, lost_since, received = i, None, None
+        while j < len(frames) and frames[j]["t"] - frames[release]["t"] <= 3.5:
+            if not frames[j].get("ball"):
+                lost_since = frames[j]["t"] if lost_since is None else lost_since
+                if frames[j]["t"] - lost_since > 0.8:
+                    break
+            else:
+                lost_since = None
+                cand = owners[j]
+                if cand is not None and cand != owner and j + 2 < len(frames) and owners[j + 1] == cand and owners[j + 2] == cand:
+                    received = j; break
+            j += 1
+        if received is None:
+            continue
+        end_ball = frames[received].get("ball")
+        if not end_ball or math.dist(start_ball, end_ball) < 4.0:
+            continue
+        path = [{"t": fr["t"], "ball": fr["ball"], "ball_px": fr.get("ball_px")}
+                for fr in frames[release:received + 1] if fr.get("ball")]
+        events.append({"t_start": frames[release]["t"], "t_end": frames[received]["t"],
+                       "from": owner, "to": owners[received], "path": path})
+        i = received
+    return events
 
 def box_iou(a, b):
     ax, ay, aw, ah = a; bx, by, bw, bh = b
@@ -227,7 +377,7 @@ def clean_and_smooth_tracks(tracks, frames_out):
                 if dt > 0 and math.dist(pt["pos"], deduped[-1]["pos"]) / dt > 13:
                     continue  # tracking jump, not a sprint
             deduped.append({"t": pt["t"], "pos": list(pt["pos"])})
-        if len(deduped) < 8:
+        if len(deduped) < 5:
             continue
         # Median filter (window 3) then light exponential smoothing.
         smoothed = []
@@ -267,9 +417,9 @@ def clean_and_smooth_tracks(tracks, frames_out):
             return None
         series = sorted(series)
         if t <= series[0][0]:
-            return series[0][1] if series[0][0] - t <= 0.6 else None
+            return series[0][1] if series[0][0] - t <= 1.0 else None
         if t >= series[-1][0]:
-            return series[-1][1] if t - series[-1][0] <= 0.6 else None
+            return series[-1][1] if t - series[-1][0] <= 1.0 else None
         for (ta, ba), (tb, bb) in zip(series, series[1:]):
             if ta <= t <= tb:
                 if tb - ta > 2.0:
@@ -306,7 +456,8 @@ def clean_and_smooth_tracks(tracks, frames_out):
                 for pl in pls:
                     if pl["track"] not in seen:
                         players.append(pl); seen.add(pl["track"])
-        new_frames.append({"t": frame["t"], "players": players, "ball": frame.get("ball")})
+        new_frames.append({"t": frame["t"], "players": players, "ball": frame.get("ball"),
+                           "ball_px": frame.get("ball_px"), "cam_h": frame.get("cam_h")})
     return cleaned, new_frames
 
 
@@ -508,6 +659,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             grass_low = np.array([max(0, hue - 30), max(22, sat - 85), 18])
             grass_high = np.array([min(179, hue + 30), 255, 255])
     current_homography = homography.copy(); camera_tracked = 0; camera_valid = False; last_ball = None
+    ball_state = None; ball_vel = [0.0, 0.0]; ball_lost_s = 99.0; ball_found_frames = 0
 
     hog = None
     if hasattr(cv2, "HOGDescriptor") and hasattr(cv2, "HOGDescriptor_getDefaultPeopleDetector"):
@@ -515,7 +667,8 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
     cap = cv2.VideoCapture(str(path))
     tracks, active, frames_out, next_id = [], [], [], 1
-    prev_gray = None; prev_cam_h = None; current_cam_h = None
+    prev_gray = None; prev_gray_ball = None; prev_cam_h = None; current_cam_h = None
+    prev_kp = None; prev_desc = None
     frame_no = sampled = 0
     expected = max(1, total // step)
     started = time.time()
@@ -534,18 +687,57 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         frame = resized(raw); sampled += 1
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
         # Update calibration for camera pan and zoom.
-        if ref_desc is not None and sampled % 3 == 1:
-            kp, desc = orb.detectAndCompute(gray, None)
-            if desc is not None and len(kp) >= 20:
-                matches = sorted(matcher.match(desc, ref_desc), key=lambda m: m.distance)[:160]
-                if len(matches) >= 18:
-                    src_pts = np.float32([kp[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
-                    dst_pts = np.float32([ref_kp[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
-                    cam_h, inliers = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 4.0)
-                    if cam_h is not None and inliers is not None and int(inliers.sum()) >= 14:
-                        candidate = homography @ cam_h
-                        if np.all(np.isfinite(candidate)):
-                            current_homography = candidate; current_cam_h = cam_h; camera_valid = True
+        cam_updated = False
+        # Sequential camera tracking: match this frame to the previous
+        # sampled frame, where the pan is small, then compose back to
+        # the calibration reference. Matching straight to a far away
+        # calibration frame breaks once the camera has panned a lot,
+        # because pitch lines repeat and ORB matches the wrong line.
+        kp, desc = orb.detectAndCompute(gray, None)
+        def match_homography(query_kp, query_desc, train_kp, train_desc):
+            if query_desc is None or train_desc is None or len(query_kp) < 20 or len(train_kp) < 20:
+                return None
+            matches = sorted(matcher.match(query_desc, train_desc), key=lambda m: m.distance)[:200]
+            if len(matches) < 18:
+                return None
+            src_pts = np.float32([query_kp[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+            dst_pts = np.float32([train_kp[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
+            h, inliers = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 4.0)
+            if h is None or inliers is None or int(inliers.sum()) < 14:
+                return None
+            return h
+        if current_cam_h is not None and prev_desc is not None:
+            step_h = match_homography(kp, desc, prev_kp, prev_desc)
+            if step_h is not None and sane_camera_step(step_h, width, height):
+                candidate_cam = current_cam_h @ step_h
+                if sane_camera_step(candidate_cam, width, height, max_shift_frac=1.6):
+                    current_cam_h = candidate_cam
+                    current_homography = homography @ current_cam_h
+                    camera_valid = True; cam_updated = True
+        if not cam_updated and current_cam_h is None and ref_desc is not None:
+            first_h = match_homography(kp, desc, ref_kp, ref_desc)
+            if first_h is not None and sane_camera_step(first_h, width, height, max_shift_frac=1.6):
+                current_cam_h = first_h
+                current_homography = homography @ current_cam_h
+                camera_valid = True; cam_updated = True
+        if kp is not None and desc is not None:
+            prev_kp, prev_desc = kp, desc
+        if not cam_updated and prev_gray is not None and current_cam_h is not None:
+            # Optical flow style fallback: phase correlation gives the
+            # camera translation between sampled frames when ORB line
+            # matching fails, so trails still stick to the field.
+            try:
+                shift, response = cv2.phaseCorrelate(
+                    np.float32(prev_gray), np.float32(gray))
+                if response > 0.25 and abs(shift[0]) < width * 0.25 and abs(shift[1]) < height * 0.25:
+                    step_h = np.array([[1, 0, -shift[0]], [0, 1, -shift[1]], [0, 0, 1]], dtype=np.float64)
+                    if not sane_camera_step(step_h, width, height):
+                        raise cv2.error("phase shift too large")
+                    current_cam_h = current_cam_h @ step_h
+                    current_homography = homography @ current_cam_h
+                    camera_valid = True; cam_updated = True
+            except cv2.error:
+                pass
         if camera_valid:
             camera_tracked += 1
         # Detection ensemble: moving/non-green objects on the grass.
@@ -571,31 +763,49 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             motion_noise = float(np.median(diff_raw))
             motion_thr = int(max(11, min(30, 11 + motion_noise * 2.0)))
             frame_diff = cv2.threshold(diff_raw, motion_thr, 255, cv2.THRESH_BINARY)[1]
+        prev_gray_ball = prev_gray
         prev_gray = gray; prev_cam_h = current_cam_h
         # Players move relative to the pitch; pitch lines mostly cancel out
         # after camera alignment. Keep non-green moving blobs only.
         motion_mask = cv2.bitwise_and(non_green, frame_diff)
         strong_bg = cv2.threshold(bg_raw, min(255, bg_thr + 12), 255, cv2.THRESH_BINARY)[1]
         stationary_mask = cv2.bitwise_and(non_green, strong_bg)
-        mask = motion_mask if cv2.countNonZero(motion_mask) > width * height * 0.004 else cv2.bitwise_or(motion_mask, stationary_mask)
+        mask = cv2.bitwise_or(motion_mask, cv2.morphologyEx(stationary_mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))
         # Long dark shadows are usually low value and grass hued. Removing
         # them reduces fake wide blobs beside players on sunny days.
         shadow = cv2.inRange(hsv, np.array([grass_low[0], 18, 0]), np.array([grass_high[0], 150, 68]))
         mask = cv2.bitwise_and(mask, cv2.bitwise_not(cv2.dilate(shadow, np.ones((3, 3), np.uint8))))
         mask = cv2.bitwise_and(mask, cv2.dilate(field, np.ones((9, 9), np.uint8)))
+        # Long thin line paint only. A tall player also contains a
+        # vertical kernel, so keep only line components that are thin
+        # across their short side, never whole player blobs.
+        def thin_lines(opened, horizontal):
+            keep = np.zeros_like(opened)
+            contours, _ = cv2.findContours(opened, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            for c in contours:
+                x, y, w, h = cv2.boundingRect(c)
+                if (horizontal and h <= 7 and w >= 31) or (not horizontal and w <= 7 and h >= 31):
+                    cv2.drawContours(keep, [c], -1, 255, -1)
+            return keep
+        horiz = thin_lines(cv2.morphologyEx(non_green, cv2.MORPH_OPEN,
+                           cv2.getStructuringElement(cv2.MORPH_RECT, (31, 1))), True)
+        vert = thin_lines(cv2.morphologyEx(non_green, cv2.MORPH_OPEN,
+                          cv2.getStructuringElement(cv2.MORPH_RECT, (1, 31))), False)
+        line_mask = cv2.dilate(cv2.bitwise_or(horiz, vert), np.ones((3, 3), np.uint8))
+        mask = cv2.bitwise_and(mask, cv2.bitwise_not(line_mask))
         # Remove long thin pitch lines: players are compact vertical blobs.
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 11)))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 7)))
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         detections = []
-        min_area = max(34, width * height * 0.000055); max_area = width * height * 0.06
+        min_area = max(16, width * height * 0.000028); max_area = width * height * 0.06
         def add_detection(x, y, w, h, score):
             # Plausible player size for where the feet are in the frame.
             # Far players near the top are small, near players at the
             # bottom are larger. Long shadows and sideline clutter often
             # fail this shape test.
             feet_y_frac = (y + h) / max(height, 1)
-            min_h = height * (0.012 + 0.020 * feet_y_frac)
+            min_h = height * (0.008 + 0.014 * feet_y_frac)
             max_h = height * (0.16 + 0.30 * feet_y_frac)
             if h < min_h or h > max_h:
                 return
@@ -604,6 +814,10 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             # Shadow check inside the box: dark, grass hued pixels with
             # low value are mostly shadow, not a jersey.
             crop_hsv = hsv[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
+            if crop_hsv.size and h < 30 and w < 24:
+                white_frac = float(((crop_hsv[:, :, 1] < 85) & (crop_hsv[:, :, 2] > 175)).mean())
+                if white_frac > 0.5:
+                    return  # small round white blob: the ball, not a player
             if crop_hsv.size:
                 shadow_px = ((crop_hsv[:, :, 2] < 62) &
                              (crop_hsv[:, :, 0] >= grass_low[0]) &
@@ -622,20 +836,20 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         raw_boxes = []
         for c in contours:
             x, y, w, h = cv2.boundingRect(c); area = cv2.contourArea(c)
-            if not (min_area <= area <= max_area and h > height * 0.016):
+            if not (min_area <= area <= max_area and h > height * 0.011):
                 continue
             extent = area / max(1, w * h)
             hull_area = cv2.contourArea(cv2.convexHull(c)) or 1
             solidity = area / hull_area
             aspect = h / max(w, 1)
-            if extent < 0.15 or solidity < 0.35:
+            if extent < 0.11 or solidity < 0.28:
                 continue
             score = min(3.0, area / max(min_area, 1)) + min(1.5, aspect) + extent + solidity
             if w > h * 1.45 and w > 54:
                 # Two players merged into one wide blob: split into halves.
                 raw_boxes.append([x, y, w // 2, h, score])
                 raw_boxes.append([x + w // 2, y, w - w // 2, h, score])
-            elif aspect > 0.72:
+            elif aspect > 0.52:
                 raw_boxes.append([x, y, w, h, score])
         # Merge head, torso, and leg fragments stacked in one column.
         raw_boxes.sort(key=lambda b: (b[0], b[1]))
@@ -658,7 +872,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         # HOG people detector as a second opinion on some frames. It helps
         # on real footage when motion masks miss a standing player. It is
         # not a neural network and it never replaces the motion ensemble.
-        if hog is not None and sampled % 5 == 1:
+        if hog is not None and sampled % 3 == 1:
             try:
                 hog_boxes, hog_weights = hog.detectMultiScale(
                     frame, winStride=(8, 8), padding=(8, 8), scale=1.06)
@@ -710,12 +924,40 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             if len(best["colours"]) < 40 and len(best["points"]) % 10 == 1:
                 best["colours"].append(det["colour"])
             frame_players.append({"track": best["id"], "pos": det["pos"], "box": det["box"]})
-        ball_px = detect_ball(frame) if sampled % 2 == 1 else last_ball; last_ball = ball_px; ball = None
+        sample_dt = step / fps
+        predicted = None
+        if ball_state is not None and ball_lost_s <= 1.0:
+            predicted = [ball_state[k] + ball_vel[k] * sample_dt for k in (0, 1)]
+        found_px = detect_ball(frame, prev_gray_ball, predicted)
+        ball_px = None
+        if found_px is not None:
+            if predicted is not None and math.dist(found_px, predicted) > 150:
+                found_px = None  # jump to a line marking, not the ball
+        if found_px is not None:
+            if ball_state is not None and ball_lost_s <= 1.0:
+                raw_vel = [(found_px[k] - ball_state[k]) / max(sample_dt, 0.05) for k in (0, 1)]
+                ball_vel = [0.55 * ball_vel[k] + 0.45 * raw_vel[k] for k in (0, 1)]
+                ball_px = [0.45 * ball_state[k] + 0.55 * found_px[k] for k in (0, 1)]
+            else:
+                ball_vel = [0.0, 0.0]; ball_px = list(found_px)
+            ball_state = list(ball_px); ball_lost_s = 0.0; ball_found_frames += 1
+        else:
+            ball_lost_s += sample_dt
+            if ball_state is not None and ball_lost_s <= 0.4:
+                ball_state = [ball_state[k] + ball_vel[k] * sample_dt for k in (0, 1)]
+                ball_px = list(ball_state)  # brief coast, then honestly lost
+            else:
+                ball_state = None; ball_vel = [0.0, 0.0]
+        last_ball = ball_px; ball = None
         if ball_px:
             mapped = cv2.perspectiveTransform(np.array([[ball_px]], dtype=np.float32), current_homography)[0][0]
             if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
                 ball = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
-        frames_out.append({"t": t, "players": frame_players, "ball": ball})
+            else:
+                ball_px = None
+        frames_out.append({"t": t, "players": frame_players, "ball": ball,
+                           "ball_px": [round(float(ball_px[0]), 1), round(float(ball_px[1]), 1)] if ball_px else None,
+                           "cam_h": [[round(float(v), 6) for v in row] for row in current_cam_h] if current_cam_h is not None else None})
         if progress and sampled % 50 == 0:
             elapsed = time.time() - started
             progress(min(99, round(sampled / expected * 100)), sampled, expected,
@@ -730,7 +972,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     assign_teams(tracks)
     result = build_result(info, tracks, frames_out, source=path.name)
     result["diagnostics"] = quality_diagnostics(frames_out, tracks, camera_tracked, landmarks_norm, homography, width, height)
-    result["analysis"] = {"sample_fps": sample_fps, "sampled_frames": sampled,
+    result["analysis"] = {"sample_fps": sample_fps, "sampled_frames": sampled, "ball_found_frames": ball_found_frames, "camera_compensated_frames": camera_tracked,
                           "processing_width": width, "mode": "full match fast mode" if duration > 600 else "clip mode"}
     return result
 
@@ -1085,7 +1327,7 @@ def annotate_video():
     name = secure_filename(body.get("file", ""))
     result = body.get("result") or {}
     max_duration = float(body.get("max_duration") or 120)
-    show_labels = body.get("labels", True); show_trails = body.get("trails", True); show_passes = body.get("passes", True)
+    show_labels = body.get("labels", True); show_trails = body.get("trails", True); show_passes = body.get("passes", True); show_boxes = body.get("boxes", True)
     src = UPLOADS / name
     if not src.exists() or not result.get("frames"):
         return jsonify(error="Upload and analyse a video first, then export the annotated video."), 400
@@ -1108,20 +1350,31 @@ def annotate_video():
             if pl.get("box"):
                 box_series.setdefault(pl["track"], []).append((fr["t"], [float(v) * box_scale for v in pl["box"]]))
     ball_series = [(fr["t"], [float(fr["ball"][0]), float(fr["ball"][1])]) for fr in frames if fr.get("ball")]
-    # Pass events: possession owner changes, stored as track ids so the
-    # line endpoints follow the interpolated players.
-    pass_events = []; last_owner = None
-    for fr in frames:
-        owner = None; best = 3.0
-        if fr.get("ball"):
-            for pl in fr["players"]:
-                dist = math.dist(pl["pos"], fr["ball"])
-                if dist < best:
-                    best = dist; owner = pl["track"]
-        if owner and last_owner and owner != last_owner:
-            pass_events.append({"t": fr["t"], "from": last_owner, "to": owner})
-        if owner:
-            last_owner = owner
+    ball_px_series = [(fr["t"], [float(fr["ball_px"][0]) * box_scale, float(fr["ball_px"][1]) * box_scale])
+                      for fr in frames if fr.get("ball_px")]
+    # Camera homographies, frame to calibration reference frame. A point
+    # seen at time ts is moved to the current frame by going through the
+    # reference frame, so trails and pass paths stick to the field while
+    # the camera pans and zooms with the ball instead of sliding across
+    # the screen in old screen coordinates.
+    cam_series = [(fr["t"], np.asarray(fr["cam_h"], dtype=np.float64))
+                  for fr in frames if fr.get("cam_h")]
+    def cam_at(t):
+        if not cam_series:
+            return None
+        return min(cam_series, key=lambda q: abs(q[0] - t))[1]
+    def to_current(point, ts, t_now):
+        h_then, h_now = cam_at(ts), cam_at(t_now)
+        if h_then is None or h_now is None:
+            return [float(point[0]), float(point[1])]
+        try:
+            ref = transform_point(point, h_then)
+            return transform_point(ref, np.linalg.inv(h_now))
+        except (cv2.error, np.linalg.LinAlgError):
+            return [float(point[0]), float(point[1])]
+    # Pass events: owned, released, travelled, received. No line is
+    # drawn when the ball is lost, so fake passes do not appear.
+    pass_events = detect_pass_events(frames)
     out_name = f"pitch-replay-annotated-{uuid.uuid4().hex[:8]}.mp4"
     out_path = OUTPUT / out_name
     writer = None; codec_used = ""
@@ -1136,7 +1389,7 @@ def annotate_video():
     label_state = {}   # track -> [x, y, vx, vy] Kalman style anchor
     speed_state = {}
     trail_history = {}
-    max_label_jump = 0.0
+    max_label_jump = 0.0; boxes_drawn = 0; ball_frames = 0; compensated_frames = 0
     while True:
         t = frame_no / fps
         if max_duration and t > max_duration:
@@ -1158,26 +1411,55 @@ def annotate_video():
             for track_id, st in states.items():
                 if st["pos"] and math.dist(st["pos"], ball) < best:
                     best = math.dist(st["pos"], ball); owner_id = track_id
+        ball_px_now = _interp_series(ball_px_series, t, max_gap=0.8, hold=0.3)
+        if ball_px_now:
+            ball_frames += 1
+            cv2.circle(frame, (int(ball_px_now[0]), int(ball_px_now[1])), 9, (0, 255, 255), 2)
+        if cam_series:
+            compensated_frames += 1
         if show_passes:
             for ev in pass_events:
-                if 0 <= t - ev["t"] <= 2.0 and ev["from"] in states and ev["to"] in states:
-                    a = states[ev["from"]]["box"]; b = states[ev["to"]]["box"]
-                    pa = (int(a[0] + a[2] / 2), int(a[1] + a[3] / 2)); pb = (int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
-                    cv2.line(frame, pa, pb, (0, 215, 255), 3)
-                    cv2.putText(frame, "PASS", (pb[0] + 8, max(18, pb[1] - 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 215, 255), 2)
+                if not (ev["t_start"] - 0.2 <= t <= ev["t_end"] + 1.4):
+                    continue
+                # Animated arrow along the real ball path. Each path
+                # point is warped from its own frame into this frame,
+                # so the line stays on the field during the pan.
+                path_pts = []
+                for q in ev["path"]:
+                    if q.get("ball_px") and q["t"] <= t + 0.05:
+                        px = [q["ball_px"][0] * box_scale, q["ball_px"][1] * box_scale]
+                        path_pts.append(to_current(px, q["t"], t))
+                if ball_px_now and ev["t_start"] <= t <= ev["t_end"] + 0.3:
+                    path_pts.append(list(ball_px_now))
+                if len(path_pts) >= 2:
+                    for a, b in zip(path_pts, path_pts[1:]):
+                        cv2.line(frame, (int(a[0]), int(a[1])), (int(b[0]), int(b[1])), (0, 215, 255), 3)
+                    tip, tail = path_pts[-1], path_pts[-2]
+                    ang = math.atan2(tip[1] - tail[1], tip[0] - tail[0])
+                    for da in (2.6, -2.6):
+                        cv2.line(frame, (int(tip[0]), int(tip[1])),
+                                 (int(tip[0] + 18 * math.cos(ang + da)), int(tip[1] + 18 * math.sin(ang + da))),
+                                 (0, 215, 255), 3)
+                    cv2.putText(frame, "PASS", (int(tip[0]) + 10, max(20, int(tip[1]) - 14)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 215, 255), 2)
         for track_id, st in states.items():
             x, y, w, h = st["box"]
             feet = (x + w / 2, y + h)
             hist = trail_history.setdefault(track_id, [])
             hist.append((t, feet)); trail_history[track_id] = [q for q in hist if t - q[0] <= 3.0]
             if show_trails and len(trail_history[track_id]) > 1:
-                pts = [(int(q[1][0]), int(q[1][1])) for q in trail_history[track_id]]
+                pts = []
+                for q in trail_history[track_id]:
+                    cur = to_current(q[1], q[0], t)
+                    pts.append((int(cur[0]), int(cur[1])))
                 for a, b in zip(pts, pts[1:]):
                     cv2.line(frame, a, b, (80, 200, 255), 2)
             meta = players_by_id.get(track_id, {})
             team = meta.get("team", 0)
             colour = (255, 255, 255) if team else (255, 170, 60)
-            cv2.rectangle(frame, (int(x), int(y)), (int(x + w), int(y + h)), colour, 2)
+            if show_boxes:
+                cv2.rectangle(frame, (int(x), int(y)), (int(x + w), int(y + h)), colour, 2)
+                boxes_drawn += 1
             if not show_labels:
                 continue
             # Speed from pitch positions half a second apart, smoothed.
@@ -1202,6 +1484,8 @@ def annotate_video():
                 anchor = target; vel = (0.0, 0.0)
             else:
                 px, py, vx, vy = prev
+                warped = to_current([px, py], t - 1.0 / fps, t)
+                px, py = warped[0], warped[1]
                 pred = (px + vx / fps, py + vy / fps)
                 anchor = (pred[0] + 0.35 * (target[0] - pred[0]), pred[1] + 0.35 * (target[1] - pred[1]))
                 step = math.dist(anchor, (px, py)); max_step = max(4.0, width * 0.008)
@@ -1216,6 +1500,8 @@ def annotate_video():
             cv2.line(frame, (int(anchor[0]), ly + 4), (int(x + w / 2), int(y)), (0, 255, 170) if track_id == owner_id else (220, 220, 220), 1)
             cv2.rectangle(frame, (lx - 4, ly - th - 6), (lx + tw + 4, ly + 4), (15, 25, 20), -1)
             cv2.putText(frame, label, (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 255, 170) if track_id == owner_id else (255, 255, 255), 2)
+        cv2.putText(frame, f"Boxes {len(states)}  Ball {'found' if ball_px_now else 'lost'}  Camera compensation {'on' if cam_series else 'off'}",
+                    (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
         if weak_cal:
             cv2.putText(frame, "Speed is a rough estimate. Landmarks set the scale.", (12, height - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 215, 255), 2)
         writer.write(frame); written += 1; frame_no += 1
@@ -1247,6 +1533,10 @@ def annotate_video():
                    fps=fps, width=width, height=height, codec=codec_used,
                    transcoded=transcoded,
                    max_label_jump_px=round(max_label_jump, 1),
+                   boxes_per_frame=round(boxes_drawn / max(written, 1), 1),
+                   ball_found_pct=round(ball_frames / max(written, 1) * 100),
+                   camera_compensated_pct=round(compensated_frames / max(written, 1) * 100),
+                   pass_events=len(pass_events),
                    duration_seconds=round(written / fps, 1) if fps else 0,
                    note="Saved in the app output folder. Preview below, or use the direct download link.")
 
@@ -1290,9 +1580,10 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px so
 <div class="grid"><div class="card"><h2>Game video</h2><video id="video" controls></video>
 <h3>Tag events while you watch</h3><label>Team <select id="eventTeam"><option value="0">Blue</option><option value="1">White</option></select></label>
 <label>Player <input id="eventPlayer" placeholder="Optional name"></label><div id="eventButtons"></div><div id="eventCounts"></div></div>
-<div class="card"><h2>Annotated original video (main output)</h2><p class="muted">Floating labels above the real players in your video, interpolated onto every frame so they glide instead of jumping. Landmarks only set the speed scale, so labels still work if calibration is weak. Speed then shows with a ~ as a rough estimate.</p><label><input type="checkbox" id="showLabels" checked> Floating labels</label>
+<div class="card"><h2>Annotated original video (main output)</h2><p class="muted">Floating labels and boxes above the real players in your video. Camera motion compensation warps trails and pass paths through pans and zooms so they stick to the field while the camera follows the ball. Landmarks only set the speed scale, so labels still work if calibration is weak. Speed then shows with a ~ as a rough estimate.</p><label><input type="checkbox" id="showLabels" checked> Floating labels</label>
 <label><input type="checkbox" id="showTrails" checked> Route trails</label>
 <label><input type="checkbox" id="showPasses" checked> Pass lines</label>
+<label><input type="checkbox" id="showBoxes" checked> Player boxes</label>
 <br><button id="annotateBtn" onclick="downloadAnnotated()" style="font-size:18px;padding:14px 20px">Create annotated video</button>
 <p id="annotateStatus" style="font-weight:700"></p>
 <video id="annotatedVideo" controls playsinline style="display:none"></video>
@@ -1422,7 +1713,7 @@ function drawFrame(i){if(!result||!result.frames.length)return;const f=result.fr
  if(f.ball){ctx.beginPath();ctx.arc(f.ball[0]/105*1050,f.ball[1]/68*680,8,0,7);ctx.fillStyle='#f5c518';ctx.fill();}}
 $('scrub').oninput=e=>drawFrame(+e.target.value);['heat','showLabels','showTrails','showPasses'].forEach(id=>$(id).onchange=()=>drawFrame(+$('scrub').value));
 function playReplay(){playing=!playing;let i=+$('scrub').value;const tick=()=>{if(!playing)return;drawFrame(i);i=(i+1)%result.frames.length;setTimeout(tick,120)};tick();}
-async function downloadAnnotated(){const st=$('annotateStatus'),btn=$('annotateBtn');if(!uploaded||!result){st.textContent='Analyse a video first, then create the annotated video.';return;}btn.disabled=true;st.textContent='Rendering annotated video, please wait. First 2 minutes by default...';try{const r=await fetch('/api/annotate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,result:result,max_duration:Math.min(+$('maxDuration').value||120,120),labels:$('showLabels').checked,trails:$('showTrails').checked,passes:$('showPasses').checked})});const data=await r.json().catch(()=>({}));if(!r.ok||!data.preview_url)throw new Error(data.error||('Render failed, server said '+r.status));const v=$('annotatedVideo');v.src=data.preview_url;v.style.display='block';v.load();const a=$('annotatedDownload');a.href=data.download_url;a.style.display='inline';$('annotatedMeta').textContent=data.size_mb+' MB, '+data.frames+' frames, '+data.duration_seconds+' seconds, saved to '+data.saved_to;st.textContent='Done. Watch the preview below or click Download annotated MP4.';}catch(e){st.textContent='Annotated render failed: '+e.message+' Try First 2 minutes, keep this tab open, and check the black app window for errors.';}finally{btn.disabled=false;}}
+async function downloadAnnotated(){const st=$('annotateStatus'),btn=$('annotateBtn');if(!uploaded||!result){st.textContent='Analyse a video first, then create the annotated video.';return;}btn.disabled=true;st.textContent='Rendering annotated video, please wait. First 2 minutes by default...';try{const r=await fetch('/api/annotate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:uploaded.file,result:result,max_duration:Math.min(+$('maxDuration').value||120,120),labels:$('showLabels').checked,trails:$('showTrails').checked,passes:$('showPasses').checked,boxes:$('showBoxes').checked})});const data=await r.json().catch(()=>({}));if(!r.ok||!data.preview_url)throw new Error(data.error||('Render failed, server said '+r.status));const v=$('annotatedVideo');v.src=data.preview_url;v.style.display='block';v.load();const a=$('annotatedDownload');a.href=data.download_url;a.style.display='inline';$('annotatedMeta').textContent=data.size_mb+' MB, '+data.frames+' frames, '+data.duration_seconds+' seconds, boxes per frame '+(data.boxes_per_frame??'-')+', ball found '+(data.ball_found_pct??'-')+'%, camera compensation '+(data.camera_compensated_pct??'-')+'%, passes '+(data.pass_events??'-')+', saved to '+data.saved_to;st.textContent='Done. Watch the preview below or click Download annotated MP4.';}catch(e){st.textContent='Annotated render failed: '+e.message+' Try First 2 minutes, keep this tab open, and check the black app window for errors.';}finally{btn.disabled=false;}}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pitch-replay-stats.csv';a.click();}
 async function loadHistory(){const rows=await(await fetch('/api/history')).json();
