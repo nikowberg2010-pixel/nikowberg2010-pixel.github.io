@@ -883,10 +883,11 @@ draw();
 <button id="sltStart" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Start webcam</button>
 <button id="sltStop" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Stop</button>
 <label>Upload video <input id="sltUpload" type="file" accept="video/*"></label>
+<label><input id="sltMirror" type="checkbox" checked> Mirror selfie view</label>
 <span id="sltStatus">MediaPipe loads from a CDN on first use.</span></div>
 <div id="sltSignStage" style="position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:760px">
 <video id="sltVideo" playsinline muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)"></video>
-<canvas id="sltCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)"></canvas></div>
+<canvas id="sltCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
 <div style="display:flex;gap:16px;align-items:center;margin-top:12px"><div id="sltLetter" style="font-size:3rem;font-weight:900">?</div><div id="sltConf">Confidence: 0%</div></div>
 <div id="sltSentence" style="font-size:1.4rem;min-height:2rem;border:1px solid #263b5c;border-radius:12px;padding:12px;margin:10px 0"></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -1058,12 +1059,13 @@ if(typeof module!=="undefined"&&module.exports)module.exports=global.SignClassif
 var video=document.getElementById('sltVideo'),canvas=document.getElementById('sltCanvas'),ctx=canvas.getContext('2d');
 var statusEl=document.getElementById('sltStatus'),letterEl=document.getElementById('sltLetter'),confEl=document.getElementById('sltConf'),sentEl=document.getElementById('sltSentence');
 var sentence='',history=[],smoother=new SignClassifier.Smoother(10),camera=null,hands=null,uploadMode=false;
+window.__mirrorView=true;
 var CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 function add(label){if(!label)return;if(label.length>1){if(sentence&&!sentence.endsWith(' '))sentence+=' ';sentence+=label+' ';}else sentence+=label;sentEl.textContent=sentence;}
 function onResults(res){ctx.clearRect(0,0,canvas.width,canvas.height);var lm=res.multiHandLandmarks&&res.multiHandLandmarks[0];
 if(!lm){letterEl.textContent='?';confEl.textContent='Confidence: 0% (no hand found)';smoother.push('',0);return;}
-ctx.strokeStyle='#37d67a';ctx.lineWidth=3;CONN.forEach(function(c){ctx.beginPath();ctx.moveTo(lm[c[0]].x*canvas.width,lm[c[0]].y*canvas.height);ctx.lineTo(lm[c[1]].x*canvas.width,lm[c[1]].y*canvas.height);ctx.stroke();});
-ctx.fillStyle='#f5c518';lm.forEach(function(p){ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,5,0,7);ctx.fill();});
+ctx.strokeStyle='#37d67a';ctx.lineWidth=3;var sp=function(p){return AirWriting.screenPoint(p,window.__mirrorView!==false,canvas.width,canvas.height);};CONN.forEach(function(c){var pa=sp(lm[c[0]]),pb=sp(lm[c[1]]);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();});
+ctx.fillStyle='#f5c518';lm.forEach(function(p){var pp=sp(p);ctx.beginPath();ctx.arc(pp.x,pp.y,5,0,7);ctx.fill();});
 if(window.__airHandle)window.__airHandle(lm);history.push({x:lm[0].x,y:lm[0].y});if(history.length>30)history.shift();
 var r=SignClassifier.classify(lm,history);letterEl.textContent=r.label||'?';confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'%';add(smoother.push(r.label,r.confidence));}
 function makeHands(){if(typeof Hands==='undefined'){statusEl.textContent='MediaPipe CDN did not load. Check internet and refresh.';return null;}
@@ -1225,7 +1227,8 @@ function suggestWord(word){
   });
   return bestDist<=2?best:"";
 }
-global.AirWriting={recognizeLetter:recognizeLetter,recognizeWord:recognizeWord,
+function screenPoint(point,mirror,width,height){return {x:(mirror?1-point.x:point.x)*width,y:point.y*height};}
+global.AirWriting={recognizeLetter:recognizeLetter,recognizeWord:recognizeWord,screenPoint:screenPoint,
   segmentStrokes:segmentStrokes,suggestWord:suggestWord,templates:T};
 if(typeof module!=="undefined"&&module.exports)module.exports=global.AirWriting;
 })(typeof window!=="undefined"?window:globalThis);
@@ -1247,7 +1250,7 @@ window.__airHandle=function(lm){
  var f=SignClassifier.features(lm),e=f.ext;
  var pointing=e.index&&!e.middle&&!e.ring;
  var pinch=f.pinch<0.38;
- var x=lm[8].x*960,y=lm[8].y*540;
+ var pt=AirWriting.screenPoint(lm[8],window.__mirrorView!==false,960,540);var x=pt.x,y=pt.y;
  if(penMode==='down'||(penMode==='auto'&&(pointing||pinch)))penDown(x,y);
  else penUp();
 };
@@ -1274,6 +1277,14 @@ document.getElementById('awRecognize').onclick=function(){
  if(sug)document.getElementById('awAcceptSug').onclick=function(){word=sug;wordEl.textContent=word;sugEl.innerHTML='';};
 };
 document.getElementById('awSpeakWord').onclick=function(){if(word)speechSynthesis.speak(new SpeechSynthesisUtterance(word));};
+var mirrorEl=document.getElementById('sltMirror');
+if(mirrorEl)mirrorEl.onchange=function(){
+ window.__mirrorView=mirrorEl.checked;
+ var v=document.getElementById('sltVideo');if(v)v.style.transform=mirrorEl.checked?'scaleX(-1)':'none';
+ strokes.forEach(function(st){st.forEach(function(pt){pt.x=960-pt.x;});});
+ if(current)current.forEach(function(pt){pt.x=960-pt.x;});
+ redraw();
+};
 })();
 </script>
 <script>

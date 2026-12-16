@@ -6,7 +6,7 @@ body{font-family:system-ui,sans-serif;background:#0b1626;color:#eef4ff;margin:0;
 main{max-width:980px;margin:auto} .card{background:#101f36;border:1px solid #263b5c;border-radius:16px;padding:20px;margin:16px 0}
 button,input{font-size:1rem;padding:10px 14px;border-radius:10px;border:1px solid #35507a;background:#173057;color:#fff;cursor:pointer}
 button:hover{background:#1f4070} .stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9}
-video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} video{transform:scaleX(-1)} canvas{transform:scaleX(-1)}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} video{transform:scaleX(-1)} /* canvases are NOT flipped: landmarks and strokes are converted to screen coordinates in code */
 .big{font-size:3rem;font-weight:900} #sentence{font-size:1.6rem;min-height:2.2rem;background:#0b1626;border:1px solid #263b5c;border-radius:12px;padding:14px;word-wrap:break-word}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .muted{color:#a9bdd8} .warn{color:#f5c518}
 </style></head><body><main>
@@ -19,6 +19,7 @@ video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} 
 <button id="stopCam">Stop</button>
 <label>Or upload a video <input id="upload" type="file" accept="video/*"></label>
 <label><input id="useModel" type="checkbox"> Use my trained model</label>
+<label><input id="mirrorView" type="checkbox" checked> Mirror selfie view</label>
 <span id="modelStatus" class="muted">Rule classifier on. Train with train_windows.bat, then tick this in the local app.</span>
 </div>
 <p id="status" class="muted">MediaPipe loads from a CDN, so the first run needs internet. If it cannot load, the demo pose buttons below still test the classifier logic offline.</p>
@@ -61,6 +62,7 @@ video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} 
 const video=document.getElementById('video'),canvas=document.getElementById('overlay'),ctx=canvas.getContext('2d');
 const statusEl=document.getElementById('status'),letterEl=document.getElementById('letter'),confEl=document.getElementById('conf'),sentEl=document.getElementById('sentence');
 let sentence='',history=[],smoother=new SignClassifier.Smoother(10),camera=null,hands=null,uploadMode=false;
+window.__mirrorView=true; // selfie view: video flipped, landmarks converted to screen x
 const CONNECTIONS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
 const useModelEl=document.getElementById('useModel'),modelStatusEl=document.getElementById('modelStatus');
@@ -121,9 +123,10 @@ function onResults(res){
   const lm=res.multiHandLandmarks&&res.multiHandLandmarks[0];
   if(!lm){letterEl.textContent='?';confEl.textContent='Confidence: 0% (no hand found)';smoother.push('',0);return;}
   ctx.strokeStyle='#37d67a';ctx.lineWidth=3;
-  for(const [a,b] of CONNECTIONS){ctx.beginPath();ctx.moveTo(lm[a].x*canvas.width,lm[a].y*canvas.height);ctx.lineTo(lm[b].x*canvas.width,lm[b].y*canvas.height);ctx.stroke();}
+  const sp=p=>AirWriting.screenPoint(p,window.__mirrorView,canvas.width,canvas.height);
+  for(const [a,b] of CONNECTIONS){const pa=sp(lm[a]),pb=sp(lm[b]);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();}
   ctx.fillStyle='#f5c518';
-  for(const p of lm){ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,5,0,7);ctx.fill();}
+  for(const p of lm){const pp=sp(p);ctx.beginPath();ctx.arc(pp.x,pp.y,5,0,7);ctx.fill();}
   if(window.__airHandle)window.__airHandle(lm);
   history.push({x:lm[0].x,y:lm[0].y}); if(history.length>30)history.shift();
   if(useModelEl.checked && !window.__airActive){ predictWithModel(lm); return; }
@@ -214,7 +217,7 @@ window.__airHandle=function(lm){
  var f=SignClassifier.features(lm),e=f.ext;
  var pointing=e.index&&!e.middle&&!e.ring;
  var pinch=f.pinch<0.38;
- var x=lm[8].x*960,y=lm[8].y*540;
+ var pt=AirWriting.screenPoint(lm[8],window.__mirrorView!==false,960,540);var x=pt.x,y=pt.y;
  if(penMode==='down'||(penMode==='auto'&&(pointing||pinch)))penDown(x,y);
  else penUp();
 };
@@ -241,6 +244,15 @@ document.getElementById('awRecognize').onclick=function(){
  if(sug)document.getElementById('awAcceptSug').onclick=function(){word=sug;wordEl.textContent=word;sugEl.innerHTML='';};
 };
 document.getElementById('awSpeakWord').onclick=function(){if(word)speechSynthesis.speak(new SpeechSynthesisUtterance(word));};
+var mirrorEl=document.getElementById('mirrorView');
+if(mirrorEl)mirrorEl.onchange=function(){
+ window.__mirrorView=mirrorEl.checked;
+ var v=document.getElementById('video');if(v)v.style.transform=mirrorEl.checked?'scaleX(-1)':'none';
+ // Keep existing trail under the finger by flipping stored screen x.
+ strokes.forEach(function(st){st.forEach(function(pt){pt.x=960-pt.x;});});
+ if(current)current.forEach(function(pt){pt.x=960-pt.x;});
+ redraw();
+};
 })();
 </script>
 <script>

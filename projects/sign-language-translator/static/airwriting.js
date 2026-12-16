@@ -140,7 +140,15 @@ function suggestWord(word){
   });
   return bestDist<=2?best:"";
 }
-global.AirWriting={recognizeLetter:recognizeLetter,recognizeWord:recognizeWord,
+// One coordinate system everywhere: screen coordinates, left to right as the
+// user sees them. MediaPipe landmark x is camera coordinates. In mirrored
+// selfie view the video is flipped, so a landmark at camera x 0.2 appears on
+// screen at x 0.8, and the trail must use that same screen x to sit under
+// the fingertip. Mouse and touch already report screen coordinates.
+function screenPoint(point,mirror,width,height){
+  return {x:(mirror?1-point.x:point.x)*width,y:point.y*height};
+}
+global.AirWriting={recognizeLetter:recognizeLetter,recognizeWord:recognizeWord,screenPoint:screenPoint,
   segmentStrokes:segmentStrokes,suggestWord:suggestWord,templates:T};
 if(typeof module!=="undefined"&&module.exports)module.exports=global.AirWriting;
 })(typeof window!=="undefined"?window:globalThis);

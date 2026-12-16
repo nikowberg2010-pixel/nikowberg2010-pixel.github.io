@@ -28,4 +28,16 @@ console.log('word HI ->',r.word,'segments',r.segments);
 if(r.word!=='HI')fail++;
 console.log('suggest HELLO from HELL0 ->',AW.suggestWord('HELL0'));
 if(AW.suggestWord('HELL0')!=='HELLO')fail++;
+// Coordinate mapping: mirrored selfie view
+const spMirror=AW.screenPoint({x:0.2,y:0.5},true,960,540);
+const spPlain=AW.screenPoint({x:0.2,y:0.5},false,960,540);
+console.log('landmark x0.2 mirror -> screen',spMirror.x,'plain ->',spPlain.x);
+if(spMirror.x!==768||spPlain.x!==192)fail++;
+// Simulate camera: user draws HI left to right on screen facing camera.
+// Camera landmark x is mirrored, converting back must restore screen strokes.
+const camStrokes=wordStrokes.map(s=>s.map(p=>({x:1-p.x/960,y:p.y/540})));
+const restored=camStrokes.map(s=>s.map(p=>AW.screenPoint(p,true,960,540)));
+const r2=AW.recognizeWord(restored);
+console.log('camera HI restored ->',r2.word,'segments',r2.segments);
+if(r2.word!=='HI')fail++;
 process.exit(fail?1:0);

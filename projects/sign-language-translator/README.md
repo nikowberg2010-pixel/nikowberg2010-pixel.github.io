@@ -56,7 +56,7 @@ J and Z need motion and are hard. A, S, and T look similar, and so do M and N. F
 
 ## Air Writing mode
 
-Second tab in the app and portfolio demo. Point your index finger at the camera to put the pen down, draw capital letters in the air left to right with gaps between letters, and open your hand or make a fist to lift the pen. Pinching thumb to index also draws. Mouse and touch drawing work without a camera. Clear and undo stroke are built in.
+Second tab in the app and portfolio demo. Point your index finger at the camera to put the pen down, draw capital letters in the air left to right with gaps between letters, and open your hand or make a fist to lift the pen. Pinching thumb to index also draws. Mouse and touch drawing work without a camera. Clear and undo stroke are built in. Mirror selfie view is on by default so the trail sits under your fingertip and letters read left to right as you draw them facing the camera. Turn it off for uploaded videos that are not mirrored.
 
 Recognition renders strokes, segments letters by horizontal gaps, normalizes each letter, and template matches against capital A to Z templates by chamfer distance. It shows top 3 guesses with confidence per letter, builds the word, suggests a dictionary correction, and can speak the word.
 
