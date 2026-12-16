@@ -18,6 +18,8 @@ video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} 
 <button id="startCam">Start webcam</button>
 <button id="stopCam">Stop</button>
 <label>Or upload a video <input id="upload" type="file" accept="video/*"></label>
+<label><input id="useModel" type="checkbox"> Use my trained model</label>
+<span id="modelStatus" class="muted">Rule classifier on. Train with train_windows.bat, then tick this in the local app.</span>
 </div>
 <p id="status" class="muted">MediaPipe loads from a CDN, so the first run needs internet. If it cannot load, the demo pose buttons below still test the classifier logic offline.</p>
 <div class="stage" id="signStage"><video id="video" playsinline muted></video><canvas id="overlay" width="960" height="540"></canvas></div>
@@ -60,6 +62,54 @@ const video=document.getElementById('video'),canvas=document.getElementById('ove
 const statusEl=document.getElementById('status'),letterEl=document.getElementById('letter'),confEl=document.getElementById('conf'),sentEl=document.getElementById('sentence');
 let sentence='',history=[],smoother=new SignClassifier.Smoother(10),camera=null,hands=null,uploadMode=false;
 const CONNECTIONS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+const useModelEl=document.getElementById('useModel'),modelStatusEl=document.getElementById('modelStatus');
+let modelInFlight=false,lastModelAt=0,modelSmoother=new SignClassifier.Smoother(6);
+function normalizedFeatures(lm){
+  // Match collect_samples.py exactly: it flips the camera frame first, so mirror x here,
+  // then wrist relative, scaled by wrist to middle knuckle distance.
+  const pts=lm.map(p=>({x:1-p.x,y:p.y,z:p.z||0}));
+  const w=pts[0],scale=Math.hypot(pts[9].x-w.x,pts[9].y-w.y)||1,out=[];
+  for(const p of pts)out.push((p.x-w.x)/scale,(p.y-w.y)/scale,(p.z-w.z)/scale);
+  return out;
+}
+async function predictWithModel(lm){
+  const now=Date.now();
+  if(modelInFlight||now-lastModelAt<150)return; // throttle to about 6-7 predictions per second
+  modelInFlight=true;lastModelAt=now;
+  try{
+    const res=await fetch('/api/predict_landmarks',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({features:normalizedFeatures(lm)})});
+    const data=await res.json();
+    if(data.ok){
+      letterEl.textContent=data.label||'?';
+      confEl.textContent='Confidence: '+Math.round(data.confidence*100)+'% (your trained model) Top 3: '+
+        data.top3.map(t=>t.label+' '+Math.round(t.confidence*100)+'%').join(', ');
+      modelStatusEl.textContent='Trained model active.';
+      addLabel(modelSmoother.push(data.label,data.confidence));
+    }else{
+      modelStatusEl.textContent=(data.message||'No trained model yet.')+' Using rule classifier.';
+      const r=SignClassifier.classify(lm,history);
+      letterEl.textContent=r.label||'?';
+      confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'% (rule classifier fallback)';
+      addLabel(smoother.push(r.label,r.confidence));
+    }
+  }catch(e){
+    modelStatusEl.textContent='Trained model endpoint unreachable (static portfolio demo uses rule classifier). Using rule classifier.';
+    const r=SignClassifier.classify(lm,history);
+    letterEl.textContent=r.label||'?';
+    confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'% (rule classifier fallback)';
+    addLabel(smoother.push(r.label,r.confidence));
+  }finally{modelInFlight=false;}
+}
+useModelEl.onchange=async()=>{
+  if(!useModelEl.checked){modelStatusEl.textContent='Rule classifier on.';return;}
+  try{
+    const data=await (await fetch('/api/model_status')).json();
+    modelStatusEl.textContent=data.ok?('Trained model found: '+data.labels.join(', ')):(data.message||'No trained model yet.');
+  }catch(e){modelStatusEl.textContent='Static portfolio demo uses rule classifier. Trained model works in the local app after training.';}
+};
+
 function addLabel(label){
   if(!label)return;
   if(label.length>1){ if(sentence&&!sentence.endsWith(' '))sentence+=' '; sentence+=label+' '; }
@@ -76,9 +126,10 @@ function onResults(res){
   for(const p of lm){ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,5,0,7);ctx.fill();}
   if(window.__airHandle)window.__airHandle(lm);
   history.push({x:lm[0].x,y:lm[0].y}); if(history.length>30)history.shift();
+  if(useModelEl.checked && !window.__airActive){ predictWithModel(lm); return; }
   const r=SignClassifier.classify(lm,history);
   letterEl.textContent=r.label||'?';
-  confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'%';
+  confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'% (rule classifier)';
   addLabel(smoother.push(r.label,r.confidence));
 }
 function makeHands(){

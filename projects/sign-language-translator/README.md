@@ -1,4 +1,4 @@
-# Sign Language Translator v1
+# Sign Language Translator
 
 Translates ASL fingerspelling A to Z, plus hello, thank you, please, yes, no, and I love you, into English text and speech. This is not full ASL grammar.
 
@@ -20,9 +20,20 @@ Inputs: live webcam, with browser camera permission, or an uploaded video file p
 
 MediaPipe loads from a CDN, so first run needs internet. If the CDN cannot load, the page says so and the offline demo pose buttons still test the classifier.
 
-## Train your own model
+## Train your own model, and use it live
 
-The rule based classifier is the starter. To make it yours:
+Training now improves the local app. The static portfolio demo always uses the rule classifier, because a web page cannot load your `model.pkl`. The local app can.
+
+Easiest Windows path:
+
+1. Double click `train_windows.bat`. It installs the training tools.
+2. Type a label like `A`, hold that sign in front of the webcam, press SPACE many times from different angles and lighting, press Q.
+3. Repeat for each label, at least 50 samples per label. Type `DONE` when finished.
+4. It trains and saves `model.pkl` in this folder.
+5. Double click `run_windows.bat`, open http://127.0.0.1:5008, tick **Use my trained model**.
+6. Hold signs. The app sends normalized hand landmarks to the local `/api/predict_landmarks` endpoint about 6 times per second and shows your model label, confidence, and top 3 guesses. If no model exists, it says so clearly and falls back to the rule classifier.
+
+Manual path:
 
 ```
 pip install opencv-python mediapipe scikit-learn numpy
@@ -31,7 +42,9 @@ python collect_samples.py B
 python train_model.py samples.csv random_forest
 ```
 
-Collect at least 50 samples per label at different angles and lighting. `train_model.py` reports test accuracy and saves `model.pkl`. KNN is also supported: `python train_model.py samples.csv knn`.
+`train_model.py` reports test accuracy and saves `model.pkl`. Retrain any time after collecting more samples. The running app reloads `model.pkl` automatically when the file changes, no restart needed. KNN is also supported: `python train_model.py samples.csv knn`.
+
+Tips that actually help accuracy: collect samples in the same lighting and camera position you will use live, vary angle and distance a little, include confusable pairs like A, S, T and M, N, and keep labels consistent. A model trained only on A and B can only ever answer A or B.
 
 ## Honest limits
 
