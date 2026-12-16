@@ -597,13 +597,13 @@
       <div>
         <div class="sec-index">AEROSPACE</div>
         
-<section id="wind-tunnel-demo" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #d7e3f4;border-radius:18px">
+<section id="wind-tunnel-demo" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
-<p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, continuous streamlines seeded from a smoke rake on the left, green where flow is smooth and fast, red in the slow separated wake. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
-<label>Object <select id="wtObject"><option value="airfoil">Airfoil wing</option><option value="jet">F/A-18 style jet</option><option value="car">Car</option><option value="sphere">Sphere</option><option value="cylinder">Cylinder</option><option value="box">Box</option></select></label>
+<p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
+<label>Object <select id="wtObject"><option value="airfoil">Airfoil wing</option><option value="jet">F/A-18 style jet</option><option value="car">Car</option><option value="sphere">Sphere</option><option value="cylinder">Cylinder</option><option value="box">Box</option><option value="teardrop">Teardrop</option></select></label>
 <label>Wind speed km/h <input id="wtSpeed" type="range" min="20" max="400" value="180"></label>
 <label>Angle <span id="wtAngleVal">6 degrees</span> <input id="wtAngle" type="range" min="-90" max="90" value="6"></label> <button id="wtReset" type="button">Reset orientation</button> <button id="wtFlip" type="button">Flip angle</button> <span>Drag on the tunnel to rotate the object however you like. Mouse wheel and arrow keys work too.</span>
-<canvas id="wtCanvas" width="900" height="280" style="width:100%;height:auto;background:#eef6ff;border-radius:12px"></canvas>
+<canvas id="wtCanvas" width="900" height="280" style="width:100%;height:auto;background:#000;border:1px solid #262626;border-radius:12px"></canvas>
 <p id="wtOut"></p>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/virtual-wind-tunnel">Download Virtual Wind Tunnel source code</a></p>
 <script>
@@ -613,11 +613,11 @@ const W=900,H=280,NX=180,NY=56,CS=5,N=NX*NY;
 const ex=[0,1,0,-1,0,1,-1,-1,1],ey=[0,0,1,0,-1,1,1,-1,-1],w=[4/9,1/9,1/9,1/9,1/9,1/36,1/36,1/36,1/36],opp=[0,3,4,1,2,7,8,5,6];
 let f=new Float32Array(N*9),g=new Float32Array(N*9),solid=new Uint8Array(N),ux=new Float32Array(N),uy=new Float32Array(N),spd=new Float32Array(N);
 let curKey='',frame=0,angleState=6,lastObj='';
-const data={airfoil:[.0315,.658],jet:[.0434,.48],car:[.32,0],sphere:[.47,0],cylinder:[1.1,0],box:[1.05,0]};
+const data={airfoil:[.0315,.658],jet:[.0434,.48],car:[.32,0],sphere:[.47,0],cylinder:[1.1,0],box:[1.05,0],teardrop:[.04,0]};
 
 const RHO=1.225,MU=1.81e-5; // sea level air density kg/m3, dynamic viscosity Pa s
 // Reference areas m2 and characteristic lengths m, stated in readout so numbers are checkable
-const geom={airfoil:{A:2.0,L:1.0},jet:{A:2.0,L:1.0},car:{A:2.2,L:4.5},sphere:{A:0.785,L:1.0},cylinder:{A:1.0,L:1.0},box:{A:1.0,L:1.0}};
+const geom={airfoil:{A:2.0,L:1.0},jet:{A:2.0,L:1.0},car:{A:2.2,L:4.5},sphere:{A:0.785,L:1.0},cylinder:{A:1.0,L:1.0},box:{A:1.0,L:1.0},teardrop:{A:0.5,L:1.0}};
 function aero(obj,spKmh,angDeg){
  const v=spKmh/3.6,alpha=angDeg*Math.PI/180,q=0.5*RHO*v*v;
  let A=geom[obj].A,L=geom[obj].L,cd,cl;
@@ -636,6 +636,7 @@ function aero(obj,spKmh,angDeg){
   else if(obj==='cylinder'){cd=1.1;A=geom[obj].A*(ca+0.49*sa);} // projected area grows as it turns side-on
   else if(obj==='box'){cd=1.05;A=geom[obj].A*(ca+0.64*sa);}
   else if(obj==='car'){cd=0.32+0.55*sa*sa;A=geom[obj].A*(ca+1.9*sa);} // side view is much bigger than front
+  else if(obj==='teardrop'){cd=0.04+0.9*sa*sa;A=geom[obj].A*(ca+0.4*sa);} // streamlined body, low Cd nose-on, rises side-on
   cd=Math.min(cd,2.0);
  }
  const lift=q*cl*A,drag=q*cd*A,Re=RHO*v*L/MU;
@@ -643,12 +644,18 @@ function aero(obj,spKmh,angDeg){
 }
 if(typeof window!=='undefined')window.__wtAero=aero;
 function feq(i,u,v){const eu=ex[i]*u+ey[i]*v;return w[i]*(1+3*eu+4.5*eu*eu-1.5*(u*u+v*v));}
+function tearHalf(lx){ // rounded nose, long tapered tail
+ if(lx<-110||lx>155)return -1;
+ if(lx<-45){const d=(lx+45)/65;return 58*Math.sqrt(Math.max(0,1-d*d));}
+ return 58*Math.pow(Math.max(0,1-(lx+45)/200),0.75);
+}
 function inside(px,py,obj,ang){
  const a=-ang*Math.PI/180,dx=px-450,dy=py-140;
  const lx=dx*Math.cos(a)-dy*Math.sin(a),ly=dx*Math.sin(a)+dy*Math.cos(a);
  if(obj==='sphere')return dx*dx+dy*dy<55*55;
  if(obj==='cylinder')return Math.abs(dx)<34&&Math.abs(dy)<70;
  if(obj==='box')return Math.abs(lx)<70&&Math.abs(ly)<45;
+ if(obj==='teardrop')return Math.abs(ly)<tearHalf(lx);
  if(obj==='car')return (Math.abs(lx)<110&&Math.abs(ly+5)<28)||(Math.abs(lx+5)<55&&ly>-62&&ly<-20);
  // NACA-like airfoil thickness, chord 290, camber
  const t=(lx+145)/290;
@@ -699,16 +706,48 @@ function sample(px,py){
  for(let n=0;n<4;n++){u+=ux[ids[n]]*ws[n];v+=uy[ids[n]]*ws[n];}
  return [u,v];
 }
-function arrow(x1,y1,x2,y2,col,label){x.strokeStyle=col;x.fillStyle=col;x.lineWidth=4;x.beginPath();x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke();const a=Math.atan2(y2-y1,x2-x1);x.beginPath();x.moveTo(x2,y2);x.lineTo(x2-14*Math.cos(a-.45),y2-14*Math.sin(a-.45));x.lineTo(x2-14*Math.cos(a+.45),y2-14*Math.sin(a+.45));x.fill();x.font='bold 18px sans-serif';x.fillText(label,x2+8,y2);}
+function arrow(x1,y1,x2,y2,col,label){x.strokeStyle=col;x.fillStyle=col;x.lineWidth=2;x.beginPath();x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke();const a=Math.atan2(y2-y1,x2-x1);x.beginPath();x.moveTo(x2,y2);x.lineTo(x2-9*Math.cos(a-.45),y2-9*Math.sin(a-.45));x.lineTo(x2-9*Math.cos(a+.45),y2-9*Math.sin(a+.45));x.fill();x.font='bold 11px sans-serif';x.fillText(label,x2+8,y2);}
 function drawObject(obj,ang){
- x.save();x.translate(450,140);x.rotate(ang*Math.PI/180);x.fillStyle='#1e293b';
+ x.save();x.translate(450,140);x.rotate(ang*Math.PI/180);x.fillStyle='#ffffff';
  if(obj==='sphere'){x.beginPath();x.arc(0,0,55,0,7);x.fill();}
  else if(obj==='box'){x.fillRect(-70,-45,140,90);}
  else if(obj==='cylinder'){x.fillRect(-34,-70,68,140);}
  else if(obj==='car'){x.fillRect(-110,-33,220,56);x.fillRect(-60,-62,110,42);}
+ else if(obj==='teardrop'){x.beginPath();for(let lx=-110;lx<=155;lx+=5){const hy=tearHalf(lx);if(lx===-110)x.moveTo(lx,-hy);else x.lineTo(lx,-hy);}for(let lx=155;lx>=-110;lx-=5)x.lineTo(lx,tearHalf(lx));x.closePath();x.fill();}
  else{x.beginPath();for(let n=0;n<=40;n++){const t=n/40,lx=-145+290*t;const yt=5*.14*(0.2969*Math.sqrt(t)-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;const cam=-14*Math.sin(Math.PI*t);if(n===0)x.moveTo(lx,cam-yt);else x.lineTo(lx,cam-yt);}for(let n=40;n>=0;n--){const t=n/40,lx=-145+290*t;const yt=5*.14*(0.2969*Math.sqrt(t)-0.126*t-0.3516*t*t+0.2843*t*t*t-0.1015*t*t*t*t)*290;const cam=-14*Math.sin(Math.PI*t);x.lineTo(lx,cam+yt);}x.closePath();x.fill();
   if(obj==='jet'){x.fillRect(-70,-78,28,60);x.fillRect(-70,18,28,60);x.fillRect(-145,-20,50,40);}}
- x.restore();if(obj==='airfoil'||obj==='jet'){x.fillStyle='#0f172a';x.font='bold 13px sans-serif';x.fillText('leading edge',300,105);x.fillText('trailing edge',565,190);x.fillText('airflow ->',28,24);}
+ x.restore();if(obj==='airfoil'||obj==='jet'){x.fillStyle='rgba(255,255,255,.75)';x.font='bold 11px sans-serif';x.fillText('leading edge',300,105);x.fillText('trailing edge',565,190);x.fillText('airflow ->',28,24);}
+}
+const tracers=[];for(let i=0;i<70;i++)tracers.push({px:Math.random()*900,py:8+Math.random()*264});
+function drawVortices(obj,ang,sp){
+ // Separated wake curls for bluff shapes, like smoke rolling up behind a box.
+ let bluff=0;
+ if(obj==='box'||obj==='cylinder')bluff=1;
+ else if(obj==='sphere')bluff=0.75;
+ else if(obj==='car')bluff=0.7;
+ else if(obj==='airfoil'||obj==='jet')bluff=Math.min(0.9,Math.max(0,(Math.abs(ang)-12)/25));
+ else if(obj==='teardrop')bluff=Math.abs(ang)>25?0.35:0;
+ if(bluff<0.05)return;
+ const extent=(obj==='airfoil'||obj==='jet'||obj==='teardrop')?155:(obj==='car'?115:75);
+ const bx=450+extent+42,phase=frame*0.045*Math.max(0.4,sp/180);
+ const curls=[[bx,94,34,-1],[bx,186,34,1],[bx+108,76,23,1],[bx+108,204,23,-1]];
+ x.save();x.lineCap='round';x.shadowColor='rgba(255,255,255,.8)';x.shadowBlur=7;
+ for(const cu of curls){
+  const cx=cu[0],cy=cu[1],R=cu[2],dir=cu[3];
+  if(cx-R>900)continue;
+  for(let strand=0;strand<3;strand++){
+   x.strokeStyle='rgba(255,255,255,'+(bluff*(0.55-strand*0.13)).toFixed(2)+')';
+   x.lineWidth=1.5-strand*0.3;
+   x.beginPath();
+   for(let n=0;n<=90;n++){
+    const t=n/90,th=dir*(phase+strand*0.55+t*7.5),r=3+t*R;
+    const px=cx+Math.cos(th)*r*1.3-t*18,py=cy+Math.sin(th)*r*0.82;
+    if(n===0)x.moveTo(px,py);else x.lineTo(px,py);
+   }
+   x.stroke();
+  }
+ }
+ x.restore();
 }
 function draw(){
  const obj=document.getElementById('wtObject').value,sp=+document.getElementById('wtSpeed').value,ang=angleState;
@@ -719,31 +758,43 @@ function draw(){
  for(let s=0;s<7;s++)step(u0,tau);
  frame++;
  const ar=aero(obj,sp,ang),cd=ar.cd,cl=ar.cl,drag=ar.drag,lift=ar.lift;
- const grad=x.createLinearGradient(0,0,900,0);grad.addColorStop(0,'#dbeafe');grad.addColorStop(1,'#eff6ff');x.fillStyle=grad;x.fillRect(0,0,900,280);
+ x.fillStyle='#000000';x.fillRect(0,0,900,280);
  // smoke rake: continuous streamlines traced through solved velocity field, RK2
  x.lineCap='round';
- for(let row=0;row<19;row++){
-  let px=4,py=14+row*14;
-  for(let s=0;s<420&&px<896;s++){
+ for(let row=0;row<37;row++){
+  let px=4,py=8+row*7.4;
+  for(let s=0;s<280&&px<896;s++){
    const a=sample(px,py),mag=Math.hypot(a[0],a[1]);
    if(mag<1e-5)break;
-   const ds=4.5,mx=px+a[0]/mag*ds/2,my=py+a[1]/mag*ds/2;
+   const ds=5,mx=px+a[0]/mag*ds/2,my=py+a[1]/mag*ds/2;
    const b=sample(mx,my),bm=Math.hypot(b[0],b[1])||mag;
    const nx=px+b[0]/bm*ds,ny=py+b[1]/bm*ds;
    const ratio=mag/u0;
-   x.strokeStyle=ratio<0.62?'rgba(220,38,38,.96)':(ratio<0.82?'rgba(234,88,12,.92)':'rgba(22,163,74,.94)');
-   x.lineWidth=ratio<0.62?4:3;
+   x.strokeStyle=ratio<0.62?'rgba(255,255,255,.34)':(ratio<0.82?'rgba(255,255,255,.62)':'rgba(255,255,255,.92)');
+   x.lineWidth=ratio<0.62?1.7:1.1;
    x.beginPath();x.moveTo(px,py);x.lineTo(nx,ny);x.stroke();
    px=nx;py=ny;if(py<2||py>278)break;
   }
  }
+ drawVortices(obj,ang,sp);
+ // bright tracer dots riding the smoke lines
+ x.save();x.shadowColor='rgba(255,255,255,.95)';x.shadowBlur=6;x.strokeStyle='rgba(255,255,255,.95)';x.fillStyle='#ffffff';x.lineWidth=2;x.lineCap='round';
+ for(const tr of tracers){
+  const tv=sample(tr.px,tr.py),tm=Math.hypot(tv[0],tv[1]);
+  if(tm<1e-4||tr.px>894||tr.py<3||tr.py>277){tr.px=2+Math.random()*30;tr.py=8+Math.random()*264;continue;}
+  const vx=tv[0]/u0*(1.6+sp/80),vy=tv[1]/u0*(1.6+sp/80);
+  x.beginPath();x.moveTo(tr.px-vx*2.2,tr.py-vy*2.2);x.lineTo(tr.px,tr.py);x.stroke();
+  x.beginPath();x.arc(tr.px,tr.py,1.8,0,7);x.fill();
+  tr.px+=vx;tr.py+=vy;
+ }
+ x.restore();
  drawObject(obj,ang);
- if(Math.abs(lift)>10)arrow(450,140,450,140-Math.sign(lift)*Math.min(95,25+Math.abs(lift)/45),'#16a34a','LIFT');
- arrow(515,168,515+Math.min(150,35+drag/25),168,'#dc2626','DRAG');
- x.fillStyle='#334155';x.font='bold 14px sans-serif';
- x.fillText('D2Q9 lattice Boltzmann flow solver: continuous streamlines, green smooth, red slow wake',24,266);
+ if(Math.abs(lift)>10)arrow(450,140,450,140-Math.sign(lift)*Math.min(68,18+Math.abs(lift)/60),'#22d3ee','LIFT');
+ arrow(628,168,628+Math.min(95,24+drag/40),168,'#fb923c','DRAG');
+ x.fillStyle='rgba(255,255,255,.72)';x.font='12px sans-serif';
+ x.fillText('White smoke streamlines: smooth flow hugs streamlined shapes, bluff shapes shed curling wake vortices',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
- const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box'}[obj];
+ const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
  document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
@@ -784,7 +835,7 @@ draw();
 <h4>Satellite Tracker</h4>
 <p><strong>Problem:</strong> satellites are only useful to watch when they pass overhead.<br><strong>Approach:</strong> live CelesTrak orbital data with SGP4 propagation for ISS, NOAA 19, Terra, Aqua, and Suomi NPP.<br><strong>Result:</strong> current position, ground track, and next passes above 10 degrees from Chantilly, Virginia.<br><strong>What went wrong:</strong> live orbital data can fail or go stale, so the tracker needed a clearly labelled sample data fallback.<br><strong>Learnt:</strong> real data needs a fallback when the internet or feed fails.</p>
 <h4>Virtual Wind Tunnel</h4>
-<p><strong>Problem:</strong> lift and drag are hard to picture from equations alone.<br><strong>Approach:</strong> animated streamlines around an airfoil, F/A-18 style jet, car, sphere, cylinder, and box, with standard coefficients and thin airfoil theory.<br><strong>Result:</strong> lift, drag, coefficients, dynamic pressure, Reynolds number, and stall warning.<br><strong>What went wrong:</strong> a pretty streamline picture can look more accurate than the math behind it.<br><strong>Learnt:</strong> label the model honestly.<br><strong>Honest limit:</strong> educational estimator, not CFD.</p>
+<p><strong>Problem:</strong> lift and drag are hard to picture from equations alone.<br><strong>Approach:</strong> animated streamlines around an airfoil, F/A-18 style jet, car, sphere, cylinder, box, and teardrop, with standard coefficients and thin airfoil theory.<br><strong>Result:</strong> lift, drag, coefficients, dynamic pressure, Reynolds number, and stall warning.<br><strong>What went wrong:</strong> a pretty streamline picture can look more accurate than the math behind it.<br><strong>Learnt:</strong> label the model honestly.<br><strong>Honest limit:</strong> educational estimator, not CFD.</p>
 <h4>Daily problem apps</h4>
 <p>Check Splitter splits itemized bills with proportional tax and tip and exact cent rounding. Sleep Calculator plans bedtime around sleep cycles and logs rested score. Muscle Macro Planner estimates calories and protein for a 160 lb to 175 lb lean gain goal.<br><strong>Problem:</strong> small daily calculations waste time and create arguments.<br><strong>Approach:</strong> build focused tools with exact rounding, saved plans, and CSV export.<br><strong>Result:</strong> three working apps for bills, sleep, and macros.<br><strong>What went wrong:</strong> placeholder inputs, like height in the macro planner, can make a precise looking answer wrong.<br><strong>Learnt:</strong> useful software starts with a real annoyance and exact edge cases, like cents that must add up.</p>
 <h3>Work experience</h3>
