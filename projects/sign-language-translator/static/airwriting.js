@@ -148,7 +148,94 @@ function suggestWord(word){
 function screenPoint(point,mirror,width,height){
   return {x:(mirror?1-point.x:point.x)*width,y:point.y*height};
 }
+
+// ---- Air pen gesture, mapping, and smoothing ----
+// Finger straightness: tip to knuckle distance divided by total finger
+// segment length. Near 1 when straight, well under 0.75 when balled up.
+// Reach: fingertip distance from wrist divided by knuckle distance.
+function _dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+var FINGER_IDS={index:[5,6,7,8],middle:[9,10,11,12],ring:[13,14,15,16],pinky:[17,18,19,20]};
+function fingerState(lm,ids){
+  var mcp=lm[ids[0]],pip=lm[ids[1]],dip=lm[ids[2]],tip=lm[ids[3]],wrist=lm[0];
+  var seg=_dist(mcp,pip)+_dist(pip,dip)+_dist(dip,tip)||1e-6;
+  var straightness=_dist(mcp,tip)/seg;
+  var reach=_dist(wrist,tip)/(_dist(wrist,mcp)||1e-6);
+  var v1={x:mcp.x-pip.x,y:mcp.y-pip.y},v2={x:dip.x-pip.x,y:dip.y-pip.y};
+  var m=(Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y))||1e-6;
+  var pipAngle=Math.acos(Math.max(-1,Math.min(1,(v1.x*v2.x+v1.y*v2.y)/m)))*180/Math.PI;
+  return {straightness:straightness,reach:reach,pipAngle:pipAngle,
+    curled:(straightness<0.74||reach<1.28||pipAngle<105),
+    extended:(straightness>0.82&&reach>1.42&&pipAngle>135)};
+}
+function gesture(lm){
+  if(!lm||lm.length<21)return {name:"none",fingers:null,curledCount:0};
+  var fingers={};
+  Object.keys(FINGER_IDS).forEach(function(k){fingers[k]=fingerState(lm,FINGER_IDS[k]);});
+  var curledCount=["index","middle","ring","pinky"].filter(function(k){return fingers[k].curled;}).length;
+  // Fist wins over everything. Pinch is deliberately not a pen gesture:
+  // inside a fist the thumb sits near the index tip, so pinch used to
+  // keep drawing exactly when the user balled their hand to stop.
+  var fist=fingers.index.curled&&fingers.middle.curled&&curledCount>=3;
+  var pointing=fingers.index.extended&&!fingers.middle.extended&&!fingers.ring.extended;
+  return {name:fist?"fist":(pointing?"point":"other"),fingers:fingers,curledCount:curledCount};
+}
+// Pen state with hysteresis. First fist frame freezes drawing at once,
+// second fist frame finalizes the stroke. Pointing needs 2 frames to
+// resume so one noisy frame cannot restart a stroke mid move.
+function PenController(){this.state="up";this.fistFrames=0;this.pointFrames=0;}
+PenController.prototype.update=function(name){
+  var changed=false;
+  if(name==="fist"){
+    this.pointFrames=0;this.fistFrames++;
+    if(this.state==="down"&&this.fistFrames>=2){this.state="up";changed=true;}
+    else if(this.state==="down")return {pen:"pending-up",changed:false};
+  }else if(name==="point"){
+    this.fistFrames=0;this.pointFrames++;
+    if(this.state==="up"&&this.pointFrames>=2){this.state="down";changed=true;}
+    else if(this.state==="up")return {pen:"pending-down",changed:false};
+  }else{
+    this.fistFrames=0;this.pointFrames=0;
+    if(this.state==="down")return {pen:"pending-up",changed:false};
+  }
+  return {pen:this.state,changed:changed};
+};
+PenController.prototype.lost=function(){
+  var changed=this.state==="down";this.state="up";this.fistFrames=0;this.pointFrames=0;
+  return {pen:"up",changed:changed};
+};
+// Map a landmark through object-fit: cover. The stage crops the video,
+// so plain x*width is wrong whenever camera aspect differs from stage
+// aspect (a 4:3 webcam in a 16:9 stage is the common case). Scale to
+// cover, center, then apply mirror inside the displayed image.
+function coverPoint(point,mirror,videoW,videoH,width,height){
+  if(!videoW||!videoH){videoW=width;videoH=height;}
+  var scale=Math.max(width/videoW,height/videoH);
+  var dispW=videoW*scale,dispH=videoH*scale;
+  var offX=(width-dispW)/2,offY=(height-dispH)/2;
+  var cx=mirror?1-point.x:point.x;
+  return {x:offX+cx*dispW,y:offY+point.y*dispH};
+}
+// Adaptive smoothing: gentle when moving slowly (kills jitter), nearly
+// raw when moving fast (low lag, trail stays on the fingertip).
+function PointSmoother(){this.p=null;}
+PointSmoother.prototype.reset=function(p){this.p=p?{x:p.x,y:p.y}:null;return this.p;};
+PointSmoother.prototype.push=function(p){
+  if(!this.p){this.p={x:p.x,y:p.y};return {x:p.x,y:p.y};}
+  var dist=Math.hypot(p.x-this.p.x,p.y-this.p.y);
+  var alpha=Math.min(0.9,0.38+dist/90);
+  this.p={x:this.p.x+(p.x-this.p.x)*alpha,y:this.p.y+(p.y-this.p.y)*alpha};
+  return {x:this.p.x,y:this.p.y};
+};
+function interpolate(a,b,step){
+  step=step||7;
+  var dist=Math.hypot(b.x-a.x,b.y-a.y);
+  var n=Math.max(1,Math.ceil(dist/step)),pts=[];
+  for(var i=1;i<=n;i++)pts.push({x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n});
+  return pts;
+}
 global.AirWriting={recognizeLetter:recognizeLetter,recognizeWord:recognizeWord,screenPoint:screenPoint,
-  segmentStrokes:segmentStrokes,suggestWord:suggestWord,templates:T};
+  segmentStrokes:segmentStrokes,suggestWord:suggestWord,templates:T,gesture:gesture,
+  fingerState:fingerState,PenController:PenController,coverPoint:coverPoint,
+  PointSmoother:PointSmoother,interpolate:interpolate};
 if(typeof module!=="undefined"&&module.exports)module.exports=global.AirWriting;
 })(typeof window!=="undefined"?window:globalThis);

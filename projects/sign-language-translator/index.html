@@ -33,9 +33,9 @@ video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} 
 </div></div>
 <div class="card">
 <div id="awAirPanel" style="display:none">
-<p>Point your index finger at the camera to put the pen down and draw capital letters in the air, left to right with gaps between letters. Open your hand or make a fist to lift the pen. Pinching thumb to index also draws. No camera? Draw with mouse or touch on the canvas.</p>
+<p><b>Point your index finger</b> at the camera: pen down, draw capital letters left to right. <b>Ball your hand into a fist</b>: pen up, move to the next letter. Point again to keep drawing. The big badge shows PEN DOWN green or PEN UP red, and the ring marks your fingertip. No camera? Draw with mouse or touch on the canvas.</p>
 <div style="position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:760px" id="awAirStage">
-<canvas id="awAirCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div>
+<div id="awPenState" style="position:absolute;top:12px;left:12px;z-index:5;padding:10px 16px;border-radius:12px;border:3px solid #ef4444;background:#7f1d1d;color:#fca5a5;font-size:1.35rem;font-weight:900;pointer-events:none">PEN UP - point to draw</div><canvas id="awAirCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
 <button id="awPenBtn">Pen: auto</button>
 <button id="awRecognize">Recognize word</button>
@@ -121,9 +121,9 @@ function addLabel(label){
 function onResults(res){
   ctx.clearRect(0,0,canvas.width,canvas.height);
   const lm=res.multiHandLandmarks&&res.multiHandLandmarks[0];
-  if(!lm){letterEl.textContent='?';confEl.textContent='Confidence: 0% (no hand found)';smoother.push('',0);return;}
+  if(!lm){letterEl.textContent='?';confEl.textContent='Confidence: 0% (no hand found)';smoother.push('',0);if(window.__airHandle)window.__airHandle(null);return;}
   ctx.strokeStyle='#37d67a';ctx.lineWidth=3;
-  const sp=p=>AirWriting.screenPoint(p,window.__mirrorView,canvas.width,canvas.height);
+  const sp=p=>AirWriting.coverPoint(p,window.__mirrorView!==false,video.videoWidth,video.videoHeight,960,540);
   for(const [a,b] of CONNECTIONS){const pa=sp(lm[a]),pb=sp(lm[b]);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();}
   ctx.fillStyle='#f5c518';
   for(const p of lm){const pp=sp(p);ctx.beginPath();ctx.arc(pp.x,pp.y,5,0,7);ctx.fill();}
@@ -203,37 +203,98 @@ for(const name of Object.keys(demos)){
 <script>
 (function(){
 var canvas=document.getElementById('awAirCanvas'),ctx=canvas.getContext('2d');
+var videoEl=document.getElementById('video');
 var strokes=[],current=null,penMode='auto',word='';
+var controller=new AirWriting.PenController();
+var smoother=new AirWriting.PointSmoother();
+var tip=null,penState='up',lastRaw=null;
 var wordEl=document.getElementById('awAirWord'),guessEl=document.getElementById('awAirGuesses'),sugEl=document.getElementById('awAirSuggest');
-function redraw(){ctx.clearRect(0,0,960,540);ctx.lineCap='round';ctx.lineJoin='round';
+var stateEl=document.getElementById('awPenState');
+function fitCanvas(){
+ var r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
+ var dpr=Math.min(window.devicePixelRatio||1,2);
+ var w=Math.round(r.width*dpr),h=Math.round(r.height*dpr);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ redraw();
+}
+window.addEventListener('resize',fitCanvas);
+function setIndicator(state,label){
+ penState=state;if(!stateEl)return;
+ stateEl.textContent=label;
+ stateEl.style.background=state==='down'?'#14532d':(state==='up'?'#7f1d1d':'#713f12');
+ stateEl.style.color=state==='down'?'#86efac':(state==='up'?'#fca5a5':'#fde68a');
+ stateEl.style.borderColor=state==='down'?'#37d67a':(state==='up'?'#ef4444':'#f5c518');
+}
+function redraw(){
+ ctx.setTransform(canvas.width/960,0,0,canvas.height/540,0,0);
+ ctx.clearRect(0,0,960,540);ctx.lineCap='round';ctx.lineJoin='round';
  strokes.concat(current?[current]:[]).forEach(function(s){if(s.length<2)return;
   ctx.strokeStyle='#37d67a';ctx.lineWidth=7;ctx.shadowColor='#37d67a';ctx.shadowBlur=16;
   ctx.beginPath();ctx.moveTo(s[0].x,s[0].y);s.forEach(function(pt){ctx.lineTo(pt.x,pt.y);});ctx.stroke();
-  ctx.strokeStyle='#eafff2';ctx.lineWidth=2.5;ctx.shadowBlur=0;ctx.stroke();});}
-function penDown(x,y){if(!current){current=[{x:x,y:y}];}else current.push({x:x,y:y});redraw();}
-function penUp(){if(current&&current.length>1)strokes.push(current);current=null;redraw();}
+  ctx.strokeStyle='#eafff2';ctx.lineWidth=2.5;ctx.shadowBlur=0;ctx.stroke();});
+ if(tip){
+  ctx.shadowBlur=0;
+  ctx.strokeStyle=penState==='down'?'#37d67a':'#ef4444';ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(tip.x,tip.y,14,0,7);ctx.stroke();
+  ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(tip.x,tip.y,4,0,7);ctx.fill();
+ }
+}
+function addPoint(p){
+ if(!current){current=[{x:p.x,y:p.y}];redraw();return;}
+ var last=current[current.length-1];
+ AirWriting.interpolate(last,p,7).forEach(function(pt){current.push(pt);});
+ redraw();
+}
+function penUpFinalize(){if(current&&current.length>1)strokes.push(current);current=null;smoother.reset(null);lastRaw=null;}
 window.__airHandle=function(lm){
  if(!window.__airActive)return;
- var f=SignClassifier.features(lm),e=f.ext;
- var pointing=e.index&&!e.middle&&!e.ring;
- var pinch=f.pinch<0.38;
- var pt=AirWriting.screenPoint(lm[8],window.__mirrorView!==false,960,540);var x=pt.x,y=pt.y;
- if(penMode==='down'||(penMode==='auto'&&(pointing||pinch)))penDown(x,y);
- else penUp();
+ fitCanvas();
+ if(!lm){
+  controller.lost();penUpFinalize();tip=null;
+  setIndicator('up','PEN UP - no hand');redraw();return;
+ }
+ var pt=AirWriting.coverPoint(lm[8],window.__mirrorView!==false,
+   videoEl?videoEl.videoWidth:0,videoEl?videoEl.videoHeight:0,960,540);
+ tip=pt;
+ if(penMode==='down'){setIndicator('down','PEN DOWN');addPoint(smoother.push(pt));return;}
+ if(penMode==='up'){penUpFinalize();setIndicator('up','PEN UP');redraw();return;}
+ var g=AirWriting.gesture(lm);
+ var res=controller.update(g.name);
+ if(res.pen==='down'){
+  setIndicator('down','PEN DOWN - drawing');
+  if(res.changed){smoother.reset(pt);lastRaw=pt;addPoint(pt);return;}
+  if(lastRaw&&Math.hypot(pt.x-lastRaw.x,pt.y-lastRaw.y)>300){redraw();return;}
+  lastRaw=pt;addPoint(smoother.push(pt));
+ }else if(res.pen==='pending-up'){
+  // First fist or unclear frame: freeze, add nothing, keep stroke open
+  // one more frame in case it was noise.
+  setIndicator('pending','PEN UP? - fist');
+  smoother.reset(null);redraw();
+ }else if(res.pen==='pending-down'){
+  setIndicator('pending','PEN DOWN? - point');
+  smoother.reset(pt);redraw();
+ }else{
+  if(res.changed||current)penUpFinalize();
+  setIndicator('up',g.name==='fist'?'PEN UP - fist':'PEN UP - point to draw');
+  redraw();
+ }
 };
 function pos(ev){var r=canvas.getBoundingClientRect();return {x:(ev.clientX-r.left)*960/r.width,y:(ev.clientY-r.top)*540/r.height};}
 var mouseDown=false;
-canvas.addEventListener('pointerdown',function(ev){mouseDown=true;var p=pos(ev);penDown(p.x,p.y);});
-canvas.addEventListener('pointermove',function(ev){if(mouseDown){var p=pos(ev);penDown(p.x,p.y);}});
-canvas.addEventListener('pointerup',function(){mouseDown=false;penUp();});
-canvas.addEventListener('pointerleave',function(){if(mouseDown){mouseDown=false;penUp();}});
+canvas.addEventListener('pointerdown',function(ev){mouseDown=true;var p=pos(ev);tip=p;setIndicator('down','PEN DOWN - mouse');smoother.reset(p);addPoint(p);});
+canvas.addEventListener('pointermove',function(ev){if(mouseDown){var p=pos(ev);tip=p;addPoint(p);}});
+canvas.addEventListener('pointerup',function(){mouseDown=false;penUpFinalize();setIndicator('up','PEN UP - point to draw');redraw();});
+canvas.addEventListener('pointerleave',function(){if(mouseDown){mouseDown=false;penUpFinalize();setIndicator('up','PEN UP - point to draw');redraw();}});
 document.getElementById('awPenBtn').onclick=function(){
  penMode=penMode==='auto'?'down':(penMode==='down'?'up':'auto');
- this.textContent='Pen: '+penMode; if(penMode==='up')penUp();};
+ this.textContent='Pen: '+penMode;
+ if(penMode==='up'){penUpFinalize();setIndicator('up','PEN UP - manual');redraw();}
+ if(penMode==='auto'){controller.lost();setIndicator('up','PEN UP - point to draw');}
+};
 document.getElementById('awUndo').onclick=function(){strokes.pop();redraw();};
 document.getElementById('awClearAir').onclick=function(){strokes=[];current=null;word='';wordEl.textContent='';guessEl.innerHTML='';sugEl.innerHTML='';redraw();};
 document.getElementById('awRecognize').onclick=function(){
- penUp();
+ penUpFinalize();controller.lost();setIndicator('up','PEN UP - point to draw');redraw();
  if(!strokes.length){wordEl.textContent='Draw something first';return;}
  var r=AirWriting.recognizeWord(strokes);word=r.word;wordEl.textContent=word;
  guessEl.innerHTML=r.letters.map(function(top,i){
@@ -247,12 +308,15 @@ document.getElementById('awSpeakWord').onclick=function(){if(word)speechSynthesi
 var mirrorEl=document.getElementById('mirrorView');
 if(mirrorEl)mirrorEl.onchange=function(){
  window.__mirrorView=mirrorEl.checked;
- var v=document.getElementById('video');if(v)v.style.transform=mirrorEl.checked?'scaleX(-1)':'none';
- // Keep existing trail under the finger by flipping stored screen x.
+ if(videoEl)videoEl.style.transform=mirrorEl.checked?'scaleX(-1)':'none';
  strokes.forEach(function(st){st.forEach(function(pt){pt.x=960-pt.x;});});
  if(current)current.forEach(function(pt){pt.x=960-pt.x;});
+ if(tip)tip.x=960-tip.x;
  redraw();
 };
+window.__airFitCanvas=fitCanvas;
+setIndicator('up','PEN UP - point to draw');
+fitCanvas();
 })();
 </script>
 <script>
@@ -260,7 +324,7 @@ document.getElementById('tabAir').onclick=function(){window.__airActive=true;
  document.getElementById('awAirPanel').style.display='block';
  document.getElementById('sentenceCard').style.display='none';
  document.getElementById('demoCard').style.display='none';
- var stage=document.getElementById('awAirStage');stage.insertBefore(video,stage.firstChild);};
+ var stage=document.getElementById('awAirStage');stage.insertBefore(video,stage.firstChild);if(window.__airFitCanvas)setTimeout(window.__airFitCanvas,50);};
 document.getElementById('tabSign').onclick=function(){window.__airActive=false;
  document.getElementById('awAirPanel').style.display='none';
  document.getElementById('sentenceCard').style.display='block';

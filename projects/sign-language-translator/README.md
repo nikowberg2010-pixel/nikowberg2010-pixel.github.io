@@ -56,10 +56,10 @@ J and Z need motion and are hard. A, S, and T look similar, and so do M and N. F
 
 ## Air Writing mode
 
-Second tab in the app and portfolio demo. Point your index finger at the camera to put the pen down, draw capital letters in the air left to right with gaps between letters, and open your hand or make a fist to lift the pen. Pinching thumb to index also draws. Mouse and touch drawing work without a camera. Clear and undo stroke are built in. Mirror selfie view is on by default so the trail sits under your fingertip and letters read left to right as you draw them facing the camera. Turn it off for uploaded videos that are not mirrored.
+Second tab in the app and portfolio demo. Point your index finger at the camera to put the pen down and draw capital letters left to right. Ball your hand into a fist to lift the pen and move to the next letter, then point again to resume. A big PEN DOWN green or PEN UP red badge shows the state, and a ring marks your fingertip. Fist detection checks all four fingers for curl, the first fist frame freezes drawing, and losing the hand lifts the pen. Landmarks are mapped through the object-fit cover crop, so the trail aligns with your finger even when the webcam aspect ratio differs from the stage. Mouse and touch drawing work without a camera. Clear and undo stroke are built in. Mirror selfie view is on by default so letters read left to right as you draw them facing the camera. Turn it off for uploaded videos that are not mirrored.
 
 Recognition renders strokes, segments letters by horizontal gaps, normalizes each letter, and template matches against capital A to Z templates by chamfer distance. It shows top 3 guesses with confidence per letter, builds the word, suggests a dictionary correction, and can speak the word.
 
 Limits: capital letters only, one word at a time, clear gaps needed. Similar shapes like O and Q or I and T can confuse it. Template matching, not a trained neural network.
 
-Test: `node test_airwriting.js` checks synthetic H, I, L, O, A, T, E, word segmentation, and dictionary suggestion.
+Test: `node test_airwriting.js` checks synthetic H, I, L, O, A, T, E, word segmentation, dictionary suggestion, fist versus point gesture, pen hysteresis, cover crop mapping, and smoothing lag.
