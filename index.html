@@ -340,7 +340,7 @@
         <p>Pitch Replay is my computer vision project for soccer match video. It detects players in each frame and maps them onto a 2D pitch using a <strong>homography transform</strong>, then estimates distance covered, top speed, heatmaps, space control, team width and length, defensive line height, and possession, with match events tagged by hand and results exportable to CSV. The current version calibrates from visible pitch landmarks, such as the halfway line and the penalty box, instead of the four corners, because the corners are out of frame in most real match footage.</p>
         <div class="visual">
           <canvas id="pitchCanvas" width="980" height="440" aria-label="Animated demo of players moving on a 2D pitch map"></canvas>
-          <p class="vcap">Live simulated mini demo with floating labels, speed, ON BALL badge, route trails, and pass lines. These are simulated players, not real tracked footage.</p>
+          <p class="vcap">Recreation of Hull City 2-0 Tottenham Hotspur, 14 Dec 2026, from formations and match stats: Hull 5-3-2 low block, Spurs 4-2-3-1, possession 20 percent vs 80 percent, Spurs 606 accurate passes. Not official tracking data or Premier League footage.</p>
           <div class="row-btns" style="margin-top:10px">
             <button type="button" class="btn small" id="pitchToggle">Pause demo</button>
             <span class="mono" id="pitchReadout" style="font-size:.85rem;color:var(--muted)">Match clock 00:00</span>
@@ -1195,22 +1195,37 @@ draw();
 </script>
 <script>
 (function(){var c=document.getElementById('pitchCanvas');if(!c)return;var x=c.getContext('2d');var W=c.width,H=c.height;var running=true,t0=performance.now(),last=performance.now();
-var form=[[70,220],[180,90],[180,180],[180,270],[180,360],[330,130],[330,220],[330,310],[500,90],[530,220],[500,350]];
-var players=[];for(var team=0;team<2;team++)for(var i=0;i<11;i++){var fx=team?W-form[i][0]:form[i][0];players.push({hx:fx,hy:form[i][1],x:fx,y:form[i][1],team:team,name:(team?'B':'A')+(i+1),trail:[]});}
-var order=[1,5,2,6,9,7,10,8,9,6,5,1];var seq=0,owner=players[order[0]],target=players[order[1]],ball={x:owner.x,y:owner.y},passT=0,hold=0,passLine=null;
+var spursForm=[[70,220],[190,80],[190,170],[190,270],[190,360],[330,170],[330,270],[500,90],[500,220],[500,350],[620,220]];
+var hullForm=[[910,220],[800,60],[800,140],[800,220],[800,300],[800,380],[690,130],[690,220],[690,310],[600,175],[600,265]];
+var players=[];
+spursForm.forEach(function(f,i){players.push({hx:f[0],hy:f[1],x:f[0],y:f[1],team:0,name:'Spurs '+(i+1),trail:[]});});
+hullForm.forEach(function(f,i){players.push({hx:f[0],hy:f[1],x:f[0],y:f[1],team:1,name:'Hull '+(i+1),trail:[]});});
+var order=[0,2,1,5,8,7,5,6,9,4,6,8,10,8,7,5,2,3,6,9,8,10];var seq=0,owner=players[order[0]],target=players[order[1]],ball={x:owner.x,y:owner.y},passT=0,hold=0,passLine=null,passes=0;
 function draw(now){var dt=Math.min(33,now-last)/16.7;last=now;
-if(running){var shift=(owner.team? -1:1)*0;players.forEach(function(p){var tx=p.hx+(p.team?-35:35)*Math.min(1,seq/8),ty=p.hy+Math.sin(now/2400+p.hx)*4;p.x+=(tx-p.x)*.012*dt;p.y+=(ty-p.y)*.012*dt;p.trail.push([p.x,p.y]);if(p.trail.length>24)p.trail.shift();});
-hold+=dt;if(hold>95&&passT===0){passT=.01;passLine=[owner.x,owner.y,target.x,target.y];}
-if(passT>0){passT+=dt/55;ball.x=passLine[0]+(passLine[2]-passLine[0])*Math.min(1,passT);ball.y=passLine[1]+(passLine[3]-passLine[1])*Math.min(1,passT);if(passT>=1){owner=target;seq++;if(seq>=order.length-1){seq=0;players.forEach(function(p){p.x=p.hx;p.y=p.hy;});owner=players[order[0]];}target=players[order[seq+1]];passT=0;hold=0;passLine=null;}}
+if(running){var side=(ball.y-H/2)*0.16,phase=Math.min(1,seq/14);
+players.forEach(function(p){var tx,ty;
+if(p.team===0){tx=p.hx+55*phase;ty=p.hy+side*(p.hx>250?0.75:0.35)+Math.sin(now/2600+p.hx+p.hy)*3;}
+else{tx=p.hx-18*phase;ty=p.hy+side*1.05+Math.sin(now/3000+p.hy)*2;}
+p.x+=(tx-p.x)*0.014*dt;p.y+=(ty-p.y)*0.014*dt;p.trail.push([p.x,p.y]);if(p.trail.length>22)p.trail.shift();});
+hold+=dt;if(hold>105&&passT===0){passT=0.01;passLine=[owner.x,owner.y,target.x,target.y];}
+if(passT>0){passT+=dt/60;var e=Math.min(1,passT);ball.x=passLine[0]+(passLine[2]-passLine[0])*e;ball.y=passLine[1]+(passLine[3]-passLine[1])*e;
+if(passT>=1){owner=target;passes++;seq++;if(seq>=order.length-1){seq=0;passes=0;players.forEach(function(p){p.x=p.hx;p.y=p.hy;p.trail=[];});owner=players[order[0]];}target=players[order[seq+1]];passT=0;hold=0;passLine=null;}}
 else{ball.x=owner.x+13;ball.y=owner.y+7;}}
-x.fillStyle='#0d2b1a';x.fillRect(0,0,W,H);x.fillStyle='#123d24';for(var s=0;s<8;s+=2)x.fillRect(s*W/8,0,W/8,H);x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=2;x.strokeRect(28,28,W-56,H-56);x.beginPath();x.moveTo(W/2,28);x.lineTo(W/2,H-28);x.stroke();x.beginPath();x.arc(W/2,H/2,52,0,7);x.stroke();x.strokeRect(28,H/2-78,92,156);x.strokeRect(W-120,H/2-78,92,156);x.strokeRect(28,H/2-36,36,72);x.strokeRect(W-64,H/2-36,36,72);
+x.fillStyle='#0d2b1a';x.fillRect(0,0,W,H);x.fillStyle='#123d24';for(var s=0;s<8;s+=2)x.fillRect(s*W/8,0,W/8,H);
+x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=2;x.strokeRect(28,28,W-56,H-56);x.beginPath();x.moveTo(W/2,28);x.lineTo(W/2,H-28);x.stroke();x.beginPath();x.arc(W/2,H/2,52,0,7);x.stroke();x.strokeRect(28,H/2-78,92,156);x.strokeRect(W-120,H/2-78,92,156);x.strokeRect(28,H/2-36,36,72);x.strokeRect(W-64,H/2-36,36,72);
+x.font='bold 15px sans-serif';x.textAlign='left';x.fillStyle='#ffffff';x.fillText('Spurs 4-2-3-1',42,52);x.textAlign='right';x.fillStyle='#f5b301';x.fillText('Hull City 5-3-2 low block',W-42,52);
+x.font='bold 13px sans-serif';x.textAlign='center';x.fillStyle='rgba(255,255,255,.92)';x.fillText('Hull City 2-0 Spurs, possession 20% vs 80%, Spurs 606 accurate passes',W/2,H-14);
 if(passLine){x.strokeStyle='rgba(255,255,255,.95)';x.lineWidth=3;x.setLineDash([8,6]);x.beginPath();x.moveTo(passLine[0],passLine[1]);x.lineTo(passLine[2],passLine[3]);x.stroke();x.setLineDash([]);}
-players.forEach(function(p){x.strokeStyle=p.team?'rgba(94,200,216,.45)':'rgba(224,184,62,.45)';x.lineWidth=2;x.beginPath();p.trail.forEach(function(pt,j){j?x.lineTo(pt[0],pt[1]):x.moveTo(pt[0],pt[1]);});x.stroke();x.beginPath();x.arc(p.x,p.y,10,0,7);x.fillStyle=p.team?'#5ec8d8':'#e0b83e';x.fill();x.strokeStyle='#08130c';x.lineWidth=2;x.stroke();x.fillStyle='#08130c';x.font='bold 10px sans-serif';x.textAlign='center';x.fillText(p.name.slice(1),p.x,p.y+3);if(p===owner){var label=p.name+' ON BALL';x.font='bold 11px sans-serif';var w=x.measureText(label).width+12;x.fillStyle='rgba(0,0,0,.75)';x.fillRect(p.x-w/2,p.y-36,w,18);x.fillStyle='#fff';x.fillText(label,p.x,p.y-23);}});
+players.forEach(function(p){x.strokeStyle=p.team?'rgba(245,179,1,.45)':'rgba(255,255,255,.45)';x.lineWidth=2;x.beginPath();p.trail.forEach(function(pt,j){j?x.lineTo(pt[0],pt[1]):x.moveTo(pt[0],pt[1]);});x.stroke();
+x.beginPath();x.arc(p.x,p.y,10,0,7);x.fillStyle=p.team?'#f5b301':'#ffffff';x.fill();x.strokeStyle=p.team?'#111111':'#132257';x.lineWidth=2;x.stroke();
+x.fillStyle=p.team?'#111111':'#132257';x.font='bold 10px sans-serif';x.textAlign='center';x.fillText(p.name.split(' ')[1],p.x,p.y+3);
+if(p===owner){var label=p.name+' ON BALL';x.font='bold 11px sans-serif';var w=x.measureText(label).width+12;x.fillStyle='rgba(0,0,0,.78)';x.fillRect(p.x-w/2,p.y-36,w,18);x.fillStyle='#fff';x.fillText(label,p.x,p.y-23);}});
 x.beginPath();x.arc(ball.x,ball.y,6,0,7);x.fillStyle='#fff';x.fill();x.strokeStyle='#111';x.stroke();
-var r=document.getElementById('pitchReadout');if(r){var sec=Math.floor((now-t0)/1000);r.textContent='Organized 11v11 build up, slow short passes up the field, '+owner.name+' on ball, clock '+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
+var r=document.getElementById('pitchReadout');if(r){var sec=Math.floor((now-t0)/1000);r.textContent='Hull 2-0 Spurs recreation, Spurs slow short pass build up vs Hull low block, '+owner.name+' on ball, pass '+(passes+1)+' in sequence, clock '+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
 requestAnimationFrame(draw);}
 var b=document.getElementById('pitchToggle');if(b){b.textContent='Pause demo';b.onclick=function(){running=!running;b.textContent=running?'Pause demo':'Play demo';};}
 requestAnimationFrame(draw);})();
 </script>
+
 </body>
 </html>
