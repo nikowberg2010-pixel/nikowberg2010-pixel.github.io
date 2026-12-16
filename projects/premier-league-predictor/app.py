@@ -1,0 +1,85 @@
+
+import json, math, urllib.request, datetime
+from flask import Flask, jsonify, request
+app=Flask(__name__)
+SNAPSHOT_DATE="2026-12-15"
+# pos, played, W,D,L, GF, GA, points after Matchweek 15
+TEAMS={
+"Arsenal":(1,15,10,4,1,25,12,34),"Manchester City":(2,15,8,4,3,30,20,28),"Brighton":(3,15,8,3,4,28,11,27),
+"Liverpool":(4,15,7,5,3,21,15,26),"Brentford":(5,15,6,7,2,28,13,25),"Hull City":(6,15,6,6,3,21,14,24),
+"Leeds United":(7,15,6,6,3,19,12,24),"Chelsea":(8,15,7,2,6,30,27,23),"Aston Villa":(9,15,5,7,3,27,23,22),
+"Newcastle United":(10,15,6,4,5,21,20,22),"Bournemouth":(11,15,6,4,5,21,21,22),"Tottenham Hotspur":(12,15,5,5,5,16,15,20),
+"Everton":(13,15,4,6,5,17,21,18),"Nottingham Forest":(14,15,3,6,6,15,20,15),"Coventry City":(15,15,5,0,10,16,33,15),
+"Fulham":(16,15,2,7,6,15,20,13),"Sunderland":(17,15,3,4,8,12,23,13),"Ipswich Town":(18,15,3,3,9,18,31,12),
+"Manchester United":(19,15,2,5,8,19,32,11),"Crystal Palace":(20,15,3,2,10,20,36,11)}
+ALIASES={"Newcastle":"Newcastle United","Leeds":"Leeds United","Brighton and Hove Albion":"Brighton","AFC Bournemouth":"Bournemouth","Spurs":"Tottenham Hotspur","Man City":"Manchester City","Man Utd":"Manchester United","Nott'm Forest":"Nottingham Forest"}
+FIXTURES=[("2026-12-19T12:30:00Z","Brentford","Newcastle United"),("2026-12-19T15:00:00Z","Bournemouth","Coventry City"),("2026-12-19T15:00:00Z","Leeds United","Fulham"),("2026-12-19T15:00:00Z","Manchester City","Hull City"),("2026-12-19T17:30:00Z","Liverpool","Tottenham Hotspur"),("2026-12-20T14:00:00Z","Brighton","Ipswich Town"),("2026-12-20T14:00:00Z","Nottingham Forest","Everton"),("2026-12-20T14:00:00Z","Sunderland","Crystal Palace"),("2026-12-20T16:30:00Z","Arsenal","Manchester United"),("2026-12-21T20:00:00Z","Chelsea","Aston Villa")]
+LEAGUE_AVG=sum(v[5] for v in TEAMS.values())/sum(v[1] for v in TEAMS.values())
+def canon(n): return ALIASES.get(n,n)
+def features(name):
+ pos,p,w,d,l,gf,ga,pts=TEAMS[name]
+ elo=1500+(pts/p-1.35)*180+(gf-ga)/p*55
+ return {"team":name,"position":pos,"played":p,"wins":w,"draws":d,"losses":l,"goals_for":gf,"goals_against":ga,"points":pts,
+ "elo":round(elo),"attack":round((gf/p)/LEAGUE_AVG,3),"defence_weakness":round((ga/p)/LEAGUE_AVG,3),"form_points_per_game":round(pts/p,2)}
+def poisson(k,lam): return math.exp(-lam)*lam**k/math.factorial(k)
+def predict(home,away):
+ home,away=canon(home),canon(away); h,a=features(home),features(away)
+ elo_diff=(h["elo"]+65)-a["elo"]  # home advantage
+ # Expected goals: league base, attack vs defence, Elo tilt, form tilt. This is the feature model.
+ xg_h=1.48*(h["attack"]**.75)*(a["defence_weakness"]**.75)*math.exp(elo_diff/2200)
+ xg_a=1.12*(a["attack"]**.75)*(h["defence_weakness"]**.75)*math.exp(-elo_diff/2200)
+ xg_h=max(.3,min(3.5,xg_h)); xg_a=max(.3,min(3.5,xg_a))
+ matrix=[[poisson(i,xg_h)*poisson(j,xg_a) for j in range(8)] for i in range(8)]
+ total=sum(sum(r) for r in matrix); matrix=[[v/total for v in r] for r in matrix]
+ ph=sum(matrix[i][j] for i in range(8) for j in range(8) if i>j)
+ pd=sum(matrix[i][i] for i in range(8)); pa=1-ph-pd
+ # Logistic calibration layer, manually specified weights, blended with Poisson.
+ lh=1/(1+math.exp(-elo_diff/180)); la=1-lh
+ ph,pd,pa=.75*ph+.20*lh+.05*(pd),pd,.75*pa+.20*la+.05*(pd)
+ s=ph+pd+pa; ph,pd,pa=ph/s,pd/s,pa/s
+ best=max(((matrix[i][j],i,j) for i in range(8) for j in range(8)))
+ top=sorted(((matrix[i][j],f"{i}-{j}") for i in range(8) for j in range(8)),reverse=True)[:3]
+ conf="High" if max(ph,pa)>.62 else "Medium" if max(ph,pa)>.48 else "Low"
+ return {"home":home,"away":away,"home_win_pct":round(ph*100,1),"draw_pct":round(pd*100,1),"away_win_pct":round(100-round(ph*100,1)-round(pd*100,1),1),
+ "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
+ "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"home_features":h,"away_features":a,
+ "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
+def live_fixtures():
+ # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
+ req=lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=12).read())
+ boot=req("https://fantasy.premierleague.com/api/bootstrap-static/")
+ nxt=next((e["id"] for e in boot["events"] if e.get("is_next")),16)
+ teams={t["id"]:canon(t["name"]) for t in boot["teams"]}
+ fx=req(f"https://fantasy.premierleague.com/api/fixtures/?event={nxt}")
+ out=[(f["kickoff_time"],teams[f["team_h"]],teams[f["team_a"]]) for f in fx if teams[f["team_h"]] in TEAMS and teams[f["team_a"]] in TEAMS]
+ if len(out)<5: raise ValueError("not enough mapped fixtures")
+ return out,f"Live Fantasy Premier League API, Matchweek {nxt}, fetched {datetime.datetime.now(datetime.timezone.utc).isoformat()}"
+def all_predictions():
+ try: fx,source=live_fixtures()
+ except Exception as e: fx,source=FIXTURES,f"Bundled Matchweek 16 snapshot {SNAPSHOT_DATE}, live fetch unavailable: {e}"
+ return {"source":source,"snapshot_date":SNAPSHOT_DATE,"model":"Elo plus attack and defence ratings, home advantage, Poisson goal model, logistic calibration blend","predictions":[{**predict(h,a),"kickoff_utc":k} for k,h,a in fx]}
+@app.route("/api/predictions")
+def api_predictions(): return jsonify(all_predictions())
+@app.route("/api/refresh")
+def api_refresh(): return jsonify(all_predictions())
+@app.route("/api/teams")
+def api_teams(): return jsonify({"snapshot_date":SNAPSHOT_DATE,"teams":[features(t) for t in TEAMS]})
+@app.route("/api/predict")
+def api_predict():
+ h,a=request.args.get("home","Arsenal"),request.args.get("away","Manchester United")
+ if canon(h) not in TEAMS or canon(a) not in TEAMS: return jsonify({"error":"unknown team","teams":list(TEAMS)}),400
+ return jsonify(predict(h,a))
+@app.route("/")
+def home():
+ data=all_predictions(); rows=""
+ for p in data["predictions"]:
+  rows+=f"""<article><div class=meta>{p['kickoff_utc'][:10]} {p['kickoff_utc'][11:16]} UTC, confidence {p['confidence']}</div>
+  <h2>{p['home']} <span>vs</span> {p['away']}</h2><div class=score>Predicted score {p['most_likely_score']} ({p['most_likely_score_pct']}%)</div>
+  <div class=xg>xG {p['home_xg']:.2f} to {p['away_xg']:.2f}</div>
+  <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
+  <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
+  <p>{p['explanation']}</p></article>"""
+ return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Premier League Match Predictor</title>
+ <style>body{{font-family:Arial;background:#07111f;color:#eef4ff;margin:0;padding:28px}}main{{max-width:1050px;margin:auto}}article{{background:#101d31;border:1px solid #263b5c;border-radius:16px;padding:20px;margin:16px 0}}h1{{font-size:42px}}h2 span{{color:#8ea6c7;font-size:18px}}.meta,.labels,p{{color:#a9bad2}}.bar{{display:flex;height:18px;overflow:hidden;border-radius:99px;background:#333;margin:14px 0}}.home{{background:#37d67a}}.draw{{background:#f5c518}}.away{{background:#4da3ff}}.labels{{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}}.score{{font-size:22px;font-weight:800;color:#f5c518}}.xg{{font-size:18px;margin-top:5px}}a{{color:#7cc4ff}}</style></head>
+ <body><main><h1>Premier League Match Predictor</h1><p>{data['source']}</p><p>Model: {data['model']}. Features are Elo style team strength, goals scored, goals conceded, points per game form, and home advantage. Poisson maths turns expected goals into every scoreline probability. Percentages are estimates, not betting advice and not guarantees. Injuries, lineups, red cards, and luck are not fully captured.</p>{rows}<p>API: <a href='/api/predictions'>/api/predictions</a></p></main></body></html>"""
+if __name__=="__main__": app.run(host="127.0.0.1",port=5007,debug=False)
