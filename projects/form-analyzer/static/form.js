@@ -1,0 +1,204 @@
+// Push-Up and Squat Form Analyzer core logic.
+// Input: 33 MediaPipe Pose landmarks {x,y,z,visibility} in image coords (y down).
+// MediaPipe supplies pretrained pose detection. This analysis logic is original.
+// Works in browser (window.FormAnalyzer) and Node (module.exports) for tests.
+(function (global) {
+"use strict";
+var L = { nose:0, lShoulder:11, rShoulder:12, lElbow:13, rElbow:14, lWrist:15, rWrist:16,
+          lHip:23, rHip:24, lKnee:25, rKnee:26, lAnkle:27, rAnkle:28 };
+
+function angle(a, b, c) { // angle at b, degrees 0..180
+  var v1 = { x: a.x - b.x, y: a.y - b.y }, v2 = { x: c.x - b.x, y: c.y - b.y };
+  var m = Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1;
+  return Math.acos(Math.max(-1, Math.min(1, (v1.x * v2.x + v1.y * v2.y) / m))) * 180 / Math.PI;
+}
+function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function vis(lm, i) { var v = lm[i] && lm[i].visibility; return v === undefined ? 1 : v; }
+
+// Signed distance of hip from shoulder-ankle line, normalized by body length.
+// Positive (in image coords, y down) roughly means hips sagging below the line
+// for a side-view push-up facing left or right; magnitude is what we score.
+function hipDeviation(lm) {
+  var s = mid(lm[L.lShoulder], lm[L.rShoulder]);
+  var h = mid(lm[L.lHip], lm[L.rHip]);
+  var a = mid(lm[L.lAnkle], lm[L.rAnkle]);
+  var len = Math.hypot(a.x - s.x, a.y - s.y) || 1;
+  var cross = (a.x - s.x) * (h.y - s.y) - (a.y - s.y) * (h.x - s.x);
+  return cross / len; // in normalized image units
+}
+
+function analyzePose(lm, exercise) {
+  if (!lm || lm.length < 29) return null;
+  var shoulder = mid(lm[L.lShoulder], lm[L.rShoulder]);
+  var hip = mid(lm[L.lHip], lm[L.rHip]);
+  var ankle = mid(lm[L.lAnkle], lm[L.rAnkle]);
+  var elbowL = angle(lm[L.lShoulder], lm[L.lElbow], lm[L.lWrist]);
+  var elbowR = angle(lm[L.rShoulder], lm[L.rElbow], lm[L.rWrist]);
+  var kneeL = angle(lm[L.lHip], lm[L.lKnee], lm[L.lAnkle]);
+  var kneeR = angle(lm[L.rHip], lm[L.rKnee], lm[L.rAnkle]);
+  var hipAngL = angle(lm[L.lShoulder], lm[L.lHip], lm[L.lKnee]);
+  var hipAngR = angle(lm[L.rShoulder], lm[L.rHip], lm[L.rKnee]);
+  var bodyLine = angle(shoulder, hip, ankle); // 180 = perfectly straight
+  var torsoLean = angle({ x: hip.x, y: hip.y - 1 }, hip, shoulder); // 0 = upright torso
+  var confidence = [11,12,13,14,15,16,23,24,25,26,27,28]
+    .reduce(function (s, i) { return s + vis(lm, i); }, 0) / 12;
+  var m = {
+    exercise: exercise,
+    elbow: (elbowL + elbowR) / 2, elbowL: elbowL, elbowR: elbowR,
+    knee: (kneeL + kneeR) / 2, kneeL: kneeL, kneeR: kneeR,
+    hipAngle: (hipAngL + hipAngR) / 2,
+    bodyLine: bodyLine, backDeviation: 180 - bodyLine,
+    hipSag: hipDeviation(lm),
+    torsoLean: torsoLean,
+    hipHeight: hip.y, shoulderHeight: shoulder.y,
+    kneeHeight: mid(lm[L.lKnee], lm[L.rKnee]).y,
+    symmetry: exercise === "squat" ? Math.abs(kneeL - kneeR) : Math.abs(elbowL - elbowR),
+    confidence: confidence
+  };
+  // Primary joint drives the rep state machine.
+  m.primary = exercise === "squat" ? m.knee : m.elbow;
+  return m;
+}
+
+var THRESH = {
+  pushup: { up: 150, down: 100, partial: 135 },
+  squat:  { up: 158, down: 105, partial: 140 }
+};
+
+// Rep state machine with hysteresis. Feed metrics + timestamp ms.
+// Returns events: {type:"rep", rep:{...}} or {type:"partial"} or null.
+function RepCounter(exercise) {
+  this.exercise = exercise;
+  this.reset();
+}
+RepCounter.prototype.reset = function () {
+  this.state = "up"; this.reps = []; this.partials = 0;
+  this.minPrimary = 999; this.maxPrimary = 0;
+  this.worstBack = 0; this.worstSymmetry = 0; this.maxLean = 0;
+  this.repStart = null; this.downAt = null; this.lastRepAt = null;
+};
+RepCounter.prototype.update = function (m, now) {
+  if (!m) return null;
+  var t = THRESH[this.exercise];
+  var p = m.primary;
+  if (this.state === "up") {
+    if (p < t.up - 8) { // started descending
+      this.state = "descending"; this.repStart = now;
+      this.minPrimary = p; this.maxPrimary = p;
+      this.worstBack = m.backDeviation; this.worstSymmetry = m.symmetry; this.maxLean = m.torsoLean;
+    }
+    return null;
+  }
+  this.minPrimary = Math.min(this.minPrimary, p);
+  this.maxPrimary = Math.max(this.maxPrimary, p);
+  this.worstBack = Math.max(this.worstBack, m.backDeviation);
+  this.worstSymmetry = Math.max(this.worstSymmetry, m.symmetry);
+  this.maxLean = Math.max(this.maxLean, m.torsoLean);
+  if (this.state === "descending" && p <= t.down) {
+    this.state = "down"; this.downAt = now;
+  }
+  if (p >= t.up) {
+    var wasDown = this.state === "down";
+    var rep = null;
+    if (wasDown) {
+      var tempo = this.lastRepAt ? (now - this.lastRepAt) / 1000 : (now - this.repStart) / 1000;
+      rep = {
+        n: this.reps.length + 1, exercise: this.exercise,
+        depthAngle: Math.round(this.minPrimary),
+        rangeOfMotion: Math.round(this.maxPrimary - this.minPrimary),
+        backDeviation: Math.round(this.worstBack),
+        symmetry: Math.round(this.worstSymmetry),
+        torsoLean: Math.round(this.maxLean),
+        tempoSec: Math.round(tempo * 10) / 10,
+        at: now
+      };
+      rep.score = scoreRep(rep, this.exercise);
+      rep.feedback = feedback(rep, this.exercise);
+      this.reps.push(rep); this.lastRepAt = now;
+    } else if (this.minPrimary <= t.partial) {
+      this.partials++;
+    }
+    this.state = "up"; this.repStart = null; this.downAt = null;
+    return rep ? { type: "rep", rep: rep } : (this.minPrimary <= t.partial ? { type: "partial" } : null);
+  }
+  return null;
+};
+
+function scoreRep(rep, exercise) {
+  var s = 100;
+  var t = THRESH[exercise];
+  // Depth: full credit at or below down threshold, lose points above it.
+  if (rep.depthAngle > t.down) s -= Math.min(35, (rep.depthAngle - t.down) * 1.2);
+  if (exercise === "pushup") {
+    if (rep.backDeviation > 12) s -= Math.min(30, (rep.backDeviation - 12) * 1.5);
+  } else {
+    if (rep.torsoLean > 45) s -= Math.min(25, (rep.torsoLean - 45) * 0.9);
+  }
+  if (rep.symmetry > 14) s -= Math.min(20, (rep.symmetry - 14) * 0.8);
+  if (rep.tempoSec > 0 && rep.tempoSec < 0.9) s -= 12; // bouncing reps
+  return Math.round(clamp(s, 5, 100));
+}
+
+function feedback(rep, exercise) {
+  var tips = [];
+  var t = THRESH[exercise];
+  if (rep.depthAngle > t.down + 8)
+    tips.push(exercise === "squat" ? "Go deeper, thighs toward parallel" : "Go lower, chest closer to the floor");
+  if (exercise === "pushup" && rep.backDeviation > 18)
+    tips.push("Straighten your back, squeeze glutes, no sagging hips");
+  if (exercise === "squat" && rep.torsoLean > 50)
+    tips.push("Chest up, torso leaning too far forward");
+  if (rep.symmetry > 20)
+    tips.push(exercise === "squat" ? "Even out both legs, one side is doing more" : "Even out both arms, one side is doing more");
+  if (rep.tempoSec > 0 && rep.tempoSec < 0.9) tips.push("Slow down, control the tempo");
+  if (!tips.length) tips.push("Clean rep, keep that form");
+  return tips;
+}
+
+// Synthetic side-view skeleton for demo mode and tests.
+// phase 0 = top, 1 = bottom. Returns 33 landmarks.
+function syntheticPose(exercise, phase) {
+  var lm = [];
+  for (var i = 0; i < 33; i++) lm.push({ x: 0.5, y: 0.5, z: 0, visibility: 1 });
+  function set(i, x, y) { lm[i] = { x: x, y: y, z: 0, visibility: 1 }; }
+  if (exercise === "pushup") {
+    // Plank: wrists fixed on floor, body lowers as elbows bend.
+    var drop = phase * 0.16;
+    var shoulder = { x: 0.34, y: 0.42 + drop };
+    var hip = { x: 0.58, y: 0.46 + drop * 0.97 };
+    var ankle = { x: 0.84, y: 0.52 + drop * 0.62 };
+    var wrist = { x: 0.32, y: 0.78 };
+    // Elbow swings back as it bends.
+    var elbow = { x: 0.34 + phase * 0.13, y: (shoulder.y + wrist.y) / 2 + phase * 0.02 };
+    set(L.nose, 0.27, shoulder.y - 0.03);
+    set(L.lShoulder, shoulder.x, shoulder.y); set(L.rShoulder, shoulder.x + 0.012, shoulder.y + 0.008);
+    set(L.lElbow, elbow.x, elbow.y); set(L.rElbow, elbow.x + 0.012, elbow.y + 0.008);
+    set(L.lWrist, wrist.x, wrist.y); set(L.rWrist, wrist.x + 0.012, wrist.y);
+    set(L.lHip, hip.x, hip.y); set(L.rHip, hip.x + 0.012, hip.y + 0.008);
+    set(L.lKnee, (hip.x + ankle.x) / 2, (hip.y + ankle.y) / 2);
+    set(L.rKnee, (hip.x + ankle.x) / 2 + 0.012, (hip.y + ankle.y) / 2 + 0.008);
+    set(L.lAnkle, ankle.x, ankle.y); set(L.rAnkle, ankle.x + 0.012, ankle.y);
+  } else {
+    // Squat side view: hips drop and go back, knees bend, torso leans a little.
+    var hipY = 0.48 + phase * 0.20, hipX = 0.50 - phase * 0.10;
+    var kneeX = 0.52 + phase * 0.07, kneeY = 0.68 + phase * 0.02;
+    var ankleX = 0.50, ankleY = 0.90;
+    var shoulderX = hipX + 0.02 + phase * 0.10, shoulderY = hipY - 0.26 + phase * 0.05;
+    set(L.nose, shoulderX + 0.04, shoulderY - 0.07);
+    set(L.lShoulder, shoulderX, shoulderY); set(L.rShoulder, shoulderX + 0.012, shoulderY + 0.006);
+    set(L.lElbow, shoulderX + 0.10, shoulderY + 0.10); set(L.rElbow, shoulderX + 0.112, shoulderY + 0.106);
+    set(L.lWrist, shoulderX + 0.19, shoulderY + 0.06); set(L.rWrist, shoulderX + 0.202, shoulderY + 0.066);
+    set(L.lHip, hipX, hipY); set(L.rHip, hipX + 0.012, hipY + 0.006);
+    set(L.lKnee, kneeX, kneeY); set(L.rKnee, kneeX + 0.012, kneeY + 0.006);
+    set(L.lAnkle, ankleX, ankleY); set(L.rAnkle, ankleX + 0.012, ankleY);
+  }
+  return lm;
+}
+
+var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
+            scoreRep: scoreRep, feedback: feedback, syntheticPose: syntheticPose,
+            THRESH: THRESH, LANDMARKS: L };
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+global.FormAnalyzer = api;
+})(typeof window !== "undefined" ? window : globalThis);
