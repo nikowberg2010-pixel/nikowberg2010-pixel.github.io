@@ -1,0 +1,11 @@
+const A=require("./static/analyzer.js");
+let a=new A.StrokeAnalyzer(),m;
+for(let t=0;t<=20;t+=1/30)m=a.addFrame(A.syntheticPose(t,72),t);
+console.log("strokes",m.strokeCount,"left",m.leftCount,"right",m.rightCount,"spm",m.strokeRate.toFixed(1),"symmetry",m.symmetry.toFixed(1));
+if(m.strokeCount<20||m.strokeCount>28)throw new Error("stroke count off");
+if(Math.abs(m.strokeRate-72)>8)throw new Error("stroke rate off");
+const s=a.summary(25,30);console.log("dps",s.distancePerStroke.toFixed(2),"pace100",s.pacePer100.toFixed(1));
+if(!(s.distancePerStroke>0.7&&s.distancePerStroke<1.4))throw new Error("dps off");
+const splits=A.splitCalculator(100,75,25);console.log("splits",splits.map(x=>x.cumulative).join(","));
+if(splits.length!==4||splits[3].cumulative!==75)throw new Error("split off");
+console.log("all swim analyzer tests passed");

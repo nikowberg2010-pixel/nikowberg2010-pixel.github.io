@@ -307,7 +307,7 @@
       <div>
         <div class="sec-index">PROJECTS</div>
         <h2 class="sec-title">Projects</h2>
-        <p class="sec-sub">Nine projects, each one built to solve a specific problem. Eight are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
+        <p class="sec-sub">Ten projects, each one built to solve a specific problem. Nine are finished and tested. One, Pitch Replay, is still in active development on my own match footage, and its card below says exactly where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -632,7 +632,7 @@ draw();
 })();
 </script>
 </section><section class="block" id="sports" data-group-section="sports" style="padding-top:26px">
-    <div class="sec-head"><div><div class="sec-index">SECTION 02</div><h2 class="sec-title">Sports Analytics</h2><p class="sec-sub">Computer vision and data science applied to soccer.</p></div></div>
+    <div class="sec-head"><div><div class="sec-index">SECTION 02</div><h2 class="sec-title">Sports Analytics</h2><p class="sec-sub">Computer vision and data science applied to soccer and swimming.</p></div></div>
     <div class="grid">
 <!-- 1. Pitch Replay -->
       <article class="card wide" data-group="sports">
@@ -674,6 +674,132 @@ draw();
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, expected goals xG, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. Estimates only, not betting advice. Injuries and lineups are not fully captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>xG 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>xG 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>xG 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>xG 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>xG 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>xG 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>xG 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>xG 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>xG 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>xG 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
+
+
+<section id="swim-stroke-analyzer" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
+<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION / SWIMMING</p><h2>Swim Stroke Analyzer</h2>
+<p>Built from my life as varsity swim captain and junior coach. Live webcam or uploaded swim video goes through MediaPipe Pose, a pretrained landmark detector, then my original analysis logic detects freestyle recovery to catch and pull hand entry, counts strokes, and estimates stroke rate, body roll, head position, elbow angle, left and right symmetry, tempo, distance per stroke, pace, and splits. Demo mode below uses a synthetic swimmer with live metrics. Side view works best. Underwater occlusion, splash, and lane lines limit accuracy, so feedback is an estimate, not coaching or medical advice.</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><button id="ssaDemo" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Start demo swimmer</button><button id="ssaStop" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Stop</button><span id="ssaStatus">Synthetic demo, about 72 strokes per minute. Full app adds webcam and uploaded video.</span></div>
+<canvas id="ssaCanvas" width="960" height="420" style="width:100%;border-radius:14px;background:#0b5f8f"></canvas>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
+<div><b id="ssaSpm" style="font-size:1.8rem">0</b><br>strokes per min</div><div><b id="ssaCount" style="font-size:1.8rem">0</b><br>stroke count</div><div><b id="ssaPhase" style="font-size:1.3rem">-</b><br>left / right phase</div><div><b id="ssaRoll" style="font-size:1.8rem">0°</b><br>body roll estimate</div><div><b id="ssaSym" style="font-size:1.8rem">100%</b><br>symmetry</div><div><b id="ssaDps" style="font-size:1.8rem">-</b><br>distance per stroke, 25 m pool</div></div>
+<ul id="ssaTips"><li>Start the demo swimmer to see live metrics and feedback.</li></ul>
+<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/swim-stroke-analyzer">Download Swim Stroke Analyzer source code</a>. Local app runs on port 5009 with webcam, uploaded video, manual lap timer, split calculator, tempo graph, and CSV or JSON export.</p>
+<script>
+// Swim Stroke Analyzer original analysis logic.
+// MediaPipe Pose supplies pretrained landmarks. Stroke phase, metrics, and feedback here are original.
+(function(global){"use strict";
+const IDX={nose:0,leftEar:7,rightEar:8,leftShoulder:11,rightShoulder:12,leftElbow:13,rightElbow:14,leftWrist:15,rightWrist:16,leftHip:23,rightHip:24,leftKnee:25,rightKnee:26,leftAnkle:27,rightAnkle:28};
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function angle(a,b,c){const v1={x:a.x-b.x,y:a.y-b.y},v2={x:c.x-b.x,y:c.y-b.y};const m=Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y)||1;return Math.acos(Math.max(-1,Math.min(1,(v1.x*v2.x+v1.y*v2.y)/m)))*180/Math.PI}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function phaseFor(wrist,shoulder,prevVy){
+  const dy=wrist.y-shoulder.y;
+  if(dy<-0.08) return "recovery";
+  if(dy>0.10) return "pull";
+  return prevVy<0?"recovery":"catch";
+}
+class StrokeAnalyzer{
+ constructor(){this.reset()}
+ reset(){this.samples=[];this.events=[];this.lastPhase={left:null,right:null};this.lastWrist={};this.strokeTimes=[];this.leftCount=0;this.rightCount=0;this.startTime=null;this.lastTime=null}
+ addFrame(lm,t){
+  if(!lm||lm.length<29) return null;
+  if(this.startTime===null)this.startTime=t;
+  const dt=this.lastTime===null?0:Math.max(0.001,t-this.lastTime);this.lastTime=t;
+  const ls=lm[IDX.leftShoulder],rs=lm[IDX.rightShoulder],lw=lm[IDX.leftWrist],rw=lm[IDX.rightWrist];
+  const le=lm[IDX.leftElbow],re=lm[IDX.rightElbow],nose=lm[IDX.nose];
+  const shoulderMid={x:(ls.x+rs.x)/2,y:(ls.y+rs.y)/2};
+  const hipMid={x:(lm[IDX.leftHip].x+lm[IDX.rightHip].x)/2,y:(lm[IDX.leftHip].y+lm[IDX.rightHip].y)/2};
+  const bodyRoll=clamp(Math.atan2(rs.y-ls.y,Math.max(0.01,Math.abs(rs.x-ls.x)))*180/Math.PI,-75,75);
+  const headOffset=(nose.y-shoulderMid.y);
+  const headPosition=headOffset<-0.12?"high":headOffset>0.08?"low":"neutral";
+  const leftElbow=angle(ls,le,lw),rightElbow=angle(rs,re,rw);
+  const sides=[["left",lw,ls],["right",rw,rs]];
+  for(const [side,wrist,shoulder] of sides){
+    const prev=this.lastWrist[side];const vy=prev&&dt?(wrist.y-prev.y)/dt:0;
+    const phase=phaseFor(wrist,shoulder,vy);
+    // A stroke is counted when recovery transitions into catch/pull, like hand entry.
+    if(this.lastPhase[side]==="recovery"&&phase!=="recovery"){
+      const last=this.strokeTimes[this.strokeTimes.length-1];
+      if(!last||t-last>0.35){
+        this.strokeTimes.push(t);this.events.push({t,side,type:"hand_entry"});
+        if(side==="left")this.leftCount++;else this.rightCount++;
+      }
+    }
+    this.lastPhase[side]=phase;this.lastWrist[side]={x:wrist.x,y:wrist.y};
+  }
+  const m=this.metrics(t);
+  const sample={t,leftPhase:this.lastPhase.left,rightPhase:this.lastPhase.right,bodyRoll,headPosition,headOffset,leftElbow,rightElbow,strokeRate:m.strokeRate,strokeCount:m.strokeCount,symmetry:m.symmetry};
+  this.samples.push(sample);if(this.samples.length>5000)this.samples.shift();
+  return {...sample,...m,feedback:this.feedback(sample,m)};
+ }
+ metrics(t){
+  const recent=this.strokeTimes.filter(x=>t-x<=20);
+  let strokeRate=0;
+  if(recent.length>=2){const span=recent[recent.length-1]-recent[0];strokeRate=span>0?60*(recent.length-1)/span:0}
+  const total=this.leftCount+this.rightCount;
+  const symmetry=total?100*(1-Math.abs(this.leftCount-this.rightCount)/total):100;
+  const elapsed=this.startTime===null?0:Math.max(0,t-this.startTime);
+  return {strokeCount:total,leftCount:this.leftCount,rightCount:this.rightCount,strokeRate,elapsed,symmetry,cycleTime:strokeRate?120/strokeRate:0};
+ }
+ feedback(s,m){
+  const tips=[];
+  if(Math.abs(s.bodyRoll)<12)tips.push("Add a little more body roll so recovery clears the water.");
+  else if(Math.abs(s.bodyRoll)>55)tips.push("Body roll looks high. Keep the hips steadier.");
+  else tips.push("Body roll is in a useful range.");
+  if(s.headPosition==="high")tips.push("Head looks high. Try eyes down and a neutral neck.");
+  else if(s.headPosition==="low")tips.push("Head looks buried. Keep a neutral line, not tucked hard.");
+  else tips.push("Head position looks neutral.");
+  const elbow=(s.leftElbow+s.rightElbow)/2;
+  if(elbow>165)tips.push("Arms look very straight. Try an earlier forearm catch.");
+  else if(elbow<75)tips.push("Elbows look very bent. Reach longer before the pull.");
+  else tips.push("Elbow angle is in a reasonable catch range.");
+  if(m.symmetry<80&&m.strokeCount>=6)tips.push("Left and right stroke counts are uneven. Check breathing side balance.");
+  if(m.strokeRate>0&&m.strokeRate<45)tips.push("Stroke rate is low. Add tempo without shortening the stroke.");
+  if(m.strokeRate>95)tips.push("Stroke rate is high. Check distance per stroke before spinning faster.");
+  return tips;
+ }
+ summary(poolLengthMeters,lapTimeSeconds){
+  const m=this.metrics(this.lastTime||0);
+  const distance=poolLengthMeters>0?poolLengthMeters:0;
+  const time=lapTimeSeconds>0?lapTimeSeconds:m.elapsed;
+  return {...m,poolLengthMeters:distance,lapTimeSeconds:time,distancePerStroke:m.strokeCount&&distance?distance/m.strokeCount:0,pacePer100:distance&&time?time*100/distance:0,speed:distance&&time?distance/time:0};
+ }
+}
+function splitCalculator(distanceMeters,totalSeconds,splitMeters){
+ const n=Math.max(1,Math.round(distanceMeters/splitMeters));const each=totalSeconds/n;
+ return Array.from({length:n},(_,i)=>({split:i+1,distance:Math.min(distanceMeters,(i+1)*splitMeters),splitTime:each,cumulative:each*(i+1)}));
+}
+function syntheticPose(t,rateSpm=72){
+ // 33 landmarks, side/front hybrid synthetic swimmer for demo and tests.
+ const lm=Array.from({length:33},()=>({x:.5,y:.5,z:0,visibility:1}));
+ const cycle=120/rateSpm;const ph=(t%cycle)/cycle*Math.PI*2;
+ const roll=Math.sin(ph)*0.035;
+ lm[IDX.nose]={x:.38,y:.43+Math.sin(ph*2)*.005,z:0};lm[IDX.leftEar]={x:.40,y:.44,z:0};lm[IDX.rightEar]={x:.42,y:.44,z:0};
+ lm[IDX.leftShoulder]={x:.44,y:.48-roll,z:0};lm[IDX.rightShoulder]={x:.50,y:.48+roll,z:0};
+ const lwA=ph,rwA=ph+Math.PI;
+ function arm(shoulder,ang,forward){
+   const wrist={x:shoulder.x+Math.cos(ang)*.20+(forward?.03:-.03),y:shoulder.y+Math.sin(ang)*.17,z:0};
+   const elbow={x:(shoulder.x+wrist.x)/2+.025,y:(shoulder.y+wrist.y)/2-.045,z:0};
+   return [elbow,wrist];
+ }
+ [lm[IDX.leftElbow],lm[IDX.leftWrist]]=arm(lm[IDX.leftShoulder],lwA,true);
+ [lm[IDX.rightElbow],lm[IDX.rightWrist]]=arm(lm[IDX.rightShoulder],rwA,false);
+ lm[IDX.leftHip]={x:.58,y:.53,z:0};lm[IDX.rightHip]={x:.62,y:.53,z:0};
+ lm[IDX.leftKnee]={x:.74,y:.55+Math.sin(ph*3)*.02,z:0};lm[IDX.rightKnee]={x:.74,y:.57+Math.sin(ph*3+Math.PI)*.02,z:0};
+ lm[IDX.leftAnkle]={x:.88,y:.56+Math.sin(ph*3+.6)*.035,z:0};lm[IDX.rightAnkle]={x:.88,y:.58+Math.sin(ph*3+Math.PI+.6)*.035,z:0};
+ return lm;
+}
+const api={IDX,angle,StrokeAnalyzer,splitCalculator,syntheticPose};
+if(typeof module!=="undefined")module.exports=api;global.SwimAnalyzer=api;
+})(typeof window!=="undefined"?window:globalThis);
+</script>
+<script>
+(function(){let a=new SwimAnalyzer.StrokeAnalyzer(),running=false,start=0;const c=document.getElementById('ssaCanvas'),g=c.getContext('2d');const links=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[0,11],[0,12]];
+function draw(lm,m){g.fillStyle='#0b5f8f';g.fillRect(0,0,960,420);g.strokeStyle='rgba(255,255,255,.35)';for(let y=70;y<420;y+=70){g.beginPath();g.moveTo(0,y);g.lineTo(960,y);g.stroke()}g.lineWidth=8;g.lineCap='round';g.strokeStyle='#f5c518';for(const [x,y] of links){g.beginPath();g.moveTo(lm[x].x*960,lm[x].y*420);g.lineTo(lm[y].x*960,lm[y].y*420);g.stroke()}g.fillStyle='#37d67a';for(const p of lm){g.beginPath();g.arc(p.x*960,p.y*420,5,0,7);g.fill()}g.fillStyle='white';g.font='bold 28px Arial';g.fillText(Math.round(m.strokeRate)+' SPM',28,42)}
+function loop(){if(!running)return;const t=(performance.now()-start)/1000,lm=SwimAnalyzer.syntheticPose(t,72),m=a.addFrame(lm,t);draw(lm,m);document.getElementById('ssaSpm').textContent=Math.round(m.strokeRate);document.getElementById('ssaCount').textContent=m.strokeCount;document.getElementById('ssaPhase').textContent=m.leftPhase+' / '+m.rightPhase;document.getElementById('ssaRoll').textContent=Math.round(m.bodyRoll)+'°';document.getElementById('ssaSym').textContent=Math.round(m.symmetry)+'%';const s=a.summary(25,30);document.getElementById('ssaDps').textContent=s.distancePerStroke?s.distancePerStroke.toFixed(2)+' m':'-';document.getElementById('ssaTips').innerHTML=m.feedback.map(x=>'<li>'+x+'</li>').join('');requestAnimationFrame(loop)}
+document.getElementById('ssaDemo').onclick=()=>{a.reset();running=true;start=performance.now();loop()};document.getElementById('ssaStop').onclick=()=>running=false;})();
+</script></section>
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
@@ -1448,7 +1574,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 </section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
-<p>Download all nine Python projects in one zip, or open each project folder to view the source code.</p>
+<p>Download all ten Python projects in one zip, or open each project folder to view the source code.</p>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
 <ul>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
@@ -1460,6 +1586,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/virtual-wind-tunnel">Virtual Wind Tunnel source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Premier League Match Predictor source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sign-language-translator">Sign Language Translator source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/swim-stroke-analyzer">Swim Stroke Analyzer source code</a></li>
 </ul>
 </section>
 <h2 class="sec-title" id="about">About Niko</h2>

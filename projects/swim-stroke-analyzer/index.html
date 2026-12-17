@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swim Stroke Analyzer</title><style>
+body{margin:0;font-family:Inter,system-ui,Arial;background:#061423;color:#eef7ff}main{max-width:1180px;margin:auto;padding:24px}
+h1{font-size:2.4rem;margin:.2em 0}.sub{color:#b9d4ea}.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:18px}@media(max-width:850px){.grid{grid-template-columns:1fr}}
+.card{background:#0b2038;border:1px solid #21476e;border-radius:18px;padding:18px}.stage{position:relative;background:linear-gradient(#0b4f7c,#07365c);border-radius:16px;overflow:hidden;aspect-ratio:16/9}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}button,input,select{padding:10px 13px;border-radius:10px;border:1px solid #35648f;background:#12385e;color:white;margin:4px}button{cursor:pointer;font-weight:700}
+.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.metric{background:#081a2e;border-radius:12px;padding:12px}.metric b{font-size:1.7rem;display:block}.metric span{color:#a9c8e2}
+#tempo{position:relative;height:90px;background:#081a2e;border-radius:12px;width:100%}small{color:#b9d4ea}li{margin:.45em 0}
+</style></head><body><main>
+<p style="color:#37d67a;font-weight:900;letter-spacing:.12em">SPORTS ANALYTICS</p><h1>Swim Stroke Analyzer</h1>
+<p class="sub">Live webcam or uploaded swim video, MediaPipe Pose landmarks, freestyle stroke cycle detection, stroke rate, body roll, head position, elbow angle, symmetry, tempo, splits, and honest feedback. Side view works best.</p>
+<div>
+<button id="demoBtn">Start demo swimmer</button><button id="camBtn">Start webcam</button><button id="stopBtn">Stop</button>
+<label>Upload video <input id="upload" type="file" accept="video/*"></label>
+<label>Pool length m <input id="pool" type="number" value="25" min="10" max="100" step="1"></label>
+<label>Lap time sec <input id="lapTime" type="number" value="30" min="0" step="0.1"></label>
+</div><p id="status">Demo mode uses a synthetic swimmer so metrics work without a camera. MediaPipe Pose is a pretrained landmark detector loaded from CDN for webcam and upload. Video stays on your device.</p>
+<div class="grid"><section class="card"><div class="stage"><video id="video" playsinline muted></video><canvas id="canvas" width="960" height="540"></canvas></div>
+<h2>Tempo graph</h2><canvas id="tempo" width="900" height="180"></canvas>
+<div><button id="lapBtn">Lap timer start</button><span id="lapOut">Manual lap timer ready. Click at wall, click again at next wall.</span></div>
+<div><button id="csvBtn">Export CSV</button><button id="jsonBtn">Export JSON</button><button id="resetBtn">Reset session</button></div>
+</section><aside class="card"><h2>Live metrics</h2><div class="metrics">
+<div class="metric"><span>Stroke rate</span><b id="spm">0</b>strokes per min</div>
+<div class="metric"><span>Stroke count</span><b id="count">0</b><span id="lr">L 0 R 0</span></div>
+<div class="metric"><span>Left phase</span><b id="lphase">-</b>recovery, catch, pull</div>
+<div class="metric"><span>Right phase</span><b id="rphase">-</b>recovery, catch, pull</div>
+<div class="metric"><span>Body roll estimate</span><b id="roll">0°</b>shoulder line</div>
+<div class="metric"><span>Head position</span><b id="head">-</b>relative shoulders</div>
+<div class="metric"><span>Elbow angle</span><b id="elbow">0°</b>average</div>
+<div class="metric"><span>Symmetry</span><b id="sym">100%</b>left vs right count</div>
+<div class="metric"><span>Distance per stroke</span><b id="dps">-</b>pool length / strokes</div>
+<div class="metric"><span>Pace per 100 m</span><b id="pace">-</b>from lap time</div>
+</div><h2>Feedback</h2><ul id="tips"><li>Start demo, webcam, or upload a side view swim clip.</li></ul>
+<h2>Split calculator</h2><label>Distance m <input id="splitDist" type="number" value="100"></label><label>Total sec <input id="splitTotal" type="number" value="75"></label><label>Split m <input id="splitSize" type="number" value="25"></label><button id="splitBtn">Calculate splits</button><div id="splits"></div>
+<p><small>Honest limits: underwater arms are occluded, splash and lane lines confuse pose tracking, side view is best, body roll and head position are estimates from 2D landmarks. This is training feedback, not coaching or medical advice.</small></p>
+</aside></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="static/analyzer.js"></script>
+<script>
+const $=id=>document.getElementById(id);let analyzer=new SwimAnalyzer.StrokeAnalyzer(),mode="idle",raf=null,camera=null,pose=null,startPerf=performance.now(),lapStart=null;
+const canvas=$("canvas"),ctx=canvas.getContext("2d"),video=$("video");
+const links=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[0,11],[0,12]];
+function drawPose(lm,metric){
+ ctx.clearRect(0,0,960,540);
+ if(mode==="demo"){ctx.fillStyle="#0b5f8f";ctx.fillRect(0,0,960,540);ctx.strokeStyle="rgba(255,255,255,.35)";for(let y=90;y<540;y+=90){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(960,y);ctx.stroke()}ctx.fillStyle="rgba(255,255,255,.18)";ctx.fillRect(0,250,960,8)}
+ ctx.lineWidth=7;ctx.lineCap="round";ctx.strokeStyle="#f5c518";
+ for(const [a,b] of links){ctx.beginPath();ctx.moveTo(lm[a].x*960,lm[a].y*540);ctx.lineTo(lm[b].x*960,lm[b].y*540);ctx.stroke()}
+ ctx.fillStyle="#37d67a";for(const p of lm){ctx.beginPath();ctx.arc(p.x*960,p.y*540,5,0,7);ctx.fill()}
+ ctx.fillStyle="white";ctx.font="bold 28px Arial";ctx.fillText(metric?Math.round(metric.strokeRate)+" SPM  "+metric.leftPhase+" / "+metric.rightPhase:"",28,42);
+}
+function update(m){
+ if(!m)return;$("spm").textContent=Math.round(m.strokeRate);$("count").textContent=m.strokeCount;$("lr").textContent="L "+m.leftCount+" R "+m.rightCount;
+ $("lphase").textContent=m.leftPhase;$("rphase").textContent=m.rightPhase;$("roll").textContent=Math.round(m.bodyRoll)+"°";$("head").textContent=m.headPosition;
+ $("elbow").textContent=Math.round((m.leftElbow+m.rightElbow)/2)+"°";$("sym").textContent=Math.round(m.symmetry)+"%";
+ const s=analyzer.summary(+$("pool").value,+$("lapTime").value);$("dps").textContent=s.distancePerStroke?s.distancePerStroke.toFixed(2)+" m":"-";$("pace").textContent=s.pacePer100?s.pacePer100.toFixed(1)+" sec":"-";
+ $("tips").innerHTML=m.feedback.map(x=>"<li>"+x+"</li>").join("");drawTempo();
+}
+function drawTempo(){const c=$("tempo"),g=c.getContext("2d");g.clearRect(0,0,900,180);g.strokeStyle="#37d67a";g.lineWidth=4;g.beginPath();const data=analyzer.samples.slice(-240);data.forEach((s,i)=>{const x=i/Math.max(1,data.length-1)*880+10,y=165-Math.min(120,s.strokeRate)/120*145;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();g.fillStyle="white";g.font="20px Arial";g.fillText("Stroke rate tempo",16,28)}
+function process(lm,t){const m=analyzer.addFrame(lm,t);drawPose(lm,m);update(m)}
+function demoLoop(){if(mode!=="demo")return;const t=(performance.now()-startPerf)/1000;process(SwimAnalyzer.syntheticPose(t,72),t);raf=requestAnimationFrame(demoLoop)}
+$("demoBtn").onclick=()=>{stopAll();analyzer.reset();mode="demo";startPerf=performance.now();$("status").textContent="Demo synthetic swimmer running at about 72 strokes per minute.";demoLoop()};
+function stopAll(){mode="idle";if(raf)cancelAnimationFrame(raf);if(camera)camera.stop();video.pause();video.srcObject=null}
+$("stopBtn").onclick=()=>{stopAll();$("status").textContent="Stopped."};
+$("resetBtn").onclick=()=>{analyzer.reset();update(analyzer.addFrame(SwimAnalyzer.syntheticPose(0),0))};
+function ensurePose(){if(typeof Pose==="undefined"){$("status").textContent="MediaPipe Pose CDN did not load. Demo mode still works.";return false}
+ if(!pose){pose=new Pose({locateFile:f=>"https://cdn.jsdelivr.net/npm/@mediapipe/pose/"+f});pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+ pose.onResults(r=>{if(r.poseLandmarks)process(r.poseLandmarks,(performance.now()-startPerf)/1000);else $("status").textContent="No swimmer pose found. Try side view, full body in frame, good light."})}return true}
+$("camBtn").onclick=async()=>{stopAll();if(!ensurePose())return;analyzer.reset();mode="webcam";startPerf=performance.now();
+ camera=new Camera(video,{onFrame:async()=>{if(mode==="webcam")await pose.send({image:video})},width:960,height:540});await camera.start();$("status").textContent="Webcam running. Side view, full body visible."};
+$("upload").onchange=e=>{const f=e.target.files[0];if(!f||!ensurePose())return;stopAll();analyzer.reset();mode="upload";startPerf=performance.now();video.src=URL.createObjectURL(f);video.loop=true;video.play();
+ const loop=async()=>{if(mode!=="upload")return;await pose.send({image:video});raf=requestAnimationFrame(loop)};loop();$("status").textContent="Uploaded video processing frame by frame in browser."};
+$("lapBtn").onclick=()=>{const now=performance.now()/1000;if(!lapStart){lapStart=now;$("lapBtn").textContent="Lap timer stop";$("lapOut").textContent="Timing lap..."}else{const t=now-lapStart;lapStart=null;$("lapTime").value=t.toFixed(2);$("lapBtn").textContent="Lap timer start";$("lapOut").textContent="Lap time "+t.toFixed(2)+" sec. Pace updated."}};
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+$("csvBtn").onclick=()=>{const rows=[["t","leftPhase","rightPhase","bodyRoll","head","leftElbow","rightElbow","strokeRate","strokeCount","symmetry"],...analyzer.samples.map(s=>[s.t,s.leftPhase,s.rightPhase,s.bodyRoll,s.headPosition,s.leftElbow,s.rightElbow,s.strokeRate,s.strokeCount,s.symmetry])];download("swim-session.csv",rows.map(r=>r.join(",")).join("\n"),"text/csv")};
+$("jsonBtn").onclick=()=>download("swim-session.json",JSON.stringify({summary:analyzer.summary(+$("pool").value,+$("lapTime").value),events:analyzer.events,samples:analyzer.samples},null,2),"application/json");
+$("splitBtn").onclick=()=>{const rows=SwimAnalyzer.splitCalculator(+$("splitDist").value,+$("splitTotal").value,+$("splitSize").value);$("splits").innerHTML=rows.map(r=>"<div>Split "+r.split+": "+r.distance+" m, "+r.splitTime.toFixed(2)+" sec, cumulative "+r.cumulative.toFixed(2)+"</div>").join("")};
+$("splitBtn").click();
+</script></body></html>
