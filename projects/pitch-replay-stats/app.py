@@ -1469,7 +1469,20 @@ def annotate_video():
         ball_px_now = _interp_series(ball_px_series, t, max_gap=0.8, hold=0.3)
         if ball_px_now:
             ball_frames += 1
-            cv2.circle(frame, (int(ball_px_now[0]), int(ball_px_now[1])), 9, (0, 255, 255), 2)
+            bx, by = int(ball_px_now[0]), int(ball_px_now[1])
+            for k in range(1, 11):
+                past = _interp_series(ball_px_series, t - k * 0.1, max_gap=0.8, hold=0.3)
+                if past:
+                    cv2.circle(frame, (int(past[0]), int(past[1])), max(2, 7 - k // 2), (0, 220, 255), -1)
+            pulse = int(17 + 4 * math.sin(t * 6))
+            cv2.circle(frame, (bx, by), pulse + 5, (0, 0, 0), 3)
+            cv2.circle(frame, (bx, by), pulse, (0, 235, 255), 4)
+            cv2.circle(frame, (bx, by), 6, (255, 255, 255), -1)
+            cv2.circle(frame, (bx, by), 6, (0, 0, 0), 2)
+            lx = int(min(bx + 26, width - 70)); ly = int(max(by - 34, 24))
+            cv2.line(frame, (bx, by), (lx, ly + 6), (0, 235, 255), 2)
+            cv2.rectangle(frame, (lx - 4, ly - 18), (lx + 58, ly + 8), (0, 0, 0), -1)
+            cv2.putText(frame, "BALL", (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 235, 255), 2, cv2.LINE_AA)
         if cam_series:
             compensated_frames += 1
         if show_passes:
@@ -1515,6 +1528,19 @@ def annotate_video():
             if show_boxes:
                 cv2.rectangle(frame, (int(x), int(y)), (int(x + w), int(y + h)), colour, 2)
                 boxes_drawn += 1
+            # Movement direction arrow from the feet, using the recent
+            # trail direction warped into the current frame. Length grows
+            # with the smoothed speed below, capped so it cannot teleport.
+            if show_trails and len(trail_history[track_id]) > 4:
+                old_q = trail_history[track_id][0]
+                old_cur = to_current(old_q[1], old_q[0], t)
+                dx, dy = feet[0] - old_cur[0], feet[1] - old_cur[1]
+                norm = math.hypot(dx, dy)
+                if norm > 6:
+                    arrow_len = min(46.0, 14.0 + norm * 0.35)
+                    cv2.arrowedLine(frame, (int(feet[0]), int(feet[1])),
+                                    (int(feet[0] + dx / norm * arrow_len), int(feet[1] + dy / norm * arrow_len)),
+                                    colour, 2, tipLength=0.35)
             if not show_labels:
                 continue
             # Speed from pitch positions half a second apart, smoothed.
