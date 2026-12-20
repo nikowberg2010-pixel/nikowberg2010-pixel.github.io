@@ -274,7 +274,7 @@
         <a class="btn" href="#about">About me</a>
       </div>
       <div class="hero-stats">
-        <div class="hstat"><div class="num">11</div><div class="lbl">Projects in this portfolio</div></div>
+        <div class="hstat"><div class="num">12</div><div class="lbl">Projects in this portfolio</div></div>
         <div class="hstat"><div class="num">3</div><div class="lbl">Aerospace and sports tools</div></div>
         <div class="hstat"><div class="num">3</div><div class="lbl">Daily problem apps</div></div>
       </div>
@@ -307,7 +307,7 @@
       <div>
         <div class="sec-index">PROJECTS</div>
         <h2 class="sec-title">Projects</h2>
-        <p class="sec-sub">Eleven projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
+        <p class="sec-sub">Twelve projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -632,7 +632,7 @@ draw();
 })();
 </script>
 </section><section class="block" id="sports" data-group-section="sports" style="padding-top:26px">
-    <div class="sec-head"><div><div class="sec-index">SECTION 02</div><h2 class="sec-title">Sports Analytics</h2><p class="sec-sub">Computer vision and data science applied to soccer, swimming, and strength training.</p></div></div>
+    <div class="sec-head"><div><div class="sec-index">SECTION 02</div><h2 class="sec-title">Sports Analytics</h2><p class="sec-sub">Computer vision and data science applied to soccer, swimming, strength training, and athlete readiness.</p></div></div>
     <div class="grid">
 <!-- 1. Pitch Replay -->
       <article class="card wide" data-group="sports">
@@ -1058,6 +1058,70 @@ document.getElementById("faReadout").textContent="REPS "+counter.reps.length+" |
 if(ev&&ev.type==="rep")document.getElementById("faFeedback").textContent="Rep "+ev.rep.n+", score "+ev.rep.score+", depth "+ev.rep.depthAngle+" deg, tempo "+ev.rep.tempoSec+"s. "+ev.rep.feedback.join(". ")+".";
 requestAnimationFrame(frame);}
 frame();
+})();
+</script>
+</section>
+<section id="athlete-os" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #35507a;border-radius:18px;background:linear-gradient(180deg,#8fb8e4 0%,#c9dcef 45%,#46648c 100%);color:#10233c">
+<p style="color:#0d5c33;font-weight:800;letter-spacing:.08em">READINESS / RECOVERY / TRAINING</p><h2>Athlete Operating System</h2>
+<p>One glass dashboard for my life as a soccer RB/CB, varsity swim captain, and academy candidate: an explainable readiness score from sleep, HRV versus baseline, resting heart rate, soreness, and training load, plus sleep and HRV trends, a soccer, swim, lift, run, and CFA training log, lean bulk macros from 160 to 175 lb, weight trend, CFA event progress, and a template week plan. Daily check-ins and CSV import (Apple Health style headers work) feed it, and everything stays in the browser. The demo below uses synthetic numbers only, never my real health data. Readiness is an estimate from entered inputs, not medical advice.</p>
+<div style="background:rgba(255,255,255,.35);border:1px solid rgba(255,255,255,.6);border-radius:16px;padding:16px;backdrop-filter:blur(10px)">
+<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center">
+<div style="text-align:center;min-width:130px"><div id="aosScore" style="font-size:3rem;font-weight:900;line-height:1">--</div>
+<div style="font-weight:700">READINESS</div><div id="aosLabel" style="font-weight:700"></div></div>
+<div style="flex:1;min-width:260px" id="aosParts"></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:14px">
+<label style="font-weight:700;font-size:.85rem">Sleep hours <span id="aosSleepV"></span><input type="range" id="aosSleep" min="5" max="10" step="0.1" value="8.4" style="width:100%"></label>
+<label style="font-weight:700;font-size:.85rem">HRV ms <span id="aosHrvV"></span><input type="range" id="aosHrv" min="35" max="95" step="1" value="72" style="width:100%"></label>
+<label style="font-weight:700;font-size:.85rem">Resting HR bpm <span id="aosRhrV"></span><input type="range" id="aosRhr" min="44" max="70" step="1" value="52" style="width:100%"></label>
+<label style="font-weight:700;font-size:.85rem">Soreness 1-10 <span id="aosSoreV"></span><input type="range" id="aosSore" min="1" max="10" step="1" value="3" style="width:100%"></label>
+<label style="font-weight:700;font-size:.85rem">Load spike ratio <span id="aosLoadV"></span><input type="range" id="aosLoad" min="0.5" max="1.8" step="0.05" value="1" style="width:100%"></label>
+</div>
+<canvas id="aosSleepChart" width="900" height="120" style="width:100%;height:110px;display:block;margin-top:10px"></canvas>
+<p style="margin:4px 0 0;font-size:.85rem;font-weight:600">Synthetic demo: 14 nights of sleep against the 8.5 h target. Drag the sliders and watch every readiness component explain itself.</p>
+</div>
+<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/athlete-os">Download Athlete Operating System source code</a>. Local app runs on port 5011 with daily check-in, training log, macros, CFA progress, week plan, CSV import and export, and localStorage persistence.</p>
+<script>
+(function(){
+"use strict";
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+function update(){
+  var sleep=parseFloat(document.getElementById("aosSleep").value),
+      hrv=parseFloat(document.getElementById("aosHrv").value),
+      rhr=parseFloat(document.getElementById("aosRhr").value),
+      sore=parseFloat(document.getElementById("aosSore").value),
+      load=parseFloat(document.getElementById("aosLoad").value);
+  document.getElementById("aosSleepV").textContent=sleep.toFixed(1)+" h";
+  document.getElementById("aosHrvV").textContent=hrv+" ms";
+  document.getElementById("aosRhrV").textContent=rhr+" bpm";
+  document.getElementById("aosSoreV").textContent=sore+" / 10";
+  document.getElementById("aosLoadV").textContent=load.toFixed(2);
+  var parts=[
+    ["Sleep duration (30%)",clamp(sleep/8.5*100,0,100)],
+    ["HRV vs 65 ms baseline (25%)",clamp(50+(hrv/65-1)*250,0,100)],
+    ["Resting HR vs 54 baseline (15%)",clamp(100-Math.max(0,rhr-54)*7+Math.min(0,rhr-54)*2,0,100)],
+    ["Soreness (10%)",clamp(110-sore*11,0,100)],
+    ["Training load balance (10%)",load<=1.1?clamp(100-Math.abs(1-load)*40,0,100):clamp(100-(load-1.1)*120,0,100)],
+    ["Sleep quality fixed demo 8/10 (10%)",80]
+  ];
+  var weights=[30,25,15,10,10,10],total=0;
+  parts.forEach(function(p,i){total+=p[1]*weights[i]/100;});
+  document.getElementById("aosScore").textContent=Math.round(total);
+  document.getElementById("aosLabel").textContent=total>=85?"Prime. Full send day.":total>=70?"Ready. Train as planned.":total>=55?"Caution. Cut volume.":"Recover. Sleep and fuel.";
+  document.getElementById("aosParts").innerHTML=parts.map(function(p){
+    return '<div style="display:grid;grid-template-columns:230px 1fr 44px;gap:8px;align-items:center;margin:5px 0;font-size:.85rem;font-weight:600"><span>'+p[0]+'</span><span style="height:10px;border-radius:6px;background:rgba(255,255,255,.55);overflow:hidden;display:block"><i style="display:block;height:100%;width:'+Math.round(p[1])+'%;background:linear-gradient(90deg,#1d9e57,#f5c518)"></i></span><span>'+Math.round(p[1])+'</span></div>';
+  }).join("");
+}
+["aosSleep","aosHrv","aosRhr","aosSore","aosLoad"].forEach(function(id){
+  document.getElementById(id).addEventListener("input",update);});
+update();
+var c=document.getElementById("aosSleepChart"),ctx=c.getContext("2d");
+var nights=[7.8,8.1,7.5,8.6,8.9,8.2,7.7,8.0,8.4,8.8,7.9,8.3,8.6,8.5],max=9.8,bw=c.width/nights.length;
+nights.forEach(function(v,i){var h=v/max*(c.height-18);ctx.fillStyle="rgba(16,60,110,.75)";
+  ctx.fillRect(i*bw+5,c.height-h,bw-10,h);});
+var y=c.height-8.5/max*(c.height-18);ctx.strokeStyle="#0d5c33";ctx.setLineDash([7,5]);
+ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(c.width,y);ctx.stroke();ctx.setLineDash([]);
+ctx.fillStyle="#10233c";ctx.font="700 15px system-ui";ctx.fillText("8.5 h target",8,y-6);
 })();
 </script>
 </section>
@@ -1816,7 +1880,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 </section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
-<p>Download all eleven Python projects in one zip, or open each project folder to view the source code.</p>
+<p>Download all twelve Python projects in one zip, or open each project folder to view the source code.</p>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
 <ul>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
@@ -1830,6 +1894,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sign-language-translator">Sign Language Translator source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/swim-stroke-analyzer">Swim Stroke Analyzer source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/form-analyzer">Push-Up and Squat Form Analyzer source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/athlete-os">Athlete Operating System source code</a></li>
 </ul>
 </section>
 <h2 class="sec-title" id="about">About Niko</h2>

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Athlete Operating System</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#eef4ff;min-height:100vh;
+    background:linear-gradient(180deg,#7db4e8 0%,#a8c8ec 22%,#d9e6f5 42%,#5b7fa6 68%,#22344d 100%);background-attachment:fixed}
+  .mountains{position:fixed;inset:auto 0 0 0;height:46vh;pointer-events:none;z-index:0}
+  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:22px 16px 60px}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:14px}
+  h1{margin:0;font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:.01em;text-shadow:0 2px 18px rgba(20,40,70,.35)}
+  .sub{opacity:.92;font-weight:600}
+  .glass{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.38);border-radius:20px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 34px rgba(18,36,62,.22);padding:18px}
+  .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+  .c4{grid-column:span 4}.c6{grid-column:span 6}.c8{grid-column:span 8}.c12{grid-column:span 12}
+  @media(max-width:900px){.c4,.c6,.c8{grid-column:span 12}}
+  h2{margin:0 0 10px;font-size:1.05rem;letter-spacing:.04em;text-transform:uppercase}
+  .banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px;font-weight:700}
+  button,.btn{background:rgba(15,35,60,.78);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:10px;
+    padding:9px 14px;font-weight:700;cursor:pointer;font-size:.92rem}
+  button:hover{background:rgba(15,35,60,.95)} button.ghost{background:rgba(255,255,255,.22)}
+  .ring-wrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .ring{width:150px;height:150px;flex:0 0 auto}
+  .big{font-size:2.6rem;font-weight:900;line-height:1}
+  .bar-row{display:grid;grid-template-columns:150px 1fr 118px;gap:8px;align-items:center;margin:7px 0;font-size:.86rem}
+  .bar{height:10px;border-radius:6px;background:rgba(255,255,255,.28);overflow:hidden}
+  .bar>i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#37d67a,#f5c518)}
+  canvas.chart{width:100%;height:150px;display:block}
+  label{font-size:.8rem;font-weight:700;display:block;margin:8px 0 3px}
+  input,select{width:100%;padding:9px;border-radius:9px;border:1px solid rgba(255,255,255,.5);
+    background:rgba(255,255,255,.85);color:#12233c;font-size:.95rem}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+  table{width:100%;border-collapse:collapse;font-size:.88rem}
+  td,th{padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.25);text-align:left}
+  .pill{display:inline-block;padding:3px 10px;border-radius:999px;background:rgba(15,35,60,.55);font-size:.78rem;font-weight:700;margin:2px}
+  .plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+  .day{background:rgba(255,255,255,.2);border-radius:14px;padding:10px;font-size:.86rem}
+  .day b{display:block;margin-bottom:4px}
+  .muted{opacity:.85;font-size:.86rem}
+  .macro-num{font-size:1.5rem;font-weight:900}
+</style>
+</head>
+<body>
+<svg class="mountains" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0,420 L180,190 L330,300 L520,110 L700,280 L880,90 L1060,270 L1240,150 L1440,300 L1440,420 Z" fill="rgba(52,84,124,.55)"/>
+  <path d="M470,160 L520,110 L575,165 L545,150 L520,175 L495,148 Z" fill="rgba(255,255,255,.85)"/>
+  <path d="M828,145 L880,90 L935,150 L905,132 L880,158 L855,130 Z" fill="rgba(255,255,255,.85)"/>
+  <path d="M0,420 L240,280 L430,360 L640,240 L850,360 L1080,260 L1290,350 L1440,290 L1440,420 Z" fill="rgba(28,48,76,.72)"/>
+</svg>
+<div class="wrap">
+  <header>
+    <div><h1>Athlete Operating System</h1>
+    <div class="sub">Soccer RB/CB, varsity swim captain, CFA academy prep. One screen for readiness, recovery, training, and fuel.</div></div>
+    <div class="pill" id="todayPill"></div>
+  </header>
+
+  <div class="glass banner"><span id="dataBanner">Demo data (synthetic). Load your own check-ins or import a CSV to make it yours.</span>
+    <span><button id="demoBtn" class="ghost">Load demo data</button>
+    <button id="blankBtn" class="ghost">Reset to my data (blank)</button></span></div>
+
+  <div class="grid">
+    <section class="glass c8">
+      <h2>Readiness today</h2>
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="11"/>
+        <circle id="ringArc" cx="60" cy="60" r="52" fill="none" stroke="#37d67a" stroke-width="11" stroke-linecap="round"
+          stroke-dasharray="326.7" stroke-dashoffset="326.7" transform="rotate(-90 60 60)"/>
+        <text id="ringScore" x="60" y="66" text-anchor="middle" font-size="30" font-weight="900" fill="#fff">--</text></svg>
+        <div style="flex:1;min-width:260px"><div class="big" id="readyLabel">No check-in yet</div>
+        <p class="muted">Explainable score. Every input below shows its weight and how it scored, no black box.</p>
+        <div id="readyParts"></div></div>
+      </div>
+    </section>
+
+    <section class="glass c4">
+      <h2>Daily check-in</h2>
+      <form id="checkinForm"><div class="form-grid">
+        <div><label>Date</label><input type="date" id="fDate" required></div>
+        <div><label>Sleep hours</label><input type="number" step="0.1" min="0" max="14" id="fSleep" value="8.2"></div>
+        <div><label>Sleep quality 1-10</label><input type="number" min="1" max="10" id="fQuality" value="8"></div>
+        <div><label>HRV ms</label><input type="number" min="0" id="fHrv" value="68"></div>
+        <div><label>Resting HR bpm</label><input type="number" min="0" id="fRhr" value="54"></div>
+        <div><label>Soreness 1-10</label><input type="number" min="1" max="10" id="fSore" value="3"></div>
+        <div><label>Weight lb</label><input type="number" step="0.1" id="fWeight" value="161"></div>
+        <div><label>Calories</label><input type="number" id="fCal" value="3300"></div>
+        <div><label>Protein g</label><input type="number" id="fProtein" value="158"></div>
+        <div><label>Carbs g</label><input type="number" id="fCarbs" value="430"></div>
+        <div><label>Fat g</label><input type="number" id="fFat" value="64"></div>
+        <div><label>Water oz</label><input type="number" id="fWater" value="120"></div>
+      </div><p><button type="submit">Save check-in</button></p></form>
+      <p class="muted">Wearables: type HRV and resting HR from Apple Watch or any tracker, or import a CSV below. Data stays in this browser (localStorage), nothing is uploaded.</p>
+    </section>
+
+    <section class="glass c6"><h2>Sleep, last 14 days</h2><canvas class="chart" id="sleepChart" width="640" height="150"></canvas>
+      <p class="muted" id="sleepNote"></p></section>
+    <section class="glass c6"><h2>HRV and resting HR trend</h2><canvas class="chart" id="hrvChart" width="640" height="150"></canvas>
+      <p class="muted" id="hrvNote"></p></section>
+
+    <section class="glass c8">
+      <h2>Training log and weekly load</h2>
+      <p id="loadNote" class="muted"></p>
+      <div style="overflow:auto;max-height:240px"><table><thead><tr><th>Date</th><th>Session</th><th>Minutes</th><th>RPE</th><th>Load</th></tr></thead>
+      <tbody id="workoutRows"></tbody></table></div>
+      <form id="workoutForm"><div class="form-grid">
+        <div><label>Date</label><input type="date" id="wDate" required></div>
+        <div><label>Type</label><select id="wType"><option>Soccer training RB/CB</option><option>Soccer match</option>
+          <option>Varsity swim practice</option><option>Lift</option><option>Run</option><option>CFA circuit</option><option>Recovery mobility</option></select></div>
+        <div><label>Minutes</label><input type="number" id="wMin" value="75" min="1"></div>
+        <div><label>RPE 1-10</label><input type="number" id="wRpe" value="7" min="1" max="10"></div>
+      </div><p><button type="submit">Add workout</button></p></form>
+    </section>
+
+    <section class="glass c4">
+      <h2>Fuel, lean bulk 160 to 175</h2>
+      <div id="macroBox"></div>
+      <p class="muted">Targets: modest surplus, protein 0.9 g per lb of goal weight. Estimates only, adjust by the weight trend, not one day.</p>
+      <h2 style="margin-top:16px">Weight trend</h2>
+      <canvas class="chart" id="weightChart" width="480" height="150"></canvas>
+      <p class="muted" id="weightNote"></p>
+    </section>
+
+    <section class="glass c6">
+      <h2>CFA progress, academy prep</h2>
+      <div id="cfaBox"></div>
+      <p class="muted">Targets are strong Candidate Fitness Assessment marks to aim at. Enter your best recent results in the check-in data file or edit them here:</p>
+      <form id="cfaForm"><div class="form-grid" id="cfaInputs"></div>
+      <p><button type="submit">Save CFA bests</button></p></form>
+    </section>
+
+    <section class="glass c6">
+      <h2>Upcoming week plan</h2>
+      <div class="plan" id="weekPlan"></div>
+      <p class="muted" id="planNote"></p>
+      <h2 style="margin-top:14px">Goals</h2>
+      <span class="pill">Academy appointment, pilot path</span><span class="pill">Starting CB, Virginia Valor ECNL-RL</span>
+      <span class="pill">Swim captain, lead warm-ups</span><span class="pill">175 lb lean</span>
+      <span class="pill">Wake up rested, 8.5 h sleep</span><span class="pill">CFA all events above target</span>
+    </section>
+
+    <section class="glass c12">
+      <h2>Import and export</h2>
+      <p class="muted">Import a CSV with columns like Date, Sleep, HRV, Resting Heart Rate, Weight, Calories, Protein (Apple Health style exports and Athlete OS exports both work). Export downloads your daily entries as CSV.</p>
+      <input type="file" id="csvFile" accept=".csv,text/csv" style="max-width:340px;display:inline-block">
+      <button id="importBtn">Import CSV</button> <button id="exportBtn">Export CSV</button>
+      <span id="csvStatus" class="muted"></span>
+    </section>
+  </div>
+  <p class="muted" style="margin-top:16px">Readiness is an estimate from the inputs you enter, not medical advice. Shoulder pain, dizziness, or illness beats any score: stop and recover.</p>
+</div>
+<script src="static/core.js"></script>
+<script>
+(function(){
+"use strict";
+var KEY="athlete-os-v1";
+function iso(d){return d.toISOString().slice(0,10);}
+var today=iso(new Date());
+document.getElementById("todayPill").textContent=new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric",year:"numeric"});
+document.getElementById("fDate").value=today; document.getElementById("wDate").value=today;
+var state;
+try{ state=JSON.parse(localStorage.getItem(KEY))||null; }catch(e){ state=null; }
+if(!state){ var demo=AthleteCore.demoData(today); state={entries:demo.entries,workouts:demo.workouts,cfa:demo.cfa,demo:true}; save(); }
+function save(){ try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){} }
+function sorted(){ return state.entries.slice().sort(function(a,b){return a.date<b.date?-1:1;}); }
+function latest(){ var s=sorted(); return s[s.length-1]||null; }
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+
+function drawBars(canvas,values,target,color){
+  var ctx=canvas.getContext("2d"); ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(!values.length){ctx.fillStyle="#fff";ctx.fillText("No data yet",12,24);return;}
+  var max=Math.max.apply(null,values.concat([target||0]))*1.15, bw=canvas.width/values.length;
+  values.forEach(function(v,i){ var h=v/max*(canvas.height-24);
+    ctx.fillStyle=color; ctx.fillRect(i*bw+3,canvas.height-h,bw-6,h); });
+  if(target){ var y=canvas.height-target/max*(canvas.height-24);
+    ctx.strokeStyle="#fff";ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(canvas.width,y);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle="#fff";ctx.fillText("target "+target,8,y-5); }
+}
+function drawLines(canvas,series){
+  var ctx=canvas.getContext("2d"); ctx.clearRect(0,0,canvas.width,canvas.height);
+  series.forEach(function(s){
+    if(s.values.length<2)return;
+    var min=Math.min.apply(null,s.values),max=Math.max.apply(null,s.values),pad=(max-min)*0.2+1;
+    ctx.strokeStyle=s.color;ctx.lineWidth=3;ctx.beginPath();
+    s.values.forEach(function(v,i){ var x=14+i*(canvas.width-28)/(s.values.length-1);
+      var y=canvas.height-16-(v-(min-pad))/((max+pad)-(min-pad))*(canvas.height-40);
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.stroke(); ctx.fillStyle=s.color; ctx.fillText(s.label,14,s.labelY);
+  });
+}
+
+var PLAN=[["Mon","Swim practice + lift"],["Tue","Soccer training, defending"],["Wed","CFA circuit + mobility"],
+["Thu","Swim practice"],["Fri","Soccer training, small sided"],["Sat","Match or long swim"],["Sun","Recovery, sleep in, meal prep"]];
+function render(){
+  document.getElementById("dataBanner").textContent=state.demo
+    ?"Demo data (synthetic). Load your own check-ins or import a CSV to make it yours."
+    :"Your data. Stored only in this browser.";
+  var entries=sorted(), last=latest();
+  var load=AthleteCore.trainingLoad(state.workouts,today);
+  if(last){
+    var r=AthleteCore.readiness(last,AthleteCore.baselineOf(entries),load);
+    document.getElementById("ringScore").textContent=r.score;
+    var arc=document.getElementById("ringArc");
+    arc.style.strokeDashoffset=String(326.7*(1-r.score/100));
+    arc.style.stroke=r.score>=70?"#37d67a":r.score>=55?"#f5c518":"#ff6b6b";
+    document.getElementById("readyLabel").textContent=r.label;
+    document.getElementById("readyParts").innerHTML=r.parts.map(function(p){
+      return '<div class="bar-row"><span>'+p.label+' ('+p.weight+'%)</span><span class="bar"><i style="width:'+p.score+'%"></i></span><span>'+p.score+' · '+esc(p.detail)+'</span></div>';
+    }).join("");
+  }
+  var last14=entries.slice(-14);
+  drawBars(document.getElementById("sleepChart"),last14.map(function(e){return e.sleepHours||0;}),8.5,"rgba(55,214,122,.85)");
+  var avgSleep=last14.length?last14.reduce(function(s,e){return s+(e.sleepHours||0);},0)/last14.length:0;
+  document.getElementById("sleepNote").textContent="Average "+avgSleep.toFixed(1)+" h. Goal: wake up rested, in bed early enough for 8.5 h on school nights.";
+  drawLines(document.getElementById("hrvChart"),[
+    {label:"HRV ms",color:"#37d67a",labelY:16,values:last14.map(function(e){return e.hrv||0;})},
+    {label:"Resting HR bpm",color:"#ffd166",labelY:34,values:last14.map(function(e){return e.rhr||0;})}]);
+  var base=AthleteCore.baselineOf(entries);
+  document.getElementById("hrvNote").textContent="Baseline HRV "+base.hrv+" ms, resting HR "+base.rhr+" bpm (14 day average). HRV above baseline and resting HR at or below baseline usually mean recovered.";
+  document.getElementById("loadNote").textContent="Last 7 days: "+load.weekMinutes+" minutes, load "+load.weekLoad+
+    " (minutes x RPE). Acute to chronic ratio "+(load.chronic?(load.acute/load.chronic).toFixed(2):"--")+". Near 1.0 is balanced, above 1.3 is a spike.";
+  document.getElementById("workoutRows").innerHTML=state.workouts.slice().sort(function(a,b){return a.date<b.date?1:-1;}).slice(0,14)
+    .map(function(w){return "<tr><td>"+w.date+"</td><td>"+esc(w.type)+"</td><td>"+w.minutes+"</td><td>"+w.rpe+"</td><td>"+(w.minutes*w.rpe)+"</td></tr>";}).join("")
+    ||'<tr><td colspan="5">No workouts yet.</td></tr>';
+  var weight=last&&last.weight?last.weight:160;
+  var t=AthleteCore.macroTargets(weight,175);
+  function macroRow(label,val,target,unit){ var pct=target?Math.min(100,Math.round(val/target*100)):0;
+    return '<div class="bar-row"><span>'+label+'</span><span class="bar"><i style="width:'+pct+'%"></i></span><span>'+val+' / '+target+' '+unit+'</span></div>'; }
+  document.getElementById("macroBox").innerHTML=
+    '<div class="macro-num">'+(last?last.calories||0:0)+' <span style="font-size:1rem">/ '+t.calories+' kcal today</span></div>'+
+    macroRow("Protein",last?last.protein||0:0,t.protein,"g")+macroRow("Carbs",last?last.carbs||0:0,t.carbs,"g")+
+    macroRow("Fat",last?last.fat||0:0,t.fat,"g")+macroRow("Water",last?last.waterOz||0:0,t.waterOz,"oz");
+  drawLines(document.getElementById("weightChart"),[{label:"Weight lb, goal 175",color:"#ffd166",labelY:16,
+    values:entries.slice(-28).map(function(e){return e.weight||0;})}]);
+  document.getElementById("weightNote").textContent="Now "+weight+" lb, goal 175 lb lean. Aim for slow gain, about 0.25 to 0.5 lb per week, so strength rises without losing speed at CB.";
+  document.getElementById("cfaBox").innerHTML=AthleteCore.cfaProgress(state.cfa||{}).map(function(ev){
+    return '<div class="bar-row"><span>'+ev.label+'</span><span class="bar"><i style="width:'+ev.pct+'%"></i></span><span>'+(ev.value||"--")+' / '+ev.target+' '+ev.unit+' ('+ev.pct+'%)</span></div>';
+  }).join("");
+  document.getElementById("cfaInputs").innerHTML=AthleteCore.CFA_EVENTS.map(function(ev){
+    return '<div><label>'+ev.label+' ('+ev.unit+')</label><input type="number" step="0.1" id="cfa-'+ev.key+'" value="'+((state.cfa||{})[ev.key]||"")+'"></div>';
+  }).join("");
+  document.getElementById("weekPlan").innerHTML=PLAN.map(function(d){
+    return '<div class="day"><b>'+d[0]+'</b>'+d[1]+'</div>'; }).join("");
+  document.getElementById("planNote").textContent="Template week balancing soccer, swim, lifting, and CFA work. On a low readiness day, swap the hard session for mobility and sleep, the plan serves recovery, not the other way around.";
+}
+document.getElementById("checkinForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var g=function(id){return parseFloat(document.getElementById(id).value)||0;};
+  var entry={date:document.getElementById("fDate").value,sleepHours:g("fSleep"),sleepQuality:g("fQuality"),
+    hrv:g("fHrv"),rhr:g("fRhr"),soreness:g("fSore"),weight:g("fWeight"),calories:g("fCal"),
+    protein:g("fProtein"),carbs:g("fCarbs"),fat:g("fFat"),waterOz:g("fWater")};
+  state.entries=state.entries.filter(function(e){return e.date!==entry.date;});
+  state.entries.push(entry); state.demo=false; save(); render();
+});
+document.getElementById("workoutForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  state.workouts.push({date:document.getElementById("wDate").value,type:document.getElementById("wType").value,
+    minutes:parseFloat(document.getElementById("wMin").value)||0,rpe:parseFloat(document.getElementById("wRpe").value)||5});
+  state.demo=false; save(); render();
+});
+document.getElementById("cfaForm").addEventListener("submit",function(ev){
+  ev.preventDefault(); state.cfa={};
+  AthleteCore.CFA_EVENTS.forEach(function(e){ state.cfa[e.key]=parseFloat(document.getElementById("cfa-"+e.key).value)||0; });
+  state.demo=false; save(); render();
+});
+document.getElementById("demoBtn").addEventListener("click",function(){
+  var d=AthleteCore.demoData(today); state={entries:d.entries,workouts:d.workouts,cfa:d.cfa,demo:true}; save(); render(); });
+document.getElementById("blankBtn").addEventListener("click",function(){
+  state={entries:[],workouts:[],cfa:{},demo:false}; save(); render();
+  document.getElementById("readyLabel").textContent="No check-in yet";
+  document.getElementById("ringScore").textContent="--"; document.getElementById("readyParts").innerHTML=""; });
+document.getElementById("exportBtn").addEventListener("click",function(){
+  var blob=new Blob([AthleteCore.toCsv(sorted())],{type:"text/csv"});
+  var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="athlete-os-entries.csv"; a.click();
+  URL.revokeObjectURL(a.href); });
+document.getElementById("importBtn").addEventListener("click",function(){
+  var f=document.getElementById("csvFile").files[0];
+  var status=document.getElementById("csvStatus");
+  if(!f){status.textContent="Choose a CSV file first.";return;}
+  var reader=new FileReader();
+  reader.onload=function(){
+    var imported=AthleteCore.parseCsv(String(reader.result));
+    if(!imported.length){status.textContent="No rows recognized. Check the header row has a Date column.";return;}
+    imported.forEach(function(e){
+      var existing=state.entries.filter(function(x){return x.date===e.date;})[0];
+      if(existing){Object.keys(e).forEach(function(k){existing[k]=e[k];});} else state.entries.push(e);
+    });
+    state.demo=false; save(); render();
+    status.textContent="Imported "+imported.length+" days.";
+  };
+  reader.readAsText(f);
+});
+render();
+})();
+</script>
+</body>
+</html>
