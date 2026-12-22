@@ -1,0 +1,10 @@
+[
+  "test_rcs.py::test_api_sweep",
+  "test_rcs.py::test_cone_nose_smaller_than_broadside",
+  "test_rcs.py::test_corner_reflector_peak",
+  "test_rcs.py::test_cylinder_broadside",
+  "test_rcs.py::test_dbsm_and_fourth_root_law",
+  "test_rcs.py::test_plate_falls_off_with_angle",
+  "test_rcs.py::test_plate_normal_incidence",
+  "test_rcs.py::test_sphere_optical_region"
+]

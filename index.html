@@ -274,7 +274,7 @@
         <a class="btn" href="#about">About me</a>
       </div>
       <div class="hero-stats">
-        <div class="hstat"><div class="num">13</div><div class="lbl">Projects in this portfolio</div></div>
+        <div class="hstat"><div class="num">17</div><div class="lbl">Projects in this portfolio</div></div>
       </div>
     </div>
     <div class="orbit-card hero-jet-card">
@@ -305,7 +305,7 @@
       <div>
         <div class="sec-index">PROJECTS</div>
         <h2 class="sec-title">Projects</h2>
-        <p class="sec-sub">Thirteen projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
+        <p class="sec-sub">Seventeen projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -430,6 +430,94 @@
 
         </div>
   </section>
+      <article class="card" data-group="aero">
+        <div class="card-top"><div><div class="cat">Thermal Protection</div><h3>Reentry Heating Estimator</h3></div><span class="badge">New</span></div>
+        <p>How hot does a capsule get coming home? This integrates a ballistic entry through an exponential atmosphere and applies the Sutton-Graves stagnation heating equation, the same first estimate used in real heat shield sizing. Presets cover Orion lunar return at 11 km/s, Apollo, a low Earth orbit return, and Mars entry.</p>
+        <ul class="feat">
+          <li><b>Orion preset:</b> peak heating 295 W/cm2 at 51 km altitude, total heat load about 16,600 J/cm2.</li>
+          <li><b>Material check:</b> PICA, AVCOAT, and carbon phenolic against approximate limits. Silica tile fails a lunar return, which is why Orion does not use it.</li>
+          <li><b>Honest limit:</b> ballistic entry overstates peak g versus Orion's guided skip entry. Educational estimator, not flight design.</li>
+        </ul>
+        <div class="tags"><span class="tag">Python</span><span class="tag">Sutton-Graves</span><span class="tag">Heat shields</span></div>
+        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="reentryDemo" aria-expanded="false">Try the mini estimator</button>
+        <div class="demo-panel" id="reentryDemo" hidden>
+          <div class="field-grid">
+            <div class="field"><label>Entry speed (km/s) <span id="reVv">11</span></label><input id="reV" type="range" min="5" max="13" step="0.1" value="11"></div>
+            <div class="field"><label>Nose radius (m) <span id="reRv">2.5</span></label><input id="reR" type="range" min="0.3" max="5" step="0.1" value="2.5"></div>
+          </div>
+          <div class="out-grid"><div class="out"><div class="v" id="reQ">...</div><div class="k">Peak heating W/cm2 at 50 km</div></div>
+          <div class="out"><div class="v" id="reMat">...</div><div class="k">Heat shield verdict</div></div></div>
+          <p class="demo-note">Heating scales with velocity cubed and falls with a blunter nose. That is why capsules are blunt, not pointy. Full app integrates the whole entry.</p>
+        </div></div>
+        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/reentry-heating-estimator">Download Reentry Heating Estimator source code</a></p>
+      </article>
+
+      <article class="card" data-group="aero">
+        <div class="card-top"><div><div class="cat">Orbital Mechanics</div><h3>Orbital Rendezvous Planner</h3></div><span class="badge">New</span></div>
+        <p>Catching another spacecraft is backwards from driving. Speed up and your orbit grows, so you fall behind. This planner computes Hohmann transfer burns and phasing orbits to rendezvous with a target ahead of you, with ISS, GEO servicing, and Hubble style presets.</p>
+        <ul class="feat">
+          <li><b>ISS preset:</b> drop 40 km lower, gain 3.18 degrees per orbit, two burns of 11.3 m/s, rendezvous in about 58 hours.</li>
+          <li><b>Same orbit, wrong phase:</b> the planner says infeasible instead of inventing numbers. You never catch up.</li>
+          <li><b>Honest limit:</b> circular coplanar orbits, impulsive burns, no drag or plane change.</li>
+        </ul>
+        <div class="tags"><span class="tag">Python</span><span class="tag">Hohmann transfer</span><span class="tag">Phasing</span></div>
+        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="rendezvousDemo" aria-expanded="false">Try the mini planner</button>
+        <div class="demo-panel" id="rendezvousDemo" hidden>
+          <div class="field-grid">
+            <div class="field"><label>Target altitude (km) <span id="rvAv">420</span></label><input id="rvA" type="range" min="300" max="2000" step="10" value="420"></div>
+            <div class="field"><label>Altitude offset (km) <span id="rvOv">-40</span></label><input id="rvO" type="range" min="-150" max="150" step="5" value="-40"></div>
+          </div>
+          <div class="out-grid"><div class="out"><div class="v" id="rvGain">...</div><div class="k">Catch up deg per orbit</div></div>
+          <div class="out"><div class="v" id="rvDv">...</div><div class="k">Total delta-v m/s</div></div></div>
+          <p class="demo-note">Try a positive offset. You go higher, slower, and the target pulls away. Lower is faster in orbit.</p>
+        </div></div>
+        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/orbital-rendezvous-planner">Download Orbital Rendezvous Planner source code</a></p>
+      </article>
+
+      <article class="card" data-group="aero">
+        <div class="card-top"><div><div class="cat">Stealth / Electromagnetics</div><h3>Radar Cross Section Estimator</h3></div><span class="badge">New</span></div>
+        <p>Why does shaping matter more than size for stealth? Basic physical optics for a sphere, flat plate, cone, cylinder, and corner reflector across radar bands, with detection range from the fourth root law.</p>
+        <ul class="feat">
+          <li><b>Headline result:</b> a 1 m flat plate facing an X band radar returns about 14,000 m2. Tilt it 30 degrees and it collapses below 1 m2.</li>
+          <li><b>Fourth root law:</b> cutting radar cross section by 10,000 only cuts detection range by 10. Stealth buys time, not invisibility.</li>
+          <li><b>Honest limit:</b> textbook approximations and rough public comparison values. Educational estimator.</li>
+        </ul>
+        <div class="tags"><span class="tag">Python</span><span class="tag">Radar</span><span class="tag">Stealth shaping</span></div>
+        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="rcsDemo" aria-expanded="false">Try the mini estimator</button>
+        <div class="demo-panel" id="rcsDemo" hidden>
+          <div class="field-grid">
+            <div class="field"><label>Plate tilt (deg) <span id="rcTv">0</span></label><input id="rcT" type="range" min="0" max="80" step="1" value="0"></div>
+            <div class="field"><label>Frequency (GHz) <span id="rcFv">10</span></label><input id="rcF" type="range" min="1" max="18" step="0.5" value="10"></div>
+          </div>
+          <div class="out-grid"><div class="out"><div class="v" id="rcS">...</div><div class="k">RCS of 1 m plate, m2</div></div>
+          <div class="out"><div class="v" id="rcD">...</div><div class="k">Detection range vs 1 m2</div></div></div>
+          <p class="demo-note">Flat surfaces facing the radar are mirrors. Stealth jets angle every surface so the reflection goes somewhere else.</p>
+        </div></div>
+        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/radar-cross-section-estimator">Download Radar Cross Section Estimator source code</a></p>
+      </article>
+
+      <article class="card" data-group="aero">
+        <div class="card-top"><div><div class="cat">Space Systems</div><h3>Constellation Coverage Planner</h3></div><span class="badge">New</span></div>
+        <p>How many satellites does continuous coverage take? Footprint geometry, orbital period, instant coverage, and a trade table from 1 to 2,000 satellites, with GPS, Iridium, Starlink, and missile warning presets.</p>
+        <ul class="feat">
+          <li><b>GPS preset:</b> one satellite at 20,200 km sees about 30 percent of Earth, so 24 give continuous global coverage.</li>
+          <li><b>The tradeoff:</b> low orbit means small footprints and hundreds of satellites, high orbit means few satellites and weaker signals.</li>
+          <li><b>Honest limit:</b> instant coverage is an upper bound. Overlap and phasing decide the real number.</li>
+        </ul>
+        <div class="tags"><span class="tag">Python</span><span class="tag">Coverage geometry</span><span class="tag">Trade studies</span></div>
+        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="constellationDemo" aria-expanded="false">Try the mini planner</button>
+        <div class="demo-panel" id="constellationDemo" hidden>
+          <div class="field-grid">
+            <div class="field"><label>Altitude (km) <span id="coAv">20200</span></label><input id="coA" type="range" min="400" max="36000" step="100" value="20200"></div>
+            <div class="field"><label>Satellites <span id="coNv">24</span></label><input id="coN" type="range" min="1" max="500" step="1" value="24"></div>
+          </div>
+          <div class="out-grid"><div class="out"><div class="v" id="coOne">...</div><div class="k">Earth seen by one satellite</div></div>
+          <div class="out"><div class="v" id="coCov">...</div><div class="k">Coverage estimate</div></div></div>
+          <p class="demo-note">Drop the altitude to 550 km and see how many satellites Starlink style coverage needs.</p>
+        </div></div>
+        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/constellation-coverage-planner">Download Constellation Coverage Planner source code</a></p>
+      </article>
+
 <section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
 <p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
@@ -1907,12 +1995,16 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 </section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
-<p>Download all twelve Python projects in one zip, or open each project folder to view the source code.</p>
+<p>Download all sixteen Python projects in one zip, or open each project folder to view the source code.</p>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
 <ul>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/rocket-flight-simulator">Rocket Flight Simulator source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/satellite-tracker">Satellite Tracker source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/reentry-heating-estimator">Reentry Heating Estimator source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/orbital-rendezvous-planner">Orbital Rendezvous Planner source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/radar-cross-section-estimator">Radar Cross Section Estimator source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/constellation-coverage-planner">Constellation Coverage Planner source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/check-splitter">Check Splitter source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sleep-calculator">Sleep Calculator source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/muscle-macro-planner">Muscle Macro Planner source code</a></li>
@@ -2300,5 +2392,28 @@ requestAnimationFrame(frame);
 })();
 </script>
 
+<script>
+(function(){
+function $(id){return document.getElementById(id)}
+function bind(ids,fn){ids.forEach(function(id){var e=$(id);if(e)e.addEventListener('input',fn)});fn()}
+bind(['reV','reR'],function(){if(!$('reV'))return;var v=+$('reV').value,r=+$('reR').value;$('reVv').textContent=v;$('reRv').textContent=r;
+ var rho=1.225*Math.exp(-50000/8500),q=1.7415e-8*Math.sqrt(rho/r)*Math.pow(v*1000,3);
+ $('reQ').textContent=Math.round(q);$('reMat').textContent=q<150?'Tile may survive':q<600?'PICA / AVCOAT class':'Beyond ablators';});
+bind(['rvA','rvO'],function(){if(!$('rvA'))return;var alt=+$('rvA').value,off=+$('rvO').value;$('rvAv').textContent=alt;$('rvOv').textContent=off;
+ var mu=398600.4418,R=6371,r1=R+alt,r2=r1+off;
+ var gain=360*(Math.pow(r1/r2,1.5)-1);
+ var a=(r1+r2)/2,dv=Math.abs(Math.sqrt(mu*(2/r2-1/a))-Math.sqrt(mu/r2))+Math.abs(Math.sqrt(mu/r1)-Math.sqrt(mu*(2/r1-1/a)));
+ $('rvGain').textContent=(off===0?'0, never':gain.toFixed(2));$('rvDv').textContent=Math.round(dv*1000);});
+bind(['rcT','rcF'],function(){if(!$('rcT'))return;var t=+$('rcT').value*Math.PI/180,f=+$('rcF').value;$('rcTv').textContent=+$('rcT').value;$('rcFv').textContent=f;
+ var lam=0.3/f,x=2*Math.PI*Math.sin(t)/lam,sinc=x===0?1:Math.sin(x)/x;
+ var s=4*Math.PI/(lam*lam)*Math.pow(Math.cos(t),2)*sinc*sinc;
+ $('rcS').textContent=s>=100?Math.round(s).toLocaleString():s.toFixed(3);
+ $('rcD').textContent=Math.pow(s,0.25).toFixed(2)+'x';});
+bind(['coA','coN'],function(){if(!$('coA'))return;var h=+$('coA').value,n=+$('coN').value;$('coAv').textContent=h;$('coNv').textContent=n;
+ var Re=6371,E=10*Math.PI/180,lam=Math.acos(Re/(Re+h)*Math.cos(E))-E,frac=(1-Math.cos(lam))/2;
+ $('coOne').textContent=(frac*100).toFixed(1)+'%';
+ $('coCov').textContent=Math.min(100,(1-Math.exp(-n*frac))*100).toFixed(1)+'%';});
+})();
+</script>
 </body>
 </html>

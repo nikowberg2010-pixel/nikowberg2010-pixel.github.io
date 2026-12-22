@@ -1,0 +1,14 @@
+[
+  "test_coverage.py::test_api_and_presets",
+  "test_coverage.py::test_cap_fraction_bounds",
+  "test_coverage.py::test_coverage_grows_with_satellite_count",
+  "test_coverage.py::test_gps_period_about_twelve_hours",
+  "test_coverage.py::test_gps_preset_numbers",
+  "test_coverage.py::test_higher_altitude_bigger_footprint",
+  "test_coverage.py::test_higher_min_elevation_shrinks_footprint",
+  "test_coverage.py::test_iss_altitude_footprint_radius",
+  "test_coverage.py::test_polar_site_unreachable_at_low_inclination",
+  "test_coverage.py::test_single_leo_satellite_small_coverage",
+  "test_coverage.py::test_trade_table_monotonic",
+  "test_coverage.py::test_validation"
+]
