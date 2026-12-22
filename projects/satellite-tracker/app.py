@@ -4,7 +4,7 @@ Uses current two line element data from CelesTrak and the SGP4 orbit model.
 If the internet is unavailable it falls back to a bundled sample TLE and
 labels it clearly, because old orbital data becomes inaccurate.
 """
-import math, urllib.request
+import json, math, time, urllib.request
 from datetime import datetime, timedelta, timezone
 from flask import Flask, jsonify, request
 from sgp4.api import Satrec, jday
@@ -13,13 +13,30 @@ SATELLITES={'ISS (ZARYA)':25544,'NOAA 19':33591,'TERRA':25994,'AQUA':27424,'SUOM
 SAMPLE_TLE=("1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9000",
             "2 25544  51.6400 208.9163 0006703  69.9862  25.2906 15.49560532    10")
 
+CACHE={}
+def _get(url):
+    req=urllib.request.Request(url,headers={'User-Agent':'SatelliteTracker/1.1 (student portfolio project)'})
+    with urllib.request.urlopen(req,timeout=15) as response:
+        return response.read().decode()
 def fetch_tle(norad):
-    url=f"https://celestrak.org/NORAD/elements/gp.php?CATNR={norad}&FORMAT=TLE"
-    with urllib.request.urlopen(url,timeout=10) as response:
-        lines=[line.strip() for line in response.read().decode().splitlines() if line.strip()]
-    tle=[line for line in lines if line.startswith(('1 ','2 '))]
-    if len(tle)!=2: raise ValueError('CelesTrak did not return a TLE')
-    return tle[0],tle[1],'Live CelesTrak TLE'
+    # CelesTrak asks clients not to refetch unchanged elements, so cache 2 hours.
+    hit=CACHE.get(norad)
+    if hit and time.time()-hit[0]<7200: return hit[1],hit[2],hit[3]
+    errors=[]
+    try:
+        lines=[line.strip() for line in _get(f"https://celestrak.org/NORAD/elements/gp.php?CATNR={norad}&FORMAT=TLE").splitlines() if line.strip()]
+        tle=[line for line in lines if line.startswith(('1 ','2 '))]
+        if len(tle)!=2 or int(tle[0][2:7])!=norad: raise ValueError('CelesTrak did not return a matching TLE')
+        result=(tle[0],tle[1],'Live CelesTrak TLE')
+    except Exception as exc:
+        errors.append(str(exc))
+        if norad!=25544: raise RuntimeError('Live orbital data unavailable for this satellite. Try again later.') from exc
+        # ISS only backup source, verified against its own position feed.
+        data=json.loads(_get('https://api.wheretheiss.at/v1/satellites/25544/tles'))
+        if int(data['line1'][2:7])!=25544: raise ValueError('Backup TLE did not match the ISS')
+        result=(data['line1'],data['line2'],'Live backup TLE (wheretheiss.at), CelesTrak unreachable')
+    CACHE[norad]=(time.time(),*result)
+    return result
 
 def gmst(dt):
     jd=dt.timestamp()/86400+2440587.5; t=(jd-2451545)/36525
@@ -46,7 +63,9 @@ def elevation(pos,obs_lat,obs_lon):
 def track(name,obs_lat,obs_lon):
     norad=SATELLITES[name]
     try: line1,line2,source=fetch_tle(norad)
-    except Exception: line1,line2,source=(*SAMPLE_TLE,'Bundled sample TLE, connect to internet for live data')
+    except Exception:
+        if norad!=25544: raise
+        line1,line2,source=(*SAMPLE_TLE,'STALE bundled sample TLE from 2024, position is NOT accurate, connect to internet for live data')
     sat=Satrec.twoline2rv(line1,line2); now=datetime.now(timezone.utc)
     current=position(sat,now); current['elevation_deg']=round(elevation(current,obs_lat,obs_lon),1)
     ground=[]; passes=[]; in_pass=None
@@ -68,7 +87,8 @@ def index(): return HTML
 def api():
     name=request.args.get('satellite','ISS (ZARYA)')
     if name not in SATELLITES: return jsonify(error='Unknown satellite'),400
-    return jsonify(track(name,float(request.args.get('lat',38.8943)),float(request.args.get('lon',-77.4311))))
+    try: return jsonify(track(name,float(request.args.get('lat',38.8943)),float(request.args.get('lon',-77.4311))))
+    except Exception as exc: return jsonify(error=str(exc)),502
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Satellite Tracker</title>
 <style>body{font-family:Arial;background:#08111d;color:#eef5ff;margin:0}main{max-width:1100px;margin:auto;padding:20px}.card{background:#102038;border:1px solid #28466e;border-radius:14px;padding:16px;margin:14px 0}
 button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer}select,input{padding:10px;border-radius:8px}canvas{width:100%;background:#0a2a4a;border-radius:10px}
