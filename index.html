@@ -645,11 +645,20 @@ draw();
         </div>
         <p>Pitch Replay is my computer vision project for soccer match video. It detects players in each frame and maps them onto a 2D pitch using a <strong>homography transform</strong>, then estimates distance covered, top speed, heatmaps, space control, team width and length, defensive line height, and possession, with match events tagged by hand and results exportable to CSV. The current version calibrates from visible pitch landmarks, such as the halfway line and the penalty box, instead of the four corners, because the corners are out of frame in most real match footage.</p>
         <div class="visual">
-          <div>
-              <h4>Tracked wide angle possession, 2D dots replay</h4>
-              <canvas id="pitchCanvas" width="980" height="560" aria-label="Tracked 2D dots replay from a calm wide angle possession segment, red and white teams, yellow ball ring, trails, and ON BALL label"></canvas>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start">
+            <div>
+              <h4>Real match clip with Pitch Replay tracking overlay</h4>
+              <video id="pitchClip" controls muted loop playsinline style="width:100%;border-radius:12px;background:#000" aria-label="Real match clip with Pitch Replay player labels, speed estimates, trails, and ball ring"></video>
+              <p class="vcap">The actual footage Pitch Replay processed. Labels show team ID and smoothed speed, trails show movement direction, and the yellow ring marks the ball.</p>
+            </div>
+            <div>
+              <h4>Same play mapped to a 2D pitch</h4>
+              <canvas id="pitchCanvas" width="980" height="560" style="width:100%" aria-label="Tracked 2D dots replay from a calm wide angle possession segment, red and white teams, yellow ball ring, trails, and ON BALL label"></canvas>
+              <p class="vcap">The same tracked positions after the homography transform, which is what the heatmaps, space control, and team shape stats are calculated from.</p>
+            </div>
           </div>
-          <p class="vcap">Real tracked dots from a calm 15 second wide angle possession segment. Labels are clean team IDs, R1 to R10 red, W1 to W10 white, plus GK and REF. The white goalkeeper is out of frame and the red GK leaves the frame after about 7 seconds, so 21 to 22 people are shown. The ball is the large yellow ring with a trail and BALL label on the right side of the pitch, passed between W1, W5, and W7. It was detected in 64 of 75 sampled frames and interpolated across the other 11, mean player dot jump 0.36 m between samples. Speeds in the annotated export use path length over a 1 second window, mean 6.6 km/h, median 5.8, 95th percentile 13.8, max 20.3, which matches walking, jogging, and short sprints in this segment. Positions are approximate tracking from video, not official match data. The source clip is a copyrighted scouting feed sample, so the video itself is not embedded here, only the derived dot coordinates are shown. The full app also exports an annotated original video with floating labels above each player showing team ID and smoothed speed in km/h, movement direction arrows and trails, an ON BALL badge, a large pulsing ball ring, and pass lines.</p>
+          <script src="pitch-replay-clip.js"></script>
+          <p class="vcap">Real tracked dots from a calm 15 second wide angle possession segment. Labels are clean team IDs, R1 to R10 red, W1 to W10 white, plus GK and REF. The white goalkeeper is out of frame and the red GK leaves the frame after about 7 seconds, so 21 to 22 people are shown. The ball is the large yellow ring with a trail and BALL label on the right side of the pitch, passed between W1, W5, and W7. It was detected in 64 of 75 sampled frames and interpolated across the other 11, mean player dot jump 0.36 m between samples. Speeds in the annotated export use path length over a 1 second window, mean 6.6 km/h, median 5.8, 95th percentile 13.8, max 20.3, which matches walking, jogging, and short sprints in this segment. Positions are approximate tracking from video, not official match data. Short sample clip shown for demonstration of the tracking output. The full app also exports an annotated original video with floating labels above each player showing team ID and smoothed speed in km/h, movement direction arrows and trails, an ON BALL badge, a large pulsing ball ring, and pass lines.</p>
           <div class="row-btns" style="margin-top:10px">
             <button type="button" class="btn small" id="pitchToggle">Pause demo</button>
             <span class="mono" id="pitchReadout" style="font-size:.85rem;color:var(--muted)">Tracked possession replay, red vs white, yellow ring is the ball</span>
