@@ -1,0 +1,1434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Rocket Builder Mini Game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+  body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+  :root{
+    --bg:#dfe9f5; --panel:#ffffff; --panel2:#eef3fb; --ink:#0e1a2e; --muted:#5a6b84;
+    --line:#c9d6e8; --accent:#ff6a1a; --accent2:#ff8f3d; --cyan:#0284c7; --good:#0a9d62;
+    --warn:#d97706; --bad:#dc2626; --chip:#e3edf9; --shadow:0 14px 34px rgba(14,32,64,.14);
+    --track:#d3deee;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#060b18; --panel:#0e1629; --panel2:#131f3a; --ink:#eef3ff; --muted:#9db0cc;
+      --line:#24365c; --accent:#ff7a26; --accent2:#ffa04d; --cyan:#38bdf8; --good:#34d399;
+      --warn:#fbbf24; --bad:#f87171; --chip:#182747; --shadow:0 14px 34px rgba(0,0,0,.45);
+      --track:#22345c;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:
+      radial-gradient(900px 480px at 85% -80px, rgba(56,150,248,.22), transparent 60%),
+      radial-gradient(700px 420px at -10% 30%, rgba(255,122,38,.13), transparent 60%),
+      var(--bg);
+    color:var(--ink); font-family:"Outfit",system-ui,sans-serif; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:14px 14px 34px}
+  .topbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 2px 12px}
+  .topbar h1{
+    font-family:"Bricolage Grotesque",sans-serif;font-size:clamp(24px,4.4vw,38px);line-height:1;
+    margin:0;letter-spacing:-.02em;font-weight:800;
+  }
+  .topbar h1 .flame{color:var(--accent)}
+  .topbar p{margin:3px 0 0;color:var(--muted);font-size:14.5px;font-weight:500}
+  .spacer{flex:1}
+  .best{
+    background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px;
+    font-family:"JetBrains Mono",monospace;font-size:13px;font-weight:700;box-shadow:var(--shadow);
+    display:flex;gap:8px;align-items:center;white-space:nowrap;
+  }
+  .best span{color:var(--muted);font-family:"Outfit",sans-serif;font-weight:700;font-size:12px;letter-spacing:.06em}
+  .best b{color:var(--accent)}
+  .iconbtn{
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;
+    width:40px;height:40px;display:grid;place-items:center;cursor:pointer;font-size:17px;box-shadow:var(--shadow);
+  }
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 452px;gap:16px;align-items:start}
+  @media (max-width:960px){ .layout{grid-template-columns:minmax(0,1fr)} }
+
+  /* ---------- Stage ---------- */
+  .stageCol{position:sticky;top:10px;z-index:5}
+  @media (max-width:960px){ .stageCol{top:6px} }
+  .stage{
+    position:relative;border-radius:22px;overflow:hidden;box-shadow:var(--shadow);
+    border:1px solid rgba(120,160,220,.35);background:#79b5e8;
+  }
+  canvas#scene{display:block;width:100%;height:min(66vh,620px);min-height:430px;touch-action:none}
+  @media (max-width:960px){ canvas#scene{height:54vh;min-height:420px} }
+  .hud{
+    position:absolute;top:10px;left:10px;right:10px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none;
+  }
+  .hud .cell{
+    background:rgba(6,14,30,.62);backdrop-filter:blur(6px);color:#eaf2ff;border:1px solid rgba(160,200,255,.28);
+    border-radius:12px;padding:6px 11px 7px;min-width:86px;
+  }
+  .hud .cell small{display:block;font-size:10px;font-weight:800;letter-spacing:.12em;color:#9fc6f5}
+  .hud .cell b{font-family:"JetBrains Mono",monospace;font-size:16.5px;line-height:1.15}
+  .hud .cell b i{font-style:normal;font-size:11px;color:#bcd7f7}
+  .fuelcell{flex:1;min-width:130px}
+  .fuelbar{height:8px;border-radius:99px;background:rgba(255,255,255,.18);margin-top:5px;overflow:hidden}
+  .fuelbar i{display:block;height:100%;width:100%;border-radius:99px;background:linear-gradient(90deg,#ffb03d,#ff6a1a);transition:width .15s linear}
+  .banner{
+    position:absolute;top:76px;left:50%;transform:translateX(-50%) scale(.96);pointer-events:none;
+    font-family:"Bricolage Grotesque",sans-serif;font-weight:800;letter-spacing:.14em;font-size:clamp(17px,3.4vw,27px);
+    color:#fff;text-shadow:0 2px 18px rgba(0,20,60,.65),0 1px 3px rgba(0,20,60,.8);
+    opacity:0;transition:opacity .25s,transform .25s;white-space:nowrap;text-align:center;
+  }
+  .banner.show{opacity:1;transform:translateX(-50%) scale(1)}
+  .flightctl{
+    position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:flex-end;gap:8px;pointer-events:none;
+  }
+  .flightctl > *{pointer-events:auto}
+  .steer{display:flex;gap:8px}
+  .steer button,.ctlbtn{
+    border:1px solid rgba(170,205,255,.4);background:rgba(6,14,30,.66);backdrop-filter:blur(6px);color:#eaf2ff;
+    border-radius:14px;font-family:"Outfit",sans-serif;font-weight:800;cursor:pointer;
+    min-width:52px;height:52px;font-size:20px;padding:0 14px;user-select:none;-webkit-user-select:none;touch-action:none;
+  }
+  .steer button:active,.ctlbtn:active{background:rgba(255,106,26,.85)}
+  .ctlbtn{font-size:13.5px;height:44px;min-width:0}
+  .ctlbtn[aria-pressed="true"]{background:rgba(255,106,26,.9);border-color:#ffb03d}
+  .throttleBox{
+    background:rgba(6,14,30,.66);backdrop-filter:blur(6px);border:1px solid rgba(170,205,255,.4);
+    border-radius:14px;color:#eaf2ff;padding:7px 12px 9px;flex:1;max-width:230px;
+  }
+  .throttleBox label{font-size:10.5px;font-weight:800;letter-spacing:.12em;color:#9fc6f5;display:flex;justify-content:space-between;gap:10px}
+  .ctlbtn{white-space:nowrap;flex:none}
+  @media (max-width:640px){
+    .flightctl{flex-wrap:wrap;align-items:center}
+    .flightctl .spacer{display:none}
+    .throttleBox{flex:1 1 140px;max-width:none}
+    .steer button{min-width:48px;height:48px}
+    #warpBtn{margin-left:auto}
+    .banner{top:158px}
+    .hud .cell{min-width:74px;padding:5px 9px 6px}
+    .hud .cell b{font-size:14.5px}
+  }
+  .throttleBox label b{font-family:"JetBrains Mono",monospace;color:#fff;letter-spacing:0}
+  input[type=range]{width:100%;accent-color:var(--accent);height:36px;margin:0;cursor:pointer}
+  .throttleBox input[type=range]{height:28px}
+  .launchRow{display:flex;gap:10px;margin-top:12px}
+  #launchBtn{
+    flex:1;border:0;border-radius:18px;cursor:pointer;color:#fff;padding:16px 18px;
+    font-family:"Bricolage Grotesque",sans-serif;font-size:clamp(19px,3vw,24px);font-weight:800;letter-spacing:.05em;
+    background:linear-gradient(180deg,var(--accent2),var(--accent) 55%,#e04e06);
+    box-shadow:0 12px 26px rgba(240,90,10,.4),inset 0 1px 0 rgba(255,255,255,.45);
+    transition:transform .12s,filter .12s;
+  }
+  #launchBtn:hover:not(:disabled){filter:brightness(1.06)}
+  #launchBtn:active:not(:disabled){transform:translateY(2px) scale(.995)}
+  #launchBtn:disabled{filter:grayscale(.55) brightness(.8);cursor:default;box-shadow:none}
+  #resetBtn{
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:18px;cursor:pointer;
+    font-family:"Outfit",sans-serif;font-weight:800;font-size:15px;padding:0 20px;box-shadow:var(--shadow);
+  }
+  .keys{color:var(--muted);font-size:12.5px;margin:9px 4px 0;font-weight:500}
+  .keys b{color:var(--ink);background:var(--chip);border-radius:5px;padding:1px 6px;font-family:"JetBrains Mono",monospace;font-size:11.5px}
+  @media (max-width:960px){ .keys{display:none} }
+
+  /* ---------- Builder ---------- */
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
+  .panel h2{
+    font-family:"Bricolage Grotesque",sans-serif;font-size:18px;margin:0 0 3px;font-weight:800;
+    display:flex;align-items:center;gap:10px;
+  }
+  .step{
+    width:26px;height:26px;border-radius:9px;background:var(--accent);color:#fff;display:grid;place-items:center;
+    font-size:14px;font-family:"JetBrains Mono",monospace;flex:none;
+  }
+  .panel .sub{color:var(--muted);font-size:13.5px;margin:0 0 12px 36px;font-weight:500}
+  .groupLabel{font-size:11.5px;font-weight:800;letter-spacing:.11em;color:var(--muted);margin:14px 0 8px;text-transform:uppercase}
+  .groupLabel:first-of-type{margin-top:4px}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .opts.wide{grid-template-columns:1fr}
+  @media (max-width:420px){ .opts{grid-template-columns:1fr 1fr} }
+  .opt{
+    text-align:left;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:14px;
+    padding:10px 12px;cursor:pointer;font-family:"Outfit",sans-serif;position:relative;transition:border-color .12s,background .12s;
+  }
+  .opt:hover{border-color:var(--cyan)}
+  .opt[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel2));box-shadow:0 0 0 1px var(--accent) inset}
+  .opt .nm{font-weight:800;font-size:14.5px;display:flex;align-items:center;gap:7px;line-height:1.2}
+  .opt .dot{width:9px;height:9px;border-radius:99px;border:2px solid var(--muted);flex:none}
+  .opt[aria-pressed="true"] .dot{background:var(--accent);border-color:var(--accent)}
+  .opt .ds{color:var(--muted);font-size:12.5px;font-weight:500;margin-top:3px;line-height:1.35}
+  .opt .tags{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--cyan);font-weight:700;margin-top:6px;line-height:1.5}
+  .fuelRow{display:flex;align-items:center;gap:12px}
+  .fuelRow output{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:15px;min-width:118px;text-align:right}
+  .fuelRow output small{display:block;color:var(--muted);font-size:11px;font-weight:500}
+  .swatches{display:flex;gap:9px;flex-wrap:wrap}
+  .swatch{width:40px;height:40px;border-radius:12px;border:2px solid var(--line);cursor:pointer;padding:0;position:relative}
+  .swatch[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
+  .toggleRow{display:flex;align-items:center;gap:12px;background:var(--panel2);border:1.5px solid var(--line);border-radius:14px;padding:11px 13px;width:100%;cursor:pointer;color:var(--ink);font-family:"Outfit",sans-serif;text-align:left}
+  .toggleRow .nm{font-weight:800;font-size:14.5px}
+  .toggleRow .ds{color:var(--muted);font-size:12.5px;font-weight:500}
+  .switch{margin-left:auto;width:50px;height:29px;border-radius:99px;background:var(--track);position:relative;flex:none;transition:background .15s}
+  .switch::after{content:"";position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:99px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.3);transition:left .15s}
+  .toggleRow[aria-pressed="true"] .switch{background:var(--good)}
+  .toggleRow[aria-pressed="true"] .switch::after{left:24px}
+  .presets{display:flex;gap:8px;flex-wrap:wrap}
+  .preset{
+    border:1.5px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;cursor:pointer;
+    font-family:"Outfit",sans-serif;font-weight:800;font-size:13.5px;padding:9px 15px;
+  }
+  .preset:hover{border-color:var(--accent);color:var(--accent)}
+  /* stats */
+  .statGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-top:6px}
+  .stat .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .stat .lb{font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--muted);text-transform:uppercase}
+  .stat .vl{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:15px}
+  .meter{height:9px;border-radius:99px;background:var(--track);overflow:hidden;margin-top:5px}
+  .meter i{display:block;height:100%;border-radius:99px;background:var(--cyan);transition:width .25s}
+  .meter i.good{background:var(--good)} .meter i.warn{background:var(--warn)} .meter i.bad{background:var(--bad)}
+  .stat .note{font-size:12px;color:var(--muted);font-weight:500;margin-top:4px;line-height:1.35}
+  .bigNums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+  .bigNum{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+  .bigNum small{display:block;font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--muted)}
+  .bigNum b{font-family:"JetBrains Mono",monospace;font-size:17px}
+  .bigNum.hero{background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 16%,var(--panel2)),var(--panel2));border-color:var(--accent)}
+  .bigNum.hero b{color:var(--accent);font-size:19px}
+  .warnings{margin:13px 0 0;padding:0;list-style:none;display:grid;gap:7px}
+  .warnings li{
+    font-size:13.5px;font-weight:600;border-radius:11px;padding:9px 12px;line-height:1.4;
+    background:color-mix(in srgb,var(--warn) 13%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 45%,var(--panel));
+  }
+  .warnings li.bad{background:color-mix(in srgb,var(--bad) 12%,var(--panel));border-color:color-mix(in srgb,var(--bad) 45%,var(--panel))}
+  .warnings li.ok{background:color-mix(in srgb,var(--good) 12%,var(--panel));border-color:color-mix(in srgb,var(--good) 45%,var(--panel))}
+  /* report */
+  #report{display:none}
+  #report.show{display:block}
+  .gradeRow{display:flex;gap:14px;align-items:center}
+  .grade{
+    width:74px;height:74px;border-radius:20px;flex:none;display:grid;place-items:center;color:#fff;
+    font-family:"Bricolage Grotesque",sans-serif;font-size:40px;font-weight:800;
+    background:linear-gradient(160deg,var(--accent2),#e04e06);box-shadow:0 10px 22px rgba(240,90,10,.35);
+  }
+  .gradeRow h3{margin:0;font-family:"Bricolage Grotesque",sans-serif;font-size:20px;line-height:1.15}
+  .gradeRow p{margin:4px 0 0;color:var(--muted);font-weight:500;font-size:14px;line-height:1.45}
+  .log{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:0}
+  .log li{display:flex;gap:12px;padding:7px 2px;border-top:1px dashed var(--line);font-size:13.5px;font-weight:600}
+  .log li time{font-family:"JetBrains Mono",monospace;color:var(--cyan);font-weight:700;min-width:64px}
+  .foot{color:var(--muted);font-size:12.5px;text-align:center;margin-top:6px;font-weight:500;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <h1>Build it. Fuel it. <span class="flame">Fly it.</span></h1>
+      <p>Design the body, pick an engine and fuel, bolt on fins, then launch and chase the edge of space at 100 km.</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="best"><span>BEST ALTITUDE</span><b id="bestAlt">0 m</b></div>
+    <button class="iconbtn" id="soundBtn" aria-label="Toggle sound" aria-pressed="true" title="Sound on or off">&#128266;</button>
+  </div>
+
+  <div class="layout">
+    <!-- STAGE -->
+    <div class="stageCol">
+      <div class="stage">
+        <canvas id="scene" aria-label="Rocket launch view"></canvas>
+        <div class="hud">
+          <div class="cell"><small>ALTITUDE</small><b id="hudAlt">0 <i>m</i></b></div>
+          <div class="cell"><small>SPEED</small><b id="hudVel">0 <i>km/h</i></b></div>
+          <div class="cell"><small>MACH</small><b id="hudMach">0.00</b></div>
+          <div class="cell"><small>TIME</small><b id="hudTime">T+0.0<i>s</i></b></div>
+          <div class="cell fuelcell"><small>FUEL <span id="hudFuelKg"></span></small><div class="fuelbar"><i id="hudFuel"></i></div></div>
+        </div>
+        <div class="banner" id="banner"></div>
+        <div class="flightctl">
+          <div class="steer">
+            <button id="steerL" aria-label="Steer left">&#9664;</button>
+            <button id="steerR" aria-label="Steer right">&#9654;</button>
+          </div>
+          <div class="throttleBox" id="throttleBox">
+            <label>THROTTLE <b id="throttleVal">100%</b></label>
+            <input type="range" id="throttle" min="35" max="100" value="100" aria-label="Throttle">
+          </div>
+          <div class="spacer"></div>
+          <button class="ctlbtn" id="warpBtn" aria-label="Time speed">1x speed</button>
+          <button class="ctlbtn" id="chuteBtn" aria-label="Deploy parachute">Chute</button>
+          <button class="ctlbtn" id="abortBtn" aria-label="Cut engine">Cut engine</button>
+        </div>
+      </div>
+      <div class="launchRow">
+        <button id="launchBtn">LAUNCH</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+      <p class="keys">Steer with <b>A</b> <b>D</b> or arrow keys &nbsp; Throttle <b>W</b> <b>S</b> &nbsp; Parachute <b>P</b> &nbsp; Cut engine <b>X</b> &nbsp; Keep her pointing up. Fins and gimbal do the rest.</p>
+
+      <div class="panel" id="report" style="margin-top:14px">
+        <div class="gradeRow">
+          <div class="grade" id="gradeLetter">A</div>
+          <div>
+            <h3 id="reportTitle">Flight report</h3>
+            <p id="reportText"></p>
+          </div>
+        </div>
+        <div class="bigNums">
+          <div class="bigNum hero"><small>APOGEE</small><b id="repApogee">0 m</b></div>
+          <div class="bigNum"><small>TOP SPEED</small><b id="repSpeed">0</b></div>
+          <div class="bigNum"><small>SCORE</small><b id="repScore">0</b></div>
+        </div>
+        <ul class="log" id="flightLog"></ul>
+      </div>
+    </div>
+
+    <!-- BUILDER -->
+    <div>
+      <div class="panel">
+        <h2>Quick builds</h2>
+        <p class="sub" style="margin-left:0">Start from a preset, then tweak every part yourself.</p>
+        <div class="presets" id="presets"></div>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step">1</span> Body and aerodynamics</h2>
+        <p class="sub">Shape decides drag. Slim and pointy cuts the air, wide holds more fuel but pushes more air aside.</p>
+        <div class="groupLabel">Nose cone</div>
+        <div class="opts" id="opt-nose"></div>
+        <div class="groupLabel">Body tube</div>
+        <div class="opts" id="opt-body"></div>
+        <div class="groupLabel">Material</div>
+        <div class="opts" id="opt-material"></div>
+        <div class="groupLabel">Paint</div>
+        <div class="swatches" id="swatches"></div>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step">2</span> Engine and fuel</h2>
+        <p class="sub">Thrust pushes you up. Efficiency (Isp) decides how far each kilo of fuel takes you. Fuel type changes both.</p>
+        <div class="opts wide" id="opt-engine"></div>
+        <div class="groupLabel">Fuel load</div>
+        <div class="fuelRow">
+          <input type="range" id="fuelSlider" min="5" max="100" value="70" aria-label="Fuel load percent">
+          <output id="fuelOut">70%<small>0 kg</small></output>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step">3</span> Fins and control</h2>
+        <p class="sub">Fins keep the nose up like feathers on an arrow. Control systems let you steer and fight wobble.</p>
+        <div class="groupLabel">Fins</div>
+        <div class="opts" id="opt-fins"></div>
+        <div class="groupLabel">Steering</div>
+        <div class="opts" id="opt-control"></div>
+        <div class="groupLabel">Recovery</div>
+        <button class="toggleRow" id="chuteToggle" aria-pressed="true">
+          <span><span class="nm">Parachute</span><br><span class="ds">Opens on the way down for a soft landing and a score bonus. Adds 90 kg.</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <h2>Flight computer</h2>
+        <p class="sub" style="margin-left:0">Live numbers for your current build. The estimate flies a perfect straight line, so wobble and steering will change the real result.</p>
+        <div class="statGrid">
+          <div class="stat">
+            <div class="top"><span class="lb">Thrust to weight</span><span class="vl" id="stTwr">0</span></div>
+            <div class="meter"><i id="mTwr"></i></div>
+            <div class="note" id="nTwr"></div>
+          </div>
+          <div class="stat">
+            <div class="top"><span class="lb">Stability</span><span class="vl" id="stStab">0</span></div>
+            <div class="meter"><i id="mStab"></i></div>
+            <div class="note" id="nStab"></div>
+          </div>
+          <div class="stat">
+            <div class="top"><span class="lb">Drag</span><span class="vl" id="stDrag">0</span></div>
+            <div class="meter"><i id="mDrag"></i></div>
+            <div class="note" id="nDrag"></div>
+          </div>
+          <div class="stat">
+            <div class="top"><span class="lb">Delta-v budget</span><span class="vl" id="stDv">0</span></div>
+            <div class="meter"><i id="mDv"></i></div>
+            <div class="note">Total speed change your fuel can buy.</div>
+          </div>
+        </div>
+        <div class="bigNums">
+          <div class="bigNum"><small>TOTAL MASS</small><b id="stMass">0 kg</b></div>
+          <div class="bigNum"><small>BURN TIME</small><b id="stBurn">0 s</b></div>
+          <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
+        </div>
+        <ul class="warnings" id="warnings"></ul>
+      </div>
+      <p class="foot">Physics in here is real: gravity, air drag that thins with altitude, fuel burning off, and the rocket equation. Numbers are game scale so a flight fits in about a minute.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= Catalog ================= */
+var NOSES = {
+  pointed:{name:"Pointed ogive", desc:"Classic sleek cone. Slices through air.", cd:0.26, mass:120, stab:4, tags:"drag very low"},
+  rounded:{name:"Rounded dome", desc:"Friendly and sturdy, a bit draggier.", cd:0.42, mass:150, stab:9, tags:"drag medium"},
+  capsule:{name:"Crew capsule", desc:"Blunt and heavy, but very steady. Astronaut approved.", cd:0.54, mass:320, stab:17, tags:"drag high · steady"},
+  spike:{name:"Needle spike", desc:"Extreme aero. Fragile and twitchy at speed.", cd:0.16, mass:180, stab:-8, tags:"drag lowest · twitchy"}
+};
+var BODIES = {
+  slim:{name:"Slim tube", desc:"Narrow and light. Small tank, low drag.", d:0.9, len:8.2, mass:620, cap:1050, cdAdd:0, stab:2, tags:"tank 1.1 t"},
+  standard:{name:"Standard tube", desc:"The all rounder. Good tank, fair drag.", d:1.3, len:9.4, mass:920, cap:1700, cdAdd:0.02, stab:0, tags:"tank 1.7 t"},
+  long:{name:"Long tube", desc:"Tall with a big tank. Bends and wobbles more.", d:1.15, len:12.6, mass:1180, cap:2400, cdAdd:0.01, stab:-9, tags:"tank 2.4 t · tall"},
+  wide:{name:"Wide tank", desc:"Fat fuel tank. Huge capacity, pushes lots of air.", d:1.95, len:9.0, mass:1500, cap:3200, cdAdd:0.05, stab:5, tags:"tank 3.2 t · draggy"}
+};
+var MATERIALS = {
+  aluminum:{name:"Aluminum", desc:"Light, cheap, honest.", mult:1, tags:"mass x1.0"},
+  carbon:{name:"Carbon fiber", desc:"Feather light, pricey, hates hard landings.", mult:0.7, tags:"mass x0.7"},
+  steel:{name:"Steel", desc:"Heavy tank armor. Survives rough days.", mult:1.45, tags:"mass x1.45 · tough"},
+  titanium:{name:"Titanium", desc:"Strong and light, best of both.", mult:0.88, tags:"mass x0.88 · tough"}
+};
+var ENGINES = {
+  solid:{name:"Thunder booster", fuel:"Solid APCP", desc:"Lights once and roars. Huge thrust, no throttle, no off switch.", thrust:150000, isp:250, mass:720, density:1.0, throttle:false, tags:"150 kN · Isp 250s · solid"},
+  kestrel:{name:"Kestrel", fuel:"RP-1 kerosene + LOX", desc:"Balanced liquid engine. Throttles and steers well.", thrust:62000, isp:305, mass:520, density:0.92, throttle:true, tags:"62 kN · Isp 305s · kerosene"},
+  raptor:{name:"Raptor", fuel:"Methane + LOX (methalox)", desc:"Big thrust and good efficiency. Drinks fuel fast.", thrust:96000, isp:335, mass:650, density:0.78, throttle:true, tags:"96 kN · Isp 335s · methane"},
+  hydro:{name:"Hydrolox", fuel:"Liquid hydrogen + LOX", desc:"Super efficient, gentle push. Hydrogen is bulky, so the tank holds fewer kilos.", thrust:52000, isp:450, mass:570, density:0.42, throttle:true, tags:"52 kN · Isp 450s · hydrogen"},
+  ion:{name:"Ion drive", fuel:"Xenon gas, electric", desc:"Amazing efficiency, almost no push. Great in space, useless on the pad. Try it.", thrust:5000, isp:1400, mass:260, density:0.5, throttle:true, tags:"5 kN · Isp 1400s · electric"}
+};
+var FINS = {
+  none:{name:"No fins", desc:"Brave. The rocket will decide where to point.", mass:0, cdAdd:0, stab:-30, tags:"stability -30"},
+  small:{name:"Small fins", desc:"Light and tidy, enough for calm rockets.", mass:75, cdAdd:0.02, stab:15, tags:"stability +15"},
+  delta:{name:"Big delta fins", desc:"Huge wings at the back. Rock steady, extra drag.", mass:190, cdAdd:0.045, stab:36, tags:"stability +36"},
+  grid:{name:"Grid fins", desc:"Waffle fins like Falcon 9. Great control in fast air.", mass:130, cdAdd:0.035, stab:25, tags:"stability +25 · control"}
+};
+var CONTROLS = {
+  fixed:{name:"Fixed only", desc:"No steering. Fins are all you have.", mass:0, power:0.12, stab:-8, tags:"steer weak"},
+  gimbal:{name:"Engine gimbal", desc:"The nozzle swivels to steer thrust. Strong while burning.", mass:115, power:1.0, stab:16, tags:"steer strong"},
+  rcs:{name:"RCS thrusters", desc:"Little gas jets. Work even in space, gentler push.", mass:170, power:0.62, stab:12, tags:"steer medium · space ok"},
+  wheels:{name:"Reaction wheels", desc:"Spinning wheels plus autopilot hold her steady.", mass:120, power:0.45, stab:20, tags:"steady · steer gentle"}
+};
+var COLORS = [
+  {name:"Sunset orange", body:"#ff6a1a", trim:"#ffffff"},
+  {name:"Arctic white", body:"#eef2f7", trim:"#ff6a1a"},
+  {name:"Navy blue", body:"#1d4ed8", trim:"#facc15"},
+  {name:"Crimson", body:"#dc2626", trim:"#ffffff"},
+  {name:"Mint", body:"#10b981", trim:"#064e3b"},
+  {name:"Grape", body:"#7c3aed", trim:"#fde68a"},
+  {name:"Charcoal", body:"#2b3444", trim:"#38bdf8"},
+  {name:"Bubblegum", body:"#ec4899", trim:"#ffffff"}
+];
+var PRESETS = [
+  {name:"Balanced", cfg:{nose:"pointed",body:"standard",material:"aluminum",engine:"kestrel",fins:"small",control:"gimbal",fuel:70,color:0,chute:true}},
+  {name:"Speed demon", cfg:{nose:"spike",body:"slim",material:"carbon",engine:"raptor",fins:"grid",control:"gimbal",fuel:85,color:3,chute:true}},
+  {name:"Heavy lifter", cfg:{nose:"rounded",body:"wide",material:"titanium",engine:"hydro",fins:"delta",control:"rcs",fuel:100,color:2,chute:true}},
+  {name:"Solid chaos", cfg:{nose:"pointed",body:"standard",material:"aluminum",engine:"solid",fins:"none",control:"fixed",fuel:60,color:6,chute:false}},
+  {name:"Random", cfg:null}
+];
+
+/* ================= State ================= */
+var cfg = {nose:"pointed",body:"standard",material:"aluminum",engine:"kestrel",fins:"small",control:"gimbal",fuel:70,color:0,chute:true};
+var G = 9.81;
+var bestAlt = 0;
+var soundOn = true;
+
+function derive(c){
+  var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
+      eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
+  var structure = (nose.mass + body.mass) * mat.mult;
+  var dry = structure + eng.mass + fins.mass + ctl.mass + (c.chute?90:0);
+  var fuelKg = body.cap * (c.fuel/100) * eng.density;
+  var wet = dry + fuelKg;
+  var cd = Math.max(0.1, nose.cd + body.cdAdd + fins.cdAdd);
+  var area = Math.PI * Math.pow(body.d/2, 2);
+  var stab = 52 + nose.stab + body.stab + fins.stab + ctl.stab;
+  if (c.fins==="grid" && c.control!=="fixed") stab += 5;
+  if (eng.thrust > 150000) stab -= 6;
+  if (c.fuel > 25 && c.fuel < 75) stab -= 3; /* sloshing */
+  stab = Math.max(2, Math.min(98, stab));
+  var twr = eng.thrust / (wet * G);
+  var dv = eng.isp * G * Math.log(wet / dry);
+  var burnRate = eng.thrust / (eng.isp * G);
+  var burnTime = fuelKg / burnRate;
+  return {nose:nose,body:body,mat:mat,eng:eng,fins:fins,ctl:ctl,dry:dry,fuelKg:fuelKg,wet:wet,
+          cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime};
+}
+function estimateApogee(c){
+  var d = derive(c);
+  var y=0, v=0, fuel=d.fuelKg, t=0, dt=0.2, maxY=0;
+  while (t < 900){
+    var mass = d.dry + fuel;
+    var thrust = 0;
+    if (fuel > 0){ thrust = d.eng.thrust; fuel = Math.max(0, fuel - d.burnRate*dt); }
+    var rho = 1.225 * Math.exp(-y/8500);
+    var drag = 0.5 * rho * v * Math.abs(v) * d.cd * d.area;
+    var a = (thrust - drag)/mass - G;
+    if (y <= 0 && v <= 0 && a <= 0){ if (fuel<=0) break; t+=dt; continue; }
+    v += a*dt; y += v*dt; t += dt;
+    if (y > maxY) maxY = y;
+    if (v < 0 && fuel <= 0) break;
+    if (y < 0) break;
+  }
+  return maxY;
+}
+function fmtAlt(m){
+  if (m < 1000) return Math.round(m) + " m";
+  if (m < 10000) return (m/1000).toFixed(2) + " km";
+  return (m/1000).toFixed(1) + " km";
+}
+function fmtNum(n){ return Math.round(n).toLocaleString("en-US"); }
+
+/* ================= Builder UI ================= */
+function buildOptions(elId, catalog, key, wide){
+  var el = document.getElementById(elId);
+  el.innerHTML = "";
+  Object.keys(catalog).forEach(function(k){
+    var item = catalog[k];
+    var b = document.createElement("button");
+    b.className = "opt"; b.type = "button";
+    b.setAttribute("aria-pressed", cfg[key]===k ? "true":"false");
+    b.dataset.key = key; b.dataset.val = k;
+    var title = item.name + (item.fuel ? " · " + item.fuel : "");
+    b.innerHTML = '<span class="nm"><span class="dot"></span>' + title + '</span>' +
+      '<div class="ds">' + item.desc + '</div>' +
+      (item.tags ? '<div class="tags">' + item.tags + '</div>' : "");
+    b.addEventListener("click", function(){
+      cfg[key] = k; refreshBuilder(); blip(660, 0.05, 0.04);
+    });
+    el.appendChild(b);
+  });
+}
+function refreshPressed(){
+  document.querySelectorAll(".opt").forEach(function(b){
+    b.setAttribute("aria-pressed", cfg[b.dataset.key]===b.dataset.val ? "true":"false");
+  });
+  document.querySelectorAll(".swatch").forEach(function(b,i){
+    b.setAttribute("aria-pressed", cfg.color===i ? "true":"false");
+  });
+  document.getElementById("chuteToggle").setAttribute("aria-pressed", cfg.chute?"true":"false");
+  var fs = document.getElementById("fuelSlider");
+  if (parseInt(fs.value,10) !== cfg.fuel) fs.value = cfg.fuel;
+}
+function meter(id, pct, cls){
+  var el = document.getElementById(id);
+  el.style.width = Math.max(2, Math.min(100, pct)) + "%";
+  el.className = cls || "";
+}
+function refreshStats(){
+  var d = derive(cfg);
+  var est = estimateApogee(cfg);
+  document.getElementById("fuelOut").innerHTML = cfg.fuel + "%<small>" + fmtNum(d.fuelKg) + " kg of " + d.eng.fuel.split(" +")[0].toLowerCase() + "</small>";
+  document.getElementById("stTwr").textContent = d.twr.toFixed(2);
+  meter("mTwr", d.twr/4*100, d.twr<1 ? "bad" : d.twr<1.35 ? "warn" : "good");
+  document.getElementById("nTwr").textContent =
+    d.twr < 1 ? "Below 1.0 means thrust cannot beat gravity. She will sit on the pad and burn fuel." :
+    d.twr < 1.35 ? "Slow, majestic liftoff. Gravity steals a lot of your fuel." :
+    d.twr > 3.2 ? "Violent acceleration. Hold on, and watch the wobble." : "Healthy liftoff punch.";
+  document.getElementById("stStab").textContent = Math.round(d.stab) + " / 100";
+  meter("mStab", d.stab, d.stab<38 ? "bad" : d.stab<58 ? "warn" : "good");
+  document.getElementById("nStab").textContent =
+    d.stab < 38 ? "Very unstable. Expect flips, loops, and fireworks." :
+    d.stab < 58 ? "Wobbly. You will need to steer to keep her straight." :
+    d.stab > 82 ? "Rock solid. Point and go." : "Steady with a little character.";
+  document.getElementById("stDrag").textContent = "Cd " + d.cd.toFixed(2);
+  meter("mDrag", d.cd/0.85*100, d.cd>0.6 ? "bad" : d.cd>0.42 ? "warn" : "good");
+  document.getElementById("nDrag").textContent =
+    d.cd > 0.6 ? "Pushing a barn door through the air." :
+    d.cd > 0.42 ? "Average slipperiness." : "Sleek. The air barely notices.";
+  document.getElementById("stDv").textContent = fmtNum(d.dv) + " m/s";
+  meter("mDv", d.dv/4200*100, d.dv<1400 ? "warn" : "good");
+  document.getElementById("stMass").textContent = fmtNum(d.wet) + " kg";
+  document.getElementById("stBurn").textContent = d.burnTime.toFixed(0) + " s";
+  document.getElementById("stApogee").textContent = fmtAlt(est);
+
+  var w = [];
+  if (d.twr < 1) w.push({cls:"bad", txt:"<b>No liftoff:</b> thrust to weight is under 1. Add a stronger engine, lighten the rocket, or drop some fuel."});
+  if (d.stab < 38) w.push({cls:"bad", txt:"<b>Flip risk:</b> stability is very low. Bigger fins or a gimbal will save this flight."});
+  else if (d.stab < 55) w.push({cls:"", txt:"<b>Wobbly:</b> steer gently with A and D, or the on-screen arrows, to keep the nose up."});
+  if (!cfg.chute) w.push({cls:"", txt:"<b>No parachute:</b> whatever goes up will come down fast. Landing bonus is off the table."});
+  if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
+  if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
+  if (d.twr >= 1 && d.stab >= 55 && est > 100000) w.push({cls:"ok", txt:"<b>Space shot:</b> this build can cross the Karman line at 100 km. Fly it clean."});
+  else if (d.twr >= 1.35 && d.stab >= 58 && w.length === 0) w.push({cls:"ok", txt:"<b>Flight ready:</b> good thrust, steady fins, chute packed. Hit LAUNCH."});
+  document.getElementById("warnings").innerHTML = w.map(function(x){
+    return '<li class="' + x.cls + '">' + x.txt + "</li>";
+  }).join("");
+  /* throttle box availability follows builder engine when on pad */
+  if (flight.phase === "build") syncThrottleUI(d.eng.throttle);
+}
+function refreshBuilder(){ refreshPressed(); refreshStats(); }
+
+function initBuilder(){
+  buildOptions("opt-nose", NOSES, "nose");
+  buildOptions("opt-body", BODIES, "body");
+  buildOptions("opt-material", MATERIALS, "material");
+  buildOptions("opt-engine", ENGINES, "engine", true);
+  buildOptions("opt-fins", FINS, "fins");
+  buildOptions("opt-control", CONTROLS, "control");
+  var sw = document.getElementById("swatches");
+  COLORS.forEach(function(c, i){
+    var b = document.createElement("button");
+    b.className = "swatch"; b.type = "button"; b.title = c.name;
+    b.setAttribute("aria-label", "Paint " + c.name);
+    b.style.background = "linear-gradient(135deg," + c.body + " 62%," + c.trim + " 62%)";
+    b.addEventListener("click", function(){ cfg.color = i; refreshPressed(); blip(880,0.05,0.04); });
+    sw.appendChild(b);
+  });
+  var pr = document.getElementById("presets");
+  PRESETS.forEach(function(p){
+    var b = document.createElement("button");
+    b.className = "preset"; b.type = "button"; b.textContent = p.name;
+    b.addEventListener("click", function(){
+      if (p.cfg){ cfg = JSON.parse(JSON.stringify(p.cfg)); }
+      else {
+        function pick(o){ var ks = Object.keys(o); return ks[Math.floor(Math.random()*ks.length)]; }
+        cfg = {nose:pick(NOSES), body:pick(BODIES), material:pick(MATERIALS), engine:pick(ENGINES),
+               fins:pick(FINS), control:pick(CONTROLS), fuel:35+Math.floor(Math.random()*66),
+               color:Math.floor(Math.random()*COLORS.length), chute:Math.random()<0.8};
+      }
+      resetFlight(); refreshBuilder(); blip(520,0.07,0.05);
+    });
+    pr.appendChild(b);
+  });
+  document.getElementById("fuelSlider").addEventListener("input", function(e){
+    cfg.fuel = parseInt(e.target.value,10); refreshStats();
+  });
+  document.getElementById("chuteToggle").addEventListener("click", function(){
+    cfg.chute = !cfg.chute; refreshBuilder();
+  });
+}
+
+/* ================= Audio ================= */
+var AC = null, rumbleGain = null;
+function audio(){
+  if (!soundOn) return null;
+  try{
+    if (!AC){
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      var len = AC.sampleRate * 2;
+      var buf = AC.createBuffer(1, len, AC.sampleRate);
+      var data = buf.getChannelData(0);
+      var last = 0;
+      for (var i=0;i<len;i++){ var white = Math.random()*2-1; last = (last + 0.03*white)/1.03; data[i] = last*3.2; }
+      var src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+      var filt = AC.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = 420;
+      rumbleGain = AC.createGain(); rumbleGain.gain.value = 0;
+      src.connect(filt); filt.connect(rumbleGain); rumbleGain.connect(AC.destination);
+      src.start();
+    }
+    if (AC.state === "suspended") AC.resume();
+    return AC;
+  }catch(e){ return null; }
+}
+function blip(freq, dur, vol){
+  var ac = audio(); if (!ac) return;
+  var o = ac.createOscillator(), g = ac.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol || 0.06, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + (dur||0.12));
+  o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + (dur||0.12));
+}
+function boom(){
+  var ac = audio(); if (!ac) return;
+  var o = ac.createOscillator(), g = ac.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(90, ac.currentTime);
+  o.frequency.exponentialRampToValueAtTime(28, ac.currentTime + 0.7);
+  g.gain.setValueAtTime(0.35, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.8);
+  o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.85);
+}
+function setRumble(v){
+  if (rumbleGain && AC) rumbleGain.gain.setTargetAtTime(soundOn ? v : 0, AC.currentTime, 0.12);
+}
+document.getElementById("soundBtn").addEventListener("click", function(){
+  soundOn = !soundOn;
+  this.innerHTML = soundOn ? "&#128266;" : "&#128263;";
+  this.setAttribute("aria-pressed", soundOn ? "true":"false");
+  if (!soundOn) setRumble(0); else blip(700,0.08,0.05);
+});
+
+/* ================= Flight ================= */
+var flight = null;
+var particles = [];
+var clouds = [];
+var stars = [];
+for (var ci=0; ci<46; ci++) clouds.push({alt: 500 + Math.random()*9500, x:(Math.random()-0.5)*2600, s:0.6+Math.random()*1.5, drift:2+Math.random()*5});
+for (var si=0; si<170; si++) stars.push({x:Math.random(), y:Math.random(), r:Math.random()*1.6+0.4, tw:Math.random()*6.28});
+
+function newFlight(){
+  return {
+    phase:"build", c:JSON.parse(JSON.stringify(cfg)), d:null,
+    x:0, y:0, vx:0, vy:0, angle:0, angVel:0, fuel:0, fuelStart:1,
+    t:0, throttle:1, engineOn:false, chuteOut:false, aborted:false,
+    maxAlt:0, maxVel:0, maxG:0, liftoff:false, apogeeDone:false, landed:false,
+    countdown:0, shake:0, windSeed:Math.random()*100, log:[], flags:{}, warp:1,
+    steer:0, exploded:false, result:null
+  };
+}
+flight = newFlight();
+flight.d = derive(flight.c);
+flight.fuel = flight.d.fuelKg; flight.fuelStart = flight.d.fuelKg;
+
+function logEvent(txt){
+  flight.log.push({t:flight.t, txt:txt});
+}
+var bannerTimer = null;
+function banner(txt, hold){
+  var b = document.getElementById("banner");
+  b.textContent = txt; b.classList.add("show");
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function(){ b.classList.remove("show"); }, hold || 1900);
+}
+function syncThrottleUI(canThrottle){
+  var box = document.getElementById("throttleBox");
+  var slider = document.getElementById("throttle");
+  slider.disabled = !canThrottle;
+  box.style.opacity = canThrottle ? "1" : "0.45";
+  document.getElementById("throttleVal").textContent = canThrottle ? Math.round(flight.throttle*100)+"%" : "FULL";
+}
+function resetFlight(){
+  var warp = flight ? flight.warp : 1;
+  flight = newFlight(); flight.warp = warp;
+  flight.d = derive(flight.c);
+  flight.fuel = flight.d.fuelKg; flight.fuelStart = flight.d.fuelKg;
+  particles = [];
+  document.getElementById("launchBtn").disabled = false;
+  document.getElementById("launchBtn").textContent = "LAUNCH";
+  document.getElementById("throttle").value = 100;
+  syncThrottleUI(flight.d.eng.throttle);
+  setRumble(0); updateHUD();
+}
+function startLaunch(){
+  if (flight.phase === "flying" || flight.phase === "countdown") return;
+  audio();
+  var warp = flight.warp;
+  flight = newFlight(); flight.warp = warp;
+  flight.c = JSON.parse(JSON.stringify(cfg));
+  flight.d = derive(flight.c);
+  flight.fuel = flight.d.fuelKg; flight.fuelStart = flight.d.fuelKg;
+  flight.phase = "countdown"; flight.countdown = 3.2; flight.lastCount = 4;
+  particles = [];
+  document.getElementById("report").classList.remove("show");
+  var btn = document.getElementById("launchBtn");
+  btn.disabled = true; btn.textContent = "COUNTDOWN...";
+  syncThrottleUI(flight.d.eng.throttle);
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+function ignite(){
+  flight.phase = "flying"; flight.engineOn = true; flight.t = 0;
+  document.getElementById("launchBtn").textContent = "FLYING";
+  banner("IGNITION"); logEvent("Ignition, " + flight.d.eng.name + " burning " + flight.d.eng.fuel + ".");
+  flight.shake = 7; boom();
+}
+function milestone(key, txt, sub){
+  if (flight.flags[key]) return;
+  flight.flags[key] = true;
+  banner(txt); logEvent(sub || txt); blip(980, 0.14, 0.055);
+}
+function finishFlight(kind){
+  flight.phase = "done"; flight.landed = true; flight.engineOn = false;
+  setRumble(0);
+  var btn = document.getElementById("launchBtn");
+  btn.disabled = false; btn.textContent = "LAUNCH AGAIN";
+  var ap = flight.maxAlt;
+  var isBest = ap > bestAlt;
+  if (isBest){ bestAlt = ap; document.getElementById("bestAlt").textContent = fmtAlt(bestAlt); }
+  var landingBonus = kind==="soft" ? 600 : kind==="hard" ? 250 : 0;
+  var score = Math.round(ap/1000*140 + flight.maxVel/343*90 + landingBonus + flight.d.stab*2);
+  var grade, title, text;
+  if (kind === "pad") { grade="F"; title="Never left the pad"; text="Thrust could not beat gravity, so she burned fuel sitting still. Stronger engine, lighter body, or less fuel next time."; }
+  else if (kind === "crash") { grade = ap>50000?"B":ap>15000?"C":"D"; title="Spectacular crash"; text="She reached " + fmtAlt(ap) + " but came home way too fast. A parachute, or opening it earlier, turns this into a landing."; }
+  else if (kind === "hard") { grade = ap>60000?"A":"B"; title="Hard landing, she survived"; text="Apogee " + fmtAlt(ap) + " and a thump at the end. Steel or titanium shrug that off, carbon fiber does not."; }
+  else if (ap >= 100000) { grade="S"; title="You reached space"; text="Past the Karman line at 100 km and back down soft. That is a real spaceflight, pilot."; }
+  else if (ap >= 50000) { grade="A"; title="Nearly space"; text="Apogee " + fmtAlt(ap) + ", sky black above you. Squeeze out more delta-v and the Karman line is yours."; }
+  else if (ap >= 15000) { grade="B"; title="High flyer"; text="Apogee " + fmtAlt(ap) + ", above most clouds and weather. Less drag or more efficient fuel goes higher."; }
+  else if (ap >= 3000) { grade="C"; title="Solid hop"; text="Apogee " + fmtAlt(ap) + ". Try a pointier nose, bigger tank, or a more efficient engine."; }
+  else { grade="D"; title="Short hop"; text="Apogee " + fmtAlt(ap) + ". Check thrust to weight and stability in the flight computer, then go again."; }
+  if (isBest && ap > 100) text += " New personal best altitude.";
+  document.getElementById("gradeLetter").textContent = grade;
+  document.getElementById("reportTitle").textContent = title;
+  document.getElementById("reportText").textContent = text;
+  document.getElementById("repApogee").textContent = fmtAlt(ap);
+  document.getElementById("repSpeed").textContent = fmtNum(flight.maxVel*3.6) + " km/h";
+  document.getElementById("repScore").textContent = fmtNum(score);
+  document.getElementById("flightLog").innerHTML = flight.log.map(function(e){
+    return "<li><time>T+" + e.t.toFixed(1) + "s</time><span>" + e.txt + "</span></li>";
+  }).join("");
+  document.getElementById("report").classList.add("show");
+  banner(kind==="soft" ? "TOUCHDOWN" : kind==="hard" ? "HARD LANDING" : kind==="pad" ? "NO LIFTOFF" : "CRASH", 2400);
+}
+
+function stepFlight(dt){
+  var f = flight, d = f.d;
+  if (f.phase === "countdown"){
+    f.countdown -= dt;
+    var n = Math.ceil(f.countdown);
+    if (n !== f.lastCount && n >= 1 && n <= 3){ f.lastCount = n; banner(String(n), 750); blip(440,0.12,0.07); }
+    if (f.countdown <= 0) ignite();
+    return;
+  }
+  if (f.phase !== "flying") return;
+  f.t += dt;
+  var mass = d.dry + Math.max(0, f.fuel);
+  var speed = Math.hypot(f.vx, f.vy);
+  var rho = 1.225 * Math.exp(-Math.max(0,f.y)/8500);
+  var q = 0.5 * rho * speed * speed;
+
+  /* thrust */
+  var thrust = 0;
+  if (f.engineOn && f.fuel > 0 && !f.aborted){
+    var thr = d.eng.throttle ? f.throttle : 1;
+    thrust = d.eng.thrust * thr;
+    f.fuel -= d.burnRate * thr * dt;
+    if (f.fuel <= 0){
+      f.fuel = 0; f.engineOn = false;
+      if (f.liftoff) milestone("meco","ENGINE CUTOFF","Engine cutoff. Coasting on momentum now.");
+      else if (f.y <= 0.01){ finishFlight("pad"); return; }
+    }
+  }
+  /* steering authority: gimbal needs thrust, RCS and wheels always work */
+  var authority = d.ctl.power;
+  if (f.c.control === "gimbal" && thrust <= 0) authority = 0.08;
+  if (f.c.control === "fixed") authority = 0.12;
+  /* stability: fins bite harder in fast air, weak in thin air */
+  var aeroGrip = Math.min(1.6, q / 9000) * (d.stab - 42) / 58;
+  var restoring = -aeroGrip * 1.9 * Math.sin(f.angle);
+  if (f.c.control === "wheels" || f.c.control === "rcs") restoring += -0.55 * Math.sin(f.angle) * d.ctl.power;
+  /* wind and wobble disturbance, worse when unstable */
+  var gust = Math.sin(f.t*0.9 + f.windSeed) + 0.6*Math.sin(f.t*2.7 + f.windSeed*2);
+  var disturb = gust * 0.028 * Math.max(0, (62 - d.stab)) / 40 * Math.min(1, speed/160 + 0.15);
+  if (f.y > 25000) disturb *= 0.25;
+  var steerTorque = f.steer * authority * 1.55;
+  var angAcc = restoring + steerTorque + disturb - f.angVel * (0.55 + Math.max(0,aeroGrip)*0.8);
+  f.angVel += angAcc * dt;
+  f.angle += f.angVel * dt;
+  /* slow drift back upright under chute */
+  if (f.chuteOut){ f.angle += (0 - f.angle) * Math.min(1, dt*1.6); f.angVel *= 0.92; }
+
+  /* forces */
+  var tumble = Math.abs(Math.sin(f.angle));
+  var cdEff = d.cd * (1 + tumble*tumble*2.6);
+  var dragMag = q * cdEff * d.area;
+  if (f.chuteOut){ f.chuteT = (f.chuteT||0) + dt; dragMag += q * 260 * Math.min(1, f.chuteT/2.2); } /* canopy, inflates over ~2s */
+  var ax = 0, ay = -G;
+  if (speed > 0.01){ ax += -dragMag * (f.vx/speed) / mass; ay += -dragMag * (f.vy/speed) / mass; }
+  ax += thrust * Math.sin(f.angle) / mass;
+  ay += thrust * Math.cos(f.angle) / mass;
+  /* wind push near ground */
+  if (f.y < 6000) ax += gust * 0.35 * Math.exp(-f.y/2500);
+  var gForce = Math.hypot(ax, ay + G) / G;
+  if (f.liftoff && gForce > f.maxG) f.maxG = gForce;
+
+  var wasGrounded = f.y <= 0 && f.vy <= 0;
+  f.vx += ax*dt; f.vy += ay*dt;
+  if (wasGrounded && f.vy < 0){ f.vy = 0; f.vx *= 0.8; }
+  f.x += f.vx*dt; f.y += f.vy*dt;
+  if (f.y < 0) f.y = 0;
+
+  if (!f.liftoff && f.y > 1.2){
+    f.liftoff = true; banner("LIFTOFF"); logEvent("Liftoff. Thrust to weight " + d.twr.toFixed(2) + "."); f.shake = 9;
+  }
+  if (f.y > f.maxAlt) f.maxAlt = f.y;
+  if (speed > f.maxVel) f.maxVel = speed;
+
+  /* milestones */
+  var mach = speed / 343;
+  if (mach >= 1) milestone("mach1","MACH 1","Broke the sound barrier.");
+  if (f.y >= 10000) milestone("10k","10 KM","Above airliner cruising height.");
+  if (f.y >= 50000) milestone("50k","50 KM","Halfway to space. Sky is going black.");
+  if (f.y >= 100000) milestone("karman","SPACE. 100 KM","Crossed the Karman line. Welcome to space.");
+  if (f.liftoff && !f.apogeeDone && f.vy < 0 && f.y > 60){
+    f.apogeeDone = true;
+    milestone("apogee","APOGEE " + fmtAlt(f.maxAlt).toUpperCase(),"Apogee at " + fmtAlt(f.maxAlt) + ". Now the ride down.");
+  }
+  /* auto chute */
+  if (f.c.chute && !f.chuteOut && f.apogeeDone && f.y < 950 && f.vy < -12){
+    deployChute(true);
+  }
+  /* ground contact */
+  if (f.liftoff && f.y <= 0.05 && f.vy <= 0 && f.t > 2){
+    var impact = Math.abs(f.vy);
+    f.y = 0;
+    if (impact < 13.5){ logEvent("Touchdown at " + impact.toFixed(1) + " m/s. Soft landing."); finishFlight("soft"); }
+    else if (impact < 22){ logEvent("Hard touchdown at " + impact.toFixed(1) + " m/s."); f.shake = 10; finishFlight("hard"); }
+    else {
+      logEvent("Impact at " + impact.toFixed(0) + " m/s. That is a crater.");
+      f.exploded = true; f.shake = 16; boom(); spawnExplosion();
+      finishFlight("crash");
+    }
+    f.vy = 0; f.vx = 0;
+    return;
+  }
+  /* rumble + shake decay */
+  var rumble = thrust > 0 ? 0.16 + 0.3*(thrust/d.eng.thrust) * Math.exp(-f.y/30000) : 0;
+  setRumble(rumble);
+  f.shake = Math.max(0, f.shake - dt*14);
+  spawnExhaust(thrust);
+}
+function deployChute(auto){
+  var f = flight;
+  if (f.phase !== "flying" || f.chuteOut) return;
+  if (!f.c.chute){ if (!auto) banner("NO PARACHUTE FITTED", 1400); return; }
+  f.chuteOut = true; f.engineOn = false; f.chuteT = 0;
+  if (f.warp < 2){ f.warp = 2; var wb = document.getElementById("warpBtn"); wb.textContent = "2x speed"; wb.setAttribute("aria-pressed","true"); }
+  banner("PARACHUTE OUT");
+  logEvent((auto ? "Parachute auto deployed" : "Parachute deployed") + " at " + fmtAlt(f.y) + ".");
+  blip(760,0.12,0.06);
+}
+function cutEngine(){
+  var f = flight;
+  if (f.phase !== "flying" || !f.engineOn) return;
+  if (!f.d.eng.throttle){ banner("SOLID MOTOR. NO OFF SWITCH", 1600); return; }
+  f.aborted = true; f.engineOn = false;
+  banner("ENGINE CUT"); logEvent("Engine cut by pilot at " + fmtAlt(f.y) + ".");
+}
+
+/* particles in world meters */
+function spawnExhaust(thrust){
+  var f = flight;
+  if (thrust <= 0) return;
+  var n = f.y < 60 ? 7 : 3;
+  for (var i=0;i<n;i++){
+    var back = 6 + Math.random()*10;
+    var spread = (Math.random()-0.5) * (f.y < 60 ? 9 : 3.4);
+    var dirx = Math.sin(f.angle), diry = Math.cos(f.angle);
+    particles.push({
+      x: f.x - dirx*5 + (Math.random()-0.5)*1.2,
+      y: Math.max(0.2, f.y - diry*5),
+      vx: f.vx - dirx*back + spread*Math.cos(f.angle),
+      vy: f.vy - diry*back - spread*Math.sin(f.angle),
+      life: 0, maxLife: f.y < 120 ? 2.6+Math.random()*1.8 : 0.9+Math.random()*0.7,
+      smoke: f.y < 350, r: 2+Math.random()*3
+    });
+  }
+  if (particles.length > 900) particles.splice(0, particles.length - 900);
+}
+function spawnExplosion(){
+  for (var i=0;i<130;i++){
+    var a = Math.random()*Math.PI*2, sp = 6+Math.random()*46;
+    particles.push({x:flight.x, y:2, vx:Math.cos(a)*sp, vy:Math.abs(Math.sin(a))*sp*0.9,
+      life:0, maxLife:1.4+Math.random()*1.6, smoke:Math.random()<0.55, fire:true, r:3+Math.random()*5});
+  }
+}
+function stepParticles(dt){
+  for (var i=particles.length-1;i>=0;i--){
+    var p = particles[i]; p.life += dt;
+    if (p.life > p.maxLife){ particles.splice(i,1); continue; }
+    p.x += p.vx*dt; p.y += p.vy*dt;
+    p.vx *= (1 - dt*0.7); p.vy = p.vy*(1-dt*0.7) + (p.smoke ? dt*3.2 : -dt*9);
+    if (p.y < 0.3){ p.y = 0.3; p.vy = Math.abs(p.vy)*0.25; }
+  }
+}
+
+/* ================= HUD ================= */
+function updateHUD(){
+  var f = flight;
+  var speed = Math.hypot(f.vx, f.vy);
+  document.getElementById("hudAlt").innerHTML = fmtAlt(Math.max(0,f.y)).replace(/ (m|km)$/, ' <i>$1</i>');
+  document.getElementById("hudVel").innerHTML = fmtNum(speed*3.6) + " <i>km/h</i>";
+  document.getElementById("hudMach").textContent = (speed/343).toFixed(2);
+  document.getElementById("hudTime").innerHTML = "T+" + f.t.toFixed(1) + "<i>s</i>";
+  var pct = f.fuelStart > 0 ? Math.max(0, f.fuel/f.fuelStart*100) : 0;
+  document.getElementById("hudFuel").style.width = pct + "%";
+  document.getElementById("hudFuelKg").textContent = "· " + fmtNum(Math.max(0,f.fuel)) + " kg";
+}
+
+/* ================= Drawing ================= */
+var canvas = document.getElementById("scene");
+var ctx = canvas.getContext("2d");
+var camX = 0, viewAlt = 0, idleT = 0;
+function resize(){
+  var r = canvas.getBoundingClientRect();
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(r.width*dpr); canvas.height = Math.round(r.height*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+window.addEventListener("resize", resize);
+
+function lerp(a,b,t){ return a+(b-a)*t; }
+function mixColor(c1,c2,t){
+  return [Math.round(lerp(c1[0],c2[0],t)), Math.round(lerp(c1[1],c2[1],t)), Math.round(lerp(c1[2],c2[2],t))];
+}
+function rgb(c){ return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")"; }
+function skyColors(alt){
+  var stops = [
+    {a:0, top:[64,140,220], bot:[186,224,248]},
+    {a:9000, top:[38,92,190], bot:[140,190,238]},
+    {a:28000, top:[16,34,92], bot:[70,110,190]},
+    {a:60000, top:[4,8,32], bot:[26,44,96]},
+    {a:110000, top:[1,2,10], bot:[8,14,40]}
+  ];
+  for (var i=1;i<stops.length;i++){
+    if (alt <= stops[i].a){
+      var t = (alt - stops[i-1].a)/(stops[i].a - stops[i-1].a);
+      return {top:mixColor(stops[i-1].top, stops[i].top, t), bot:mixColor(stops[i-1].bot, stops[i].bot, t)};
+    }
+  }
+  var last = stops[stops.length-1];
+  return {top:last.top, bot:last.bot};
+}
+
+function drawRocket(cx, cy, hPx, c, d, opts){
+  var col = COLORS[c.color];
+  var wPx = hPx * (d.body.d / d.body.len) * 1.9;
+  wPx = Math.max(20, Math.min(64, wPx));
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(flight.angle);
+  var top = -hPx/2, bot = hPx/2;
+  var noseH = hPx * 0.24;
+  var bodyTop = top + noseH;
+
+  /* parachute */
+  if (flight.chuteOut && flight.phase !== "build"){
+    ctx.strokeStyle = "rgba(240,246,255,.85)"; ctx.lineWidth = 1.6;
+    var cw = wPx*3.1, cyTop = top - hPx*0.52;
+    [-cw/2, -cw/4, 0, cw/4, cw/2].forEach(function(x){
+      ctx.beginPath(); ctx.moveTo(x, cyTop + Math.abs(x)*0.34); ctx.lineTo(0, top+4); ctx.stroke();
+    });
+    ctx.beginPath();
+    ctx.arc(0, cyTop + cw*0.16, cw/2, Math.PI, 0);
+    ctx.quadraticCurveTo(0, cyTop + cw*0.05, -cw/2, cyTop + cw*0.16);
+    ctx.closePath();
+    ctx.fillStyle = col.trim; ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.fillStyle = col.body;
+    for (var s=-2;s<3;s+=2) ctx.fillRect(s*cw/5 - cw/10, cyTop - cw/2, cw/5, cw);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(10,25,50,.35)"; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+
+  /* fins */
+  if (c.fins !== "none"){
+    var finH = c.fins==="delta" ? hPx*0.30 : c.fins==="grid" ? hPx*0.15 : hPx*0.20;
+    var finW = c.fins==="delta" ? wPx*1.05 : c.fins==="grid" ? wPx*0.62 : wPx*0.72;
+    ctx.fillStyle = col.trim;
+    ctx.strokeStyle = "rgba(10,25,50,.3)"; ctx.lineWidth = 1.2;
+    [-1,1].forEach(function(side){
+      ctx.beginPath();
+      if (c.fins === "grid"){
+        var gx = side*(wPx/2 + finW*0.55), gy = bot - finH*0.9;
+        ctx.rect(gx - finW/2, gy - finH/2, finW, finH);
+        ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = "rgba(10,25,50,.45)";
+        for (var g=1; g<4; g++){
+          ctx.beginPath(); ctx.moveTo(gx-finW/2 + finW*g/4, gy-finH/2); ctx.lineTo(gx-finW/2 + finW*g/4, gy+finH/2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(gx-finW/2, gy-finH/2 + finH*g/4); ctx.lineTo(gx+finW/2, gy-finH/2 + finH*g/4); ctx.stroke();
+        }
+        ctx.strokeStyle = "rgba(10,25,50,.3)";
+      } else {
+        ctx.moveTo(side*wPx/2, bot - finH);
+        ctx.lineTo(side*(wPx/2 + finW), bot);
+        ctx.lineTo(side*wPx/2, bot);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    });
+  }
+
+  /* flame */
+  var thrusting = opts.thrusting;
+  if (thrusting){
+    var thr = d.eng.throttle ? flight.throttle : 1;
+    var fl = hPx * (0.55 + thr*0.75) * (0.9 + Math.random()*0.22);
+    var fw = wPx * (0.62 + Math.random()*0.1);
+    var grad = ctx.createLinearGradient(0, bot, 0, bot+fl);
+    grad.addColorStop(0, "rgba(255,255,240,.98)");
+    grad.addColorStop(0.25, "rgba(255,205,80,.95)");
+    grad.addColorStop(0.6, "rgba(255,110,25,.85)");
+    grad.addColorStop(1, "rgba(255,60,10,0)");
+    ctx.beginPath();
+    ctx.moveTo(-fw/2, bot+2);
+    ctx.quadraticCurveTo(-fw*0.32, bot+fl*0.55, 0, bot+fl);
+    ctx.quadraticCurveTo(fw*0.32, bot+fl*0.55, fw/2, bot+2);
+    ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+    /* mach diamonds */
+    ctx.fillStyle = "rgba(190,230,255,.75)";
+    for (var m=1;m<=3;m++){
+      var my = bot + fl*0.16*m;
+      ctx.beginPath(); ctx.ellipse(0, my, fw*0.16*(1-m*0.18), fl*0.045, 0, 0, Math.PI*2); ctx.fill();
+    }
+  }
+  /* RCS puffs */
+  if (flight.steer !== 0 && flight.phase==="flying" && (c.control==="rcs" || c.control==="wheels")){
+    ctx.fillStyle = "rgba(230,245,255,.8)";
+    var px = -flight.steer * (wPx/2 + 12);
+    ctx.beginPath(); ctx.ellipse(px, top + noseH + 8, 13, 6, 0, 0, Math.PI*2); ctx.fill();
+  }
+
+  /* body */
+  var bodyGrad = ctx.createLinearGradient(-wPx/2, 0, wPx/2, 0);
+  bodyGrad.addColorStop(0, shade(col.body, -34));
+  bodyGrad.addColorStop(0.32, col.body);
+  bodyGrad.addColorStop(0.55, shade(col.body, 42));
+  bodyGrad.addColorStop(1, shade(col.body, -40));
+  ctx.beginPath();
+  ctx.moveTo(-wPx/2, bot);
+  ctx.lineTo(-wPx/2, bodyTop);
+  if (c.nose === "pointed"){
+    ctx.quadraticCurveTo(-wPx/2, top + noseH*0.45, 0, top);
+    ctx.quadraticCurveTo(wPx/2, top + noseH*0.45, wPx/2, bodyTop);
+  } else if (c.nose === "rounded"){
+    ctx.arc(0, bodyTop, wPx/2, Math.PI, 0);
+  } else if (c.nose === "capsule"){
+    ctx.lineTo(-wPx*0.34, top + noseH*0.28);
+    ctx.quadraticCurveTo(0, top - 2, wPx*0.34, top + noseH*0.28);
+    ctx.lineTo(wPx/2, bodyTop);
+  } else { /* spike */
+    ctx.lineTo(-wPx*0.16, top + noseH*0.5);
+    ctx.lineTo(0, top - hPx*0.05);
+    ctx.lineTo(wPx*0.16, top + noseH*0.5);
+    ctx.lineTo(wPx/2, bodyTop);
+  }
+  ctx.lineTo(wPx/2, bot);
+  ctx.closePath();
+  ctx.fillStyle = bodyGrad; ctx.fill();
+  ctx.strokeStyle = "rgba(10,25,50,.35)"; ctx.lineWidth = 1.4; ctx.stroke();
+
+  /* trim stripes and window */
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = col.trim;
+  ctx.fillRect(-wPx/2, bodyTop + hPx*0.05, wPx, hPx*0.045);
+  ctx.fillRect(-wPx/2, bot - hPx*0.16, wPx, hPx*0.07);
+  /* fuel level window */
+  var fuelPct = flight.phase==="build" ? cfg.fuel/100 :
+    (flight.fuelStart>0 ? Math.max(0, flight.fuel/flight.fuelStart) : 0);
+  var tankTop = bodyTop + hPx*0.34, tankH = hPx*0.4;
+  ctx.fillStyle = "rgba(8,20,40,.34)";
+  roundRect(-wPx*0.26, tankTop, wPx*0.52, tankH, 5); ctx.fill();
+  ctx.fillStyle = "rgba(255,170,50,.92)";
+  var fh = tankH * fuelPct;
+  if (fh > 2){ roundRect(-wPx*0.26, tankTop + tankH - fh, wPx*0.52, fh, 5); ctx.fill(); }
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1;
+  roundRect(-wPx*0.26, tankTop, wPx*0.52, tankH, 5); ctx.stroke();
+  ctx.restore();
+  /* porthole */
+  ctx.beginPath(); ctx.arc(0, bodyTop + hPx*0.17, Math.max(5, wPx*0.19), 0, Math.PI*2);
+  ctx.fillStyle = "#bfe6ff"; ctx.fill();
+  ctx.strokeStyle = col.trim; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(-wPx*0.06, bodyTop + hPx*0.14, Math.max(2, wPx*0.06), 0, Math.PI*2);
+  ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fill();
+
+  /* engine nozzle */
+  ctx.beginPath();
+  ctx.moveTo(-wPx*0.22, bot);
+  ctx.lineTo(-wPx*0.36, bot + hPx*0.055);
+  ctx.lineTo(wPx*0.36, bot + hPx*0.055);
+  ctx.lineTo(wPx*0.22, bot);
+  ctx.closePath();
+  ctx.fillStyle = "#39445a"; ctx.fill();
+  ctx.strokeStyle = "rgba(10,25,50,.5)"; ctx.lineWidth = 1.2; ctx.stroke();
+
+  ctx.restore();
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function shade(hex, amt){
+  var n = parseInt(hex.slice(1), 16);
+  var r = Math.max(0, Math.min(255, (n>>16) + amt));
+  var g = Math.max(0, Math.min(255, ((n>>8)&255) + amt));
+  var b = Math.max(0, Math.min(255, (n&255) + amt));
+  return "rgb(" + r + "," + g + "," + b + ")";
+}
+
+function draw(){
+  var W = canvas.getBoundingClientRect().width;
+  var H = canvas.getBoundingClientRect().height;
+  if (!W || !H) return;
+  var f = flight;
+  var c = f.phase === "build" ? cfg : f.c;
+  var d = f.phase === "build" ? derive(cfg) : f.d;
+  var alt = Math.max(0, f.y);
+  viewAlt += (alt - viewAlt) * 0.08;
+  camX += (f.x - camX) * 0.06;
+
+  var sky = skyColors(viewAlt);
+  var grad = ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0, rgb(sky.top)); grad.addColorStop(1, rgb(sky.bot));
+  ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
+
+  /* stars */
+  var starA = Math.max(0, Math.min(1, (viewAlt - 14000)/26000));
+  if (starA > 0){
+    stars.forEach(function(s){
+      var tw = 0.65 + 0.35*Math.sin(idleT*2 + s.tw);
+      ctx.fillStyle = "rgba(255,255,255," + (starA*tw).toFixed(3) + ")";
+      ctx.beginPath(); ctx.arc(s.x*W, s.y*H, s.r, 0, Math.PI*2); ctx.fill();
+    });
+    /* moon */
+    ctx.fillStyle = "rgba(238,244,255," + (0.25+starA*0.75) + ")";
+    ctx.beginPath(); ctx.arc(W-64, 92, 21, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = rgb(sky.top);
+    ctx.beginPath(); ctx.arc(W-74, 86, 18, 0, Math.PI*2); ctx.fill();
+  } else {
+    /* sun */
+    var sunG = ctx.createRadialGradient(W-70, 78, 4, W-70, 78, 70);
+    sunG.addColorStop(0,"rgba(255,246,200,.95)"); sunG.addColorStop(0.35,"rgba(255,224,130,.55)"); sunG.addColorStop(1,"rgba(255,224,130,0)");
+    ctx.fillStyle = sunG; ctx.fillRect(W-150, 0, 150, 160);
+    ctx.fillStyle = "#fff3c4"; ctx.beginPath(); ctx.arc(W-70, 78, 24, 0, Math.PI*2); ctx.fill();
+  }
+
+  /* scale: meters per pixel grows with altitude */
+  var zoomT = Math.min(1, viewAlt/26000);
+  var pxPerM = lerp(H/36, H/420, Math.pow(zoomT, 0.7));
+  var rocketH = lerp(Math.min(235, H*0.46), 118, zoomT) * (d.body.len/9.4);
+  rocketH = Math.max(86, Math.min(262, rocketH));
+  var shakeX = f.shake ? (Math.random()-0.5)*f.shake : 0;
+  var shakeY = f.shake ? (Math.random()-0.5)*f.shake : 0;
+  var groundY = H - 44;
+  var rocketY;
+  if (f.phase === "build" || alt < 14) rocketY = groundY - rocketH/2 - 8;
+  else rocketY = Math.max(H*0.34, Math.min(groundY - rocketH/2 - 8, H*0.58 - Math.min(120, alt*pxPerM*0.2)));
+  var rocketX = W/2 + (f.x - camX)*pxPerM + shakeX;
+  rocketY += shakeY;
+  var worldGroundY = rocketY + rocketH/2 + 8 + alt*pxPerM;
+
+  /* altitude gridlines */
+  var steps = [100,250,500,1000,2500,5000,10000,25000,50000];
+  var step = steps[steps.length-1];
+  for (var i=0;i<steps.length;i++){ if (steps[i]*pxPerM > 74){ step = steps[i]; break; } }
+  ctx.font = "700 11px 'JetBrains Mono', monospace";
+  var firstLine = Math.max(step, Math.floor((alt - H/pxPerM)/step)*step);
+  for (var la = firstLine; la < alt + H/pxPerM; la += step){
+    var ly = rocketY + (alt - la)*pxPerM;
+    if (ly < 54 || ly > H-8) continue;
+    ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.setLineDash([5,7]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0,ly); ctx.lineTo(W,ly); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.fillText(fmtAlt(la), 10, ly - 5);
+  }
+  /* Karman line */
+  var ky = rocketY + (alt - 100000)*pxPerM;
+  if (ky > 40 && ky < H){
+    ctx.strokeStyle = "rgba(255,176,61,.9)"; ctx.lineWidth = 2; ctx.setLineDash([10,6]);
+    ctx.beginPath(); ctx.moveTo(0,ky); ctx.lineTo(W,ky); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#ffb03d"; ctx.font = "800 12px 'Outfit', sans-serif";
+    ctx.fillText("KARMAN LINE · EDGE OF SPACE · 100 KM", 12, ky - 8);
+  }
+
+  /* clouds */
+  clouds.forEach(function(cl){
+    var cxp = W/2 + (cl.x + idleT*cl.drift - camX)*pxPerM*0.85;
+    var cyp = rocketY + (alt - cl.alt)*pxPerM;
+    if (cyp < -90 || cyp > H+90 || cxp < -240 || cxp > W+240) return;
+    var fade = Math.max(0, 1 - Math.abs(alt - cl.alt)/9000);
+    var a = 0.32 + fade*0.55;
+    ctx.fillStyle = "rgba(255,255,255," + a.toFixed(3) + ")";
+    var s = cl.s * (26 + fade*30);
+    [[0,0,1.5,0.62],[-s*0.9,s*0.14,1.05,0.5],[s*0.95,s*0.16,1.1,0.52],[s*0.25,-s*0.3,0.95,0.55]].forEach(function(p){
+      ctx.beginPath(); ctx.ellipse(cxp+p[0], cyp+p[1], s*p[2], s*p[3], 0, 0, Math.PI*2); ctx.fill();
+    });
+  });
+
+  /* ground and pad */
+  if (worldGroundY < H + 160){
+    var gy = worldGroundY;
+    /* distant hills */
+    ctx.fillStyle = viewAlt > 6000 ? "rgba(70,110,80,.75)" : "#7db87a";
+    ctx.beginPath(); ctx.moveTo(0, gy);
+    for (var hx=0; hx<=W; hx+=40){
+      ctx.lineTo(hx, gy - 16 - 20*Math.abs(Math.sin((hx + camX*pxPerM*0.3)*0.011)));
+    }
+    ctx.lineTo(W, gy); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#4c9455"; ctx.fillRect(0, gy, W, H-gy+4);
+    ctx.fillStyle = "#3d7f47"; ctx.fillRect(0, gy, W, 7);
+    /* pad */
+    var padX = W/2 - camX*pxPerM;
+    ctx.fillStyle = "#8a94a6"; ctx.fillRect(padX-74, gy-9, 148, 10);
+    ctx.fillStyle = "#6b7589"; ctx.fillRect(padX-74, gy-9, 148, 3);
+    /* launch tower */
+    var tw = 15, th = Math.min(rocketH*1.12, 250);
+    ctx.strokeStyle = "#c2452d"; ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(padX-58, gy-8); ctx.lineTo(padX-58, gy-8-th);
+    ctx.moveTo(padX-58+tw, gy-8); ctx.lineTo(padX-58+tw, gy-8-th);
+    ctx.stroke();
+    ctx.lineWidth = 1.8; ctx.strokeStyle = "rgba(194,69,45,.8)";
+    for (var ty=0; ty<6; ty++){
+      var y1 = gy-8-th*ty/6, y2 = gy-8-th*(ty+1)/6;
+      ctx.beginPath(); ctx.moveTo(padX-58,y1); ctx.lineTo(padX-58+tw,y2);
+      ctx.moveTo(padX-58+tw,y1); ctx.lineTo(padX-58,y2); ctx.stroke();
+    }
+    ctx.fillStyle = "#c2452d"; ctx.fillRect(padX-62, gy-14-th, tw+8, 7);
+    /* crane arm to rocket */
+    if (alt < 26 && (f.phase === "build" || f.phase === "countdown")){
+      ctx.strokeStyle = "#8a94a6"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(padX-50, gy-8-th*0.72); ctx.lineTo(rocketX-16, rocketY-rocketH*0.2); ctx.stroke();
+    }
+    /* little buildings and trees */
+    ctx.fillStyle = "#d8dee9";
+    ctx.fillRect(padX+120, gy-34, 64, 34); ctx.fillRect(padX+196, gy-24, 44, 24);
+    ctx.fillStyle = "#7fb2dd";
+    for (var wy=0;wy<2;wy++) for (var wx=0;wx<3;wx++) ctx.fillRect(padX+130+wx*18, gy-27+wy*13, 10, 8);
+    ctx.fillStyle = "#2f6b3a";
+    [-260,-205,285,340,-330].forEach(function(off){
+      var tx = padX+off;
+      ctx.beginPath(); ctx.arc(tx, gy-17, 15, 0, Math.PI*2); ctx.fill();
+      ctx.fillRect(tx-2.5, gy-12, 5, 12);
+    });
+    /* flag */
+    ctx.strokeStyle = "#e8edf5"; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(padX+92, gy-8); ctx.lineTo(padX+92, gy-58); ctx.stroke();
+    ctx.fillStyle = "#ff6a1a";
+    ctx.beginPath(); ctx.moveTo(padX+92, gy-58);
+    ctx.quadraticCurveTo(padX+106, gy-54+Math.sin(idleT*6)*2.4, padX+120, gy-57);
+    ctx.lineTo(padX+92, gy-46); ctx.closePath(); ctx.fill();
+  } else if (viewAlt > 38000){
+    /* Earth limb glow far below */
+    var limb = ctx.createRadialGradient(W/2, H*1.85, H*0.7, W/2, H*1.85, H*1.55);
+    limb.addColorStop(0,"rgba(70,150,255,0)");
+    limb.addColorStop(0.82,"rgba(70,150,255,.28)");
+    limb.addColorStop(0.96,"rgba(130,200,255,.55)");
+    limb.addColorStop(1,"rgba(130,200,255,0)");
+    ctx.fillStyle = limb; ctx.fillRect(0,0,W,H);
+  }
+
+  /* particles */
+  particles.forEach(function(p){
+    var px = W/2 + (p.x - camX)*pxPerM;
+    var py = rocketY + (alt - p.y)*pxPerM + rocketH*0.42;
+    if (px < -60 || px > W+60 || py < -60 || py > H+80) return;
+    var lifeT = p.life / p.maxLife;
+    var r = p.r * (1 + lifeT*(p.smoke?7:2.4)) * (p.smoke?1.5:1);
+    if (p.fire && !p.smoke) ctx.fillStyle = "rgba(255," + Math.round(150-lifeT*110) + ",40," + (0.85*(1-lifeT)) + ")";
+    else if (p.smoke) ctx.fillStyle = "rgba(228,234,242," + (0.42*(1-lifeT)) + ")";
+    else ctx.fillStyle = "rgba(255,190,90," + (0.75*(1-lifeT)) + ")";
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI*2); ctx.fill();
+  });
+
+  /* speed lines */
+  var speed = Math.hypot(f.vx, f.vy);
+  if (f.phase==="flying" && speed > 260 && viewAlt < 30000){
+    ctx.strokeStyle = "rgba(255,255,255," + Math.min(0.4, speed/2200) + ")";
+    ctx.lineWidth = 2;
+    for (var sl=0; sl<9; sl++){
+      var sx = ((sl*173 + idleT*60) % W);
+      var sy = ((sl*97 + idleT*speed*1.4) % (H+120)) - 60;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - f.vx*0.03, sy + 34 + speed*0.03); ctx.stroke();
+    }
+  }
+
+  if (!f.exploded){
+    drawRocket(rocketX, rocketY, rocketH, c, d, {thrusting: f.phase==="flying" && f.engineOn && f.fuel>0});
+  } else {
+    /* wreckage */
+    ctx.fillStyle = "#39445a";
+    ctx.save(); ctx.translate(rocketX, worldGroundY-8); ctx.rotate(1.25);
+    ctx.fillRect(-13, -46, 26, 92); ctx.restore();
+    ctx.fillStyle = "rgba(40,44,54,.5)";
+    ctx.beginPath(); ctx.ellipse(rocketX, worldGroundY-2, 74, 11, 0, 0, Math.PI*2); ctx.fill();
+  }
+
+  /* tilt indicator */
+  if (f.phase === "flying"){
+    var ix = W-46, iy = W < 640 ? H-162 : H-96;
+    ctx.fillStyle = "rgba(6,14,30,.55)";
+    ctx.beginPath(); ctx.arc(ix, iy, 30, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = "rgba(170,205,255,.5)"; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.4)";
+    ctx.beginPath(); ctx.moveTo(ix-22,iy); ctx.lineTo(ix+22,iy); ctx.stroke();
+    ctx.save(); ctx.translate(ix,iy); ctx.rotate(f.angle);
+    ctx.fillStyle = Math.abs(f.angle) > 0.85 ? "#f87171" : "#ffb03d";
+    ctx.beginPath(); ctx.moveTo(0,-19); ctx.lineTo(6,12); ctx.lineTo(-6,12); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = "700 9.5px 'Outfit', sans-serif";
+    ctx.textAlign = "center"; ctx.fillText("TILT", ix, iy+42); ctx.textAlign = "left";
+  }
+}
+
+/* ================= Controls ================= */
+var keys = {};
+window.addEventListener("keydown", function(e){
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  }
+  keys[e.key.toLowerCase()] = true;
+  if (["arrowleft","arrowright","arrowup","arrowdown"," "].indexOf(e.key.toLowerCase()) >= 0) e.preventDefault();
+  if (e.key.toLowerCase() === "p") deployChute(false);
+  if (e.key.toLowerCase() === "x") cutEngine();
+  if (e.key === " " && flight.phase !== "flying" && flight.phase !== "countdown") startLaunch();
+});
+window.addEventListener("keyup", function(e){ keys[e.key.toLowerCase()] = false; });
+function holdButton(id, dir){
+  var b = document.getElementById(id);
+  function on(e){ e.preventDefault(); flight.steer = dir; }
+  function off(){ if (flight.steer === dir) flight.steer = 0; }
+  b.addEventListener("pointerdown", on);
+  b.addEventListener("pointerup", off);
+  b.addEventListener("pointerleave", off);
+  b.addEventListener("pointercancel", off);
+  b.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+}
+holdButton("steerL", -1); holdButton("steerR", 1);
+document.getElementById("throttle").addEventListener("input", function(e){
+  flight.throttle = parseInt(e.target.value,10)/100;
+  syncThrottleUI(flight.d.eng.throttle);
+});
+document.getElementById("launchBtn").addEventListener("click", startLaunch);
+document.getElementById("resetBtn").addEventListener("click", function(){
+  resetFlight(); document.getElementById("report").classList.remove("show");
+  banner("BACK ON THE PAD", 1200);
+});
+document.getElementById("chuteBtn").addEventListener("click", function(){ deployChute(false); });
+document.getElementById("abortBtn").addEventListener("click", cutEngine);
+document.getElementById("warpBtn").addEventListener("click", function(){
+  flight.warp = flight.warp === 1 ? 2 : flight.warp === 2 ? 4 : 1;
+  this.textContent = flight.warp + "x speed";
+  this.setAttribute("aria-pressed", flight.warp > 1 ? "true":"false");
+});
+
+/* ================= Main loop ================= */
+var lastTs = performance.now();
+function loop(ts){
+  var dtReal = Math.min(0.05, (ts - lastTs)/1000);
+  lastTs = ts;
+  idleT += dtReal;
+  /* keyboard steering and throttle */
+  var steerKey = 0;
+  if (keys["a"] || keys["arrowleft"]) steerKey -= 1;
+  if (keys["d"] || keys["arrowright"]) steerKey += 1;
+  if (steerKey !== 0) flight.steer = steerKey;
+  else if (!keys["a"] && !keys["d"] && !document.querySelector(".steer button:active")) {
+    if (flight.steer !== 0 && steerKey === 0 && !pointerSteering) flight.steer = 0;
+  }
+  if ((keys["w"] || keys["arrowup"]) && flight.d.eng.throttle){
+    flight.throttle = Math.min(1, flight.throttle + dtReal*0.7);
+    document.getElementById("throttle").value = Math.round(flight.throttle*100);
+    syncThrottleUI(true);
+  }
+  if ((keys["s"] || keys["arrowdown"]) && flight.d.eng.throttle){
+    flight.throttle = Math.max(0.35, flight.throttle - dtReal*0.7);
+    document.getElementById("throttle").value = Math.round(flight.throttle*100);
+    syncThrottleUI(true);
+  }
+  /* physics substeps, sim runs a touch fast so flights stay snappy */
+  var simDt = dtReal * 1.55 * flight.warp;
+  var steps = Math.max(1, Math.ceil(simDt / 0.016));
+  var h = simDt / steps;
+  for (var i=0;i<steps;i++) stepFlight(h);
+  stepParticles(simDt);
+  draw();
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+var pointerSteering = false;
+document.querySelectorAll(".steer button").forEach(function(b){
+  b.addEventListener("pointerdown", function(){ pointerSteering = true; });
+  ["pointerup","pointerleave","pointercancel"].forEach(function(ev){
+    b.addEventListener(ev, function(){ pointerSteering = false; });
+  });
+});
+
+/* ================= Init ================= */
+initBuilder();
+refreshBuilder();
+resetFlight();
+resize();
+setTimeout(resize, 60);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
