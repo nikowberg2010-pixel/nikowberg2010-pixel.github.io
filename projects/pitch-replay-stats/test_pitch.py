@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 24
+    assert result["version"] == 25
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 24
+    assert VERSION == 25
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 24
+    assert VERSION == 25
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 24
+    assert VERSION == 25
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 24
+    assert demo["version"] == 25
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 24
+    assert VERSION == 25
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,6 +644,90 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 24
+    assert demo["version"] == 25
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
+
+
+def test_pass_completion_by_third_synthetic():
+    from app import pass_completion_by_third, VERSION
+    assert VERSION == 25
+    def ev(team, start_x, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [start_x, 34]},
+                         {"ball": [start_x + 5, 34]}]}
+    events = []
+    # Team 0: tidy starting low, wasteful starting high.
+    events += [ev(0, 20)] * 8 + [ev(0, 20, "intercepted")] * 2
+    events += [ev(0, 50)] * 6 + [ev(0, 50, "intercepted")] * 2
+    events += [ev(0, 80)] * 2 + [ev(0, 80, "intercepted")] * 3
+    # Team 1: the mirror image, better starting high.
+    events += [ev(1, 20), ev(1, 20, "intercepted")]
+    events += [ev(1, 50)] * 4 + [ev(1, 50, "intercepted")]
+    events += [ev(1, 80)] * 6 + [ev(1, 80, "intercepted")] * 2
+    events += [ev(0, 20, "unknown"), ev(1, 80, "unknown")]
+    out = pass_completion_by_third(events)
+    # Unknown outcomes are excluded, never guessed, so attempted
+    # is 38 known outcome passes, not 40 transfers.
+    assert out["attempted"] == 38 and out["unknown_excluded"] == 2
+    assert out["completed"] == 27 and out["intercepted"] == 11
+    assert out["completion_pct"] == 71.1
+    assert out["low_x_attempted"] == 12
+    assert out["low_x_share_pct"] == 31.6
+    assert out["low_x_completion_pct"] == 75.0
+    assert out["middle_attempted"] == 13
+    assert out["middle_completion_pct"] == 76.9
+    assert out["high_x_attempted"] == 13
+    assert out["high_x_completion_pct"] == 61.5
+    assert out["high_minus_low_completion_pct_points"] == -13.5
+    team0, team1 = out["teams"]
+    # Team 0 completes 80.0 percent starting in the low x third
+    # but only 40.0 starting high, a minus 40.0 point gap the
+    # overall 69.6 percent hides. Team 1 runs the other way.
+    assert team0["attempted"] == 23 and team0["completion_pct"] == 69.6
+    assert team0["low_x_completion_pct"] == 80.0
+    assert team0["middle_completion_pct"] == 75.0
+    assert team0["high_x_completion_pct"] == 40.0
+    assert team0["high_minus_low_completion_pct_points"] == -40.0
+    assert team1["attempted"] == 15 and team1["completion_pct"] == 73.3
+    assert team1["low_x_completion_pct"] == 50.0
+    assert team1["high_x_completion_pct"] == 75.0
+    assert team1["high_minus_low_completion_pct_points"] == 25.0
+    # Team 1 low x is two attempts, a small sample, and says so.
+    thirds1 = {t["third"]: t for t in team1["thirds"]}
+    assert thirds1["low_x"]["small_sample"] is True
+    assert thirds1["high_x"]["small_sample"] is False
+    # Bands are pitch x only, never defensive or final.
+    assert "defensive or" in out["note"] and "small sample" in out["note"]
+
+
+def test_pass_completion_by_third_edges():
+    from app import pass_completion_by_third, demo_result
+    def ev(team, start_x, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [start_x, 34]},
+                         {"ball": [start_x + 5, 34]}]}
+    # Band edges match v15: exactly 35 m starts in the middle
+    # third, exactly 70 m in the high x third. Unknown team
+    # counts overall only, malformed passes are skipped.
+    out = pass_completion_by_third([
+        ev(0, 34.9), ev(0, 35), ev(0, 70), ev(None, 10),
+        {"outcome": "completed", "from_team": 0, "path": []},
+        {"outcome": "intercepted", "from_team": 0,
+         "path": [{"ball": [float("nan"), 34]}, {"ball": [40, 34]}]},
+    ])
+    thirds = {t["third"]: t for t in out["thirds"]}
+    assert out["attempted"] == 4
+    assert thirds["low_x"]["attempted"] == 2
+    assert thirds["middle"]["attempted"] == 1
+    assert thirds["high_x"]["attempted"] == 1
+    assert out["teams"][0]["attempted"] == 3
+    empty = pass_completion_by_third([])
+    assert empty["attempted"] == 0 and empty["completion_pct"] is None
+    assert empty["high_minus_low_completion_pct_points"] is None
+    assert all(t["completion_pct"] is None for t in empty["thirds"])
+    # The demo result carries the new stat end to end.
+    demo = demo_result()
+    assert demo["version"] == 25
+    assert "pass_completion_by_third" in demo
+    assert demo["pass_completion_by_third"]["attempted"] >= 0

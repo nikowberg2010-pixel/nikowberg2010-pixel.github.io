@@ -536,3 +536,50 @@ def test_track_carries_orbital_velocity_energy(monkeypatch):
     # The circular estimate sits beside the SGP4 speed, close to it
     # for a near circular orbit but not pretending to be it.
     assert abs(current['orbital_velocity_kmh']-current['speed_kmh'])<100
+
+def test_nodal_regression_iss_sample_tle():
+    import app, pytest
+    # Synthetic check on the sample ISS TLE (inclination 51.64 deg,
+    # mean motion 15.49560532 rev per day): first order J2 nodal
+    # regression is about minus 4.95 deg per day westward, so the
+    # orbit plane makes a full rotation in about 72.7 days.
+    r=app.nodal_regression_estimate(app.SAMPLE_TLE[1])
+    assert r['nodal_regression_deg_per_day']==-4.95
+    assert r['orbit_plane_direction']=='westward'
+    assert r['orbit_plane_rotation_days']==72.7
+    assert r['sun_sync_target_deg_per_day']==0.9856
+    assert 'westward nodal regression' in r['nodal_regression_verdict']
+    # Equatorial orbit regresses fastest, polar orbit plane is fixed,
+    # and a retrograde orbit near 98.7 deg at weather satellite
+    # altitude precesses east near the sun synchronous rate. These
+    # lines are synthetic, built only to carry the columns read here.
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f}   0.0000   0.0000 {mm:11.8f}    10"
+    eq=app.nodal_regression_estimate(line2(0,0,15.51322767))
+    assert eq['nodal_regression_deg_per_day']==-8.0
+    polar=app.nodal_regression_estimate(line2(90,0,15.51322767))
+    assert abs(polar['nodal_regression_deg_per_day'])<0.01
+    assert polar['orbit_plane_rotation_days'] is None
+    assert polar['orbit_plane_direction']=='nearly fixed'
+    sunsync=app.nodal_regression_estimate(line2(98.7,0,14.14838094))
+    assert sunsync['nodal_regression_deg_per_day']==0.98
+    assert 'sun synchronous' in sunsync['nodal_regression_verdict']
+    # Higher orbit, slower regression: cos and mean motion both shrink
+    # the rate, so a geostationary style line barely moves.
+    geo=app.nodal_regression_estimate(line2(0,0,1.00273791))
+    assert abs(geo['nodal_regression_deg_per_day'])<0.02
+    with pytest.raises(ValueError):
+        app.nodal_regression_estimate('not a tle line')
+    with pytest.raises(ValueError):
+        app.nodal_regression_estimate(line2(200,0,15.0))
+
+def test_track_carries_nodal_regression(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    expected=app.nodal_regression_estimate(app.SAMPLE_TLE[1])
+    assert current['nodal_regression_deg_per_day']==expected['nodal_regression_deg_per_day']==-4.95
+    assert current['orbit_plane_rotation_days']==72.7
+    assert current['nodal_regression_verdict']

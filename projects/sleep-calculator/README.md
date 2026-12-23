@@ -33,7 +33,12 @@ hide a short typical night. The social jetlag readout also breaks
 the weekend midpoint shift into its bedtime and wake time halves,
 so it is clear whether a later weekend clock comes from staying
 up later, sleeping in later, or both, with the change in time in
-bed. Planning summary only, not medical advice.
+bed. It also reports target streaks: the longest run of consecutive
+nights meeting the target, the longest run under it, and the streak
+ending on the latest logged night, with a missing date breaking a
+run, so short nights in a block read differently from short nights
+scattered between full ones. Descriptive only. Planning summary
+only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -41,9 +46,18 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.11.0
+Version: 1.12.0
 
 Changelog:
+- 2026-12-23 (1.12.0): Sleep log now reports target streaks: the
+  longest run of consecutive calendar nights meeting the target,
+  the longest run under it, each with start and end dates, and the
+  streak ending on the latest logged night, with a plain verdict
+  on whether short nights come in a block or are scattered. A
+  missing date breaks a run, a night exactly on target counts as
+  meeting it, and ties keep the earliest run. Needs at least 3
+  nights. Descriptive only, planning summary only, not a medical
+  measure.
 - 2026-12-23 (1.11.0): The social jetlag readout now breaks the
   weekday against weekend sleep midpoint shift into its two
   halves. Typical bedtime and wake time are averaged on the 24
@@ -127,3 +141,4 @@ Dec 23 update: bedtime regularity in the sleep log, with typical bedtime, swing 
 Dec 23 update: core sleep window in the sleep log, the stretch every timed night shares, across midnight. Planning summary only, not a medical measure.
 Dec 23 update: sleep duration distribution in the sleep log, with median night, quartiles, and hour bands so a long catch up night cannot hide a short typical night. Planning summary only, not a medical measure.
 Dec 23 update: social jetlag breakdown splitting the weekend midpoint shift into bedtime and wake time halves across midnight, naming what drives the shift. Descriptive only, planning summary only, not a medical measure.
+Dec 23 update: target streaks in the sleep log, longest runs of nights meeting and missing the target plus the current streak, with missing dates breaking a run. Descriptive only, planning summary only, not a medical measure.

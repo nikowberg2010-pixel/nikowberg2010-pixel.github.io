@@ -446,3 +446,54 @@ def test_endurance_edge_cases():
         endurance_estimate(3.05, 28, drivetrain_efficiency=1.5)
     with pytest.raises(ValueError):
         analyse(battery_wh=-5)
+
+
+def test_stall_speed_variants_default():
+    from physics import stall_speed_variants
+    r = analyse()
+    variants = r["stall_speed_variants"]
+    # Default mass 3.05 kg, bottle 0.5 kg. Synthetic check: stall
+    # speed follows sqrt(weight), so 2.55, 3.05, 3.55 and 4.05 kg
+    # give 28.9, 31.6, 34.1 and 36.5 km/h.
+    assert [v["label"] for v in variants] == [
+        "one bottle less", "current weight",
+        "one bottle more", "two bottles more"]
+    assert [v["mass_kg"] for v in variants] == [2.55, 3.05, 3.55, 4.05]
+    assert [v["stall_kmh"] for v in variants] == [28.9, 31.6, 34.1, 36.5]
+    assert [v["stall_change_pct"] for v in variants] == [-8.6, 0.0, 7.9, 15.2]
+    # Current variant matches the headline stall speed, and liftoff
+    # and approach keep their 1.15 and 1.3 margins at every weight.
+    assert variants[1]["stall_kmh"] == r["stall_kmh"]
+    for v in variants:
+        assert v["liftoff_kmh"] == pytest.approx(1.15 * v["stall_kmh"], abs=0.15)
+        assert v["approach_kmh"] == pytest.approx(1.3 * v["stall_kmh"], abs=0.15)
+    assert variants[2]["liftoff_kmh"] == 39.3
+    assert variants[2]["approach_kmh"] == 44.4
+    assert "7.9 percent" in r["stall_weight_verdict"]
+    # Direct call agrees with analyse at the same weight.
+    direct = stall_speed_variants(3.05, bottle_kg=0.5)
+    assert direct["stall_speed_variants"] == variants
+
+
+def test_stall_speed_variants_scaling_and_edges():
+    from physics import stall_speed_variants
+    # Square root scaling: quadrupling mass exactly doubles stall
+    # speed, doubling mass raises it about 41 percent, not 100.
+    base = stall_speed_variants(2.0, bottle_kg=2.0)["stall_speed_variants"]
+    by_mass = {v["mass_kg"]: v for v in base}
+    assert by_mass[4.0]["stall_kmh"] == pytest.approx(
+        1.414 * by_mass[2.0]["stall_kmh"], abs=0.2)
+    assert by_mass[4.0]["stall_change_pct"] == pytest.approx(41.4, abs=0.1)
+    # Zero bottle weight collapses to the current weight only, and a
+    # bottle heavier than the aircraft drops the impossible variant
+    # instead of reporting a negative mass.
+    assert len(stall_speed_variants(3.05, bottle_kg=0)["stall_speed_variants"]) == 1
+    light = stall_speed_variants(0.4, bottle_kg=0.5)["stall_speed_variants"]
+    assert all(v["mass_kg"] > 0 for v in light)
+    assert light[0]["label"] == "current weight"
+    # Heavier setup through analyse shifts every variant up.
+    heavy = analyse(bottles=4)
+    assert heavy["stall_speed_variants"][1]["stall_kmh"] == heavy["stall_kmh"] == 36.5
+    for args in [(0,), (-1,), (3.05, -0.5), (float("nan"),)]:
+        with pytest.raises(ValueError):
+            stall_speed_variants(*args)

@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 14.
+// Air Writing recognizer and pen tracking, version 15.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -1096,6 +1096,86 @@
       verdict: verdict, label: label };
   }
 
+  // Letter spacing variability across a word (v15). Spacing fit
+  // (v10) names the single tightest or widest gap and spacing
+  // trend (v13) whether gaps steadily close or open, but neither
+  // says whether the gaps jump around from letter to letter, a
+  // tight gap then a wide gap then a tight gap, with no steady
+  // trend. That uneven rhythm is where a wide gap can read as a
+  // space and the next tight gap can merge two letters in the
+  // same word. Input is the segmentBoxes list from recognizeWord
+  // in drawing order. Each gap is the next letter left edge minus
+  // this letter right edge, as a percent of the median letter
+  // height so the reading holds at any size. The spread is the
+  // range and the population standard deviation of those gap
+  // percents, plus how often the gap direction flips. A range of
+  // 40 percent of a letter height or more, or a standard
+  // deviation of 15 percent or more, earns an uneven callout.
+  // Needs at least 5 letters, so at least 4 gaps, since fewer
+  // gaps make variability out of almost anything. The cutoffs are
+  // a heuristic, not a measured accuracy score.
+  function letterSpacingVariability(boxes) {
+    var clean = (Array.isArray(boxes) ? boxes : []).filter(function (b) {
+      return b && typeof b.minX === "number" && typeof b.maxX === "number" &&
+        typeof b.minY === "number" && typeof b.maxY === "number" &&
+        isFinite(b.minX) && isFinite(b.maxX) &&
+        isFinite(b.minY) && isFinite(b.maxY) && b.maxY > b.minY;
+    });
+    if (clean.length < 5)
+      return { letters: clean.length, medianHeight: null, gapsPct: [],
+        meanGapPct: null, medianGapPct: null, minGapPct: null,
+        maxGapPct: null, rangePct: null, stdDevPct: null,
+        alternations: null, verdict: "too few letters",
+        label: "Write at least 5 letters before letter spacing " +
+          "variability can be judged." };
+    var heights = clean.map(function (b) { return b.maxY - b.minY; })
+      .sort(function (a, b) { return a - b; });
+    var midH = Math.floor(heights.length / 2);
+    var medianHeight = heights.length % 2 ? heights[midH]
+      : (heights[midH - 1] + heights[midH]) / 2;
+    var gapsPct = [];
+    for (var i = 0; i + 1 < clean.length; i++)
+      gapsPct.push(Math.round((clean[i + 1].minX - clean[i].maxX) /
+        medianHeight * 1000) / 10);
+    var n = gapsPct.length;
+    var mean = gapsPct.reduce(function (a, g) { return a + g; }, 0) / n;
+    var sorted = gapsPct.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(n / 2);
+    var medianGap = n % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    var variance = gapsPct.reduce(function (a, g) {
+      return a + (g - mean) * (g - mean); }, 0) / n;
+    var stdDev = Math.sqrt(variance);
+    var range = sorted[n - 1] - sorted[0];
+    var alternations = 0, lastSign = 0;
+    for (var j = 1; j < n; j++) {
+      var sign = Math.sign(gapsPct[j] - gapsPct[j - 1]);
+      if (sign && lastSign && sign !== lastSign) alternations++;
+      if (sign) lastSign = sign;
+    }
+    var rangePct = Math.round(range * 10) / 10;
+    var stdDevPct = Math.round(stdDev * 10) / 10;
+    var verdict = (rangePct >= 40 || stdDevPct >= 15)
+      ? "spacing uneven" : "spacing even";
+    var label = verdict === "spacing uneven"
+      ? "Your letter spacing is uneven, gaps run from " + sorted[0] +
+        " to " + sorted[n - 1] + " percent of a letter height " +
+        "across the word. Keep one steady gap, a wide gap can " +
+        "look like a space and a tight one can merge letters. " +
+        "Heuristic, not an accuracy score."
+      : "Letter spacing looks even, gaps run from " + sorted[0] +
+        " to " + sorted[n - 1] + " percent of a letter height " +
+        "across " + clean.length + " letters.";
+    return { letters: clean.length,
+      medianHeight: Math.round(medianHeight * 10) / 10,
+      gapsPct: gapsPct,
+      meanGapPct: Math.round(mean * 10) / 10,
+      medianGapPct: Math.round(medianGap * 10) / 10,
+      minGapPct: sorted[0], maxGapPct: sorted[n - 1],
+      rangePct: rangePct, stdDevPct: stdDevPct,
+      alternations: alternations,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1423,11 +1503,12 @@
     baselineDrift: baselineDrift, letterHeightTrend: letterHeightTrend,
     letterSpacingTrend: letterSpacingTrend,
     letterAspectTrend: letterAspectTrend,
+    letterSpacingVariability: letterSpacingVariability,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 14
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 15
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

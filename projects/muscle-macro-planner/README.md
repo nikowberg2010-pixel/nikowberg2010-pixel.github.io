@@ -36,8 +36,14 @@ It also checks protein meal by meal against a rough general
 target of about 0.4 g per kg of body weight per meal, with the
 gap for each meal, how many meals meet it, and the extra protein
 every meal hitting it would take, so adding meals spreading the
-same daily protein too thin is visible. General information
-only, not medical advice.
+same daily protein too thin is visible. It also estimates leucine
+per meal, assuming leucine is about 8 percent of protein, with the
+smallest meal also shown across a 6.5 to 10 percent source range
+because the real amount depends on the foods eaten, and compares
+each meal with a rough general reference point of about 2.5 g a
+meal from adult research. That reference is not a requirement and
+not a target proven for teenagers. General information only, not
+medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -51,9 +57,21 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.11.0
+Version: 1.12.0
 
 Changelog:
+- 2026-12-23 (1.12.0): Added a leucine estimate per meal. It
+  assumes leucine is about 8 percent of protein, a rough figure
+  for mixed animal protein sources, and gives the estimate for
+  every meal, the daily and average per meal amounts, and how
+  many meals reach a rough general reference point of about
+  2.5 g a meal from adult research. The smallest meal is also
+  shown across a 6.5 to 10 percent range, since many plant
+  sources run lower and whey runs higher, so the source
+  uncertainty stays visible. It shows in the results and the CSV
+  export. The reference point is not a requirement and not a
+  target proven for teenagers, and the daily protein total
+  matters more. General information only, not medical advice.
 - 2026-12-23 (1.11.0): Added a per meal protein target check.
   Each meal in the split is checked against a rough general
   target of about 0.4 g of protein per kg of body weight per
@@ -142,3 +160,4 @@ Dec 23 update: rate of change verdict as a percent of body weight per week again
 Dec 23 update: activity level sensitivity check pricing the same plan at every activity level, with the one step swing as the uncertainty band. General information only, not medical advice.
 Dec 23 update: weekly grocery scale readout with weekly totals at 7 times the daily plan and rough food equivalents for scale only, not a shopping list. General information only, not medical advice.
 Dec 23 update: per meal protein target check against about 0.4 g per kg per meal, with the gap for each meal and the extra protein every meal hitting it would take. General information only, not medical advice.
+Dec 23 update: leucine estimate per meal at an assumed 8 percent of protein, with a 6.5 to 10 percent source range and a rough 2.5 g general reference point that is not a requirement. General information only, not medical advice.

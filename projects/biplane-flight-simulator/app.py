@@ -39,7 +39,12 @@ lift to drag speed, endurance speed is the minimum power speed capped
 at 1.15 x stall because the true minimum power speed sits below stall
 for this draggy airframe. Wind, climbs, turns, takeoff and landing
 spend energy the estimate does not charge for, so treat it as an
-upper bound.</p>
+upper bound. Stall speed at nearby payload weights (one bottle less,
+current, one and two bottles more) shows stall, liftoff at 1.15 x
+stall and approach at 1.3 x stall speeds side by side, because stall
+speed follows the square root of weight and every margin speed rises
+with it. Estimate only: sea level air, fixed CLmax, no trim or CG
+change from the payload shift.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

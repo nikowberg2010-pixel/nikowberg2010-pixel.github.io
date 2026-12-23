@@ -698,6 +698,78 @@ function descentTrend(reps) {
     verdict: verdict, label: label };
 }
 
+// Rep duration variability trend across a set (v15). Consistency
+// (v5) gives one variation number for the whole set and tempo trend
+// (v8) says whether reps drift slower or faster, but neither says
+// whether timing gets erratic late: a set can hold the same average
+// tempo while the last reps swing between rushed and grinding. This
+// compares the coefficient of variation of rep duration (tempoSec)
+// in the first half with the second half, and names the rep furthest
+// from the set average. A second half variation at least 10
+// percentage points higher reads as more variable, at least 10
+// points lower as steadier. Needs at least 6 reps with tempo data
+// so each half has 3, middle rep of an odd set sits out both
+// halves. The cutoffs are a plain heuristic on 2D video timing, not
+// a CFA judge and not medical advice.
+function durationVariabilityTrend(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.tempoSec === "number" && r.tempoSec > 0; });
+  if (rows.length < 6)
+    return { reps: rows.length, firstHalfTempoSec: null,
+      secondHalfTempoSec: null, firstHalfCvPct: null,
+      secondHalfCvPct: null, cvChangePp: null,
+      outlierRep: null, outlierTempoSec: null,
+      verdict: "too-few-reps",
+      label: "Too few reps with tempo data to judge duration " +
+        "variability trend, need at least 6 reps" };
+  function stats(list) {
+    var mean = list.reduce(function (a, r) {
+      return a + r.tempoSec; }, 0) / list.length;
+    var sd = Math.sqrt(list.reduce(function (a, r) {
+      return a + (r.tempoSec - mean) * (r.tempoSec - mean);
+    }, 0) / list.length);
+    return { mean: Math.round(mean * 100) / 100,
+             cvPct: Math.round(sd / mean * 1000) / 10 };
+  }
+  var half = Math.floor(rows.length / 2);
+  var first = stats(rows.slice(0, half));
+  var second = stats(rows.slice(rows.length - half));
+  var changePp = Math.round((second.cvPct - first.cvPct) * 10) / 10;
+  var overallMean = rows.reduce(function (a, r) {
+    return a + r.tempoSec; }, 0) / rows.length;
+  var outlier = rows[0];
+  rows.forEach(function (r) {
+    if (Math.abs(r.tempoSec - overallMean) >
+        Math.abs(outlier.tempoSec - overallMean)) outlier = r; });
+  var outlierRep = typeof outlier.n === "number"
+    ? outlier.n : reps.indexOf(outlier) + 1;
+  var verdict = changePp >= 10 ? "more-variable"
+    : changePp <= -10 ? "steadier" : "holding";
+  var detail = "second half rep times vary " + second.cvPct +
+    " percent around their average against " + first.cvPct +
+    " percent in the first half (" +
+    (changePp >= 0 ? "up " + changePp : "down " + Math.abs(changePp)) +
+    " percentage points), average tempo " + first.mean +
+    " seconds in the first half and " + second.mean +
+    " in the second, rep " + outlierRep +
+    " furthest from the set average at " + outlier.tempoSec +
+    " seconds";
+  var label = verdict === "more-variable"
+    ? "Rep timing getting more variable as the set goes on, " +
+      detail + ", rushed and grinding reps mixed together usually " +
+      "means the set is past repeatable, rest or end it"
+    : verdict === "steadier"
+      ? "Rep timing getting steadier as the set goes on, " + detail +
+        ", you settled into a rhythm"
+      : "Rep timing variability holding through the set, " + detail;
+  return { reps: rows.length, firstHalfTempoSec: first.mean,
+    secondHalfTempoSec: second.mean, firstHalfCvPct: first.cvPct,
+    secondHalfCvPct: second.cvPct, cvChangePp: changePp,
+    outlierRep: outlierRep, outlierTempoSec: outlier.tempoSec,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -715,6 +787,7 @@ function summarizeSet(reps, partials, exercise) {
     symmetryTrend: symmetryTrend([]),
     postureTrend: postureTrend([], exercise),
     descentTrend: descentTrend([]),
+    durationVariabilityTrend: durationVariabilityTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -778,6 +851,7 @@ function summarizeSet(reps, partials, exercise) {
     symmetryTrend: symmetryTrend(reps),
     postureTrend: postureTrend(reps, exercise),
     descentTrend: descentTrend(reps),
+    durationVariabilityTrend: durationVariabilityTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -953,10 +1027,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             faultProfile: faultProfile, rangeConsistency: rangeConsistency,
             symmetryTrend: symmetryTrend, postureTrend: postureTrend,
             descentTrend: descentTrend,
+            durationVariabilityTrend: durationVariabilityTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 14 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 15 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

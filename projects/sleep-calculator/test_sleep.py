@@ -446,3 +446,46 @@ def test_social_jetlag_breakdown_midnight_wrap_and_too_few():
     few=analyze_log(rows[:1],target_hours=9)['social_jetlag']
     assert few['bedtime_shift_minutes'] is None and few['shift_driver'] is None
     assert analyze_log([],target_hours=9)['social_jetlag']['driver_note'] is None
+
+def test_target_streaks_blocks_and_current_run():
+    from app import analyze_log
+    # Two full nights, three short nights in a block, then two full
+    # nights. The latest streak is the second meeting run, and the
+    # longest meeting tie keeps the earliest run.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':h}
+          for i,h in enumerate([9,9.5,7,7,7,9,9])]
+    streaks=analyze_log(rows,target_hours=9)['target_streaks']
+    assert streaks['longest_meeting_streak']==2
+    assert streaks['longest_meeting_start']=='2026-12-14'
+    assert streaks['longest_meeting_end']=='2026-12-15'
+    assert streaks['longest_under_streak']==3
+    assert streaks['longest_under_start']=='2026-12-16'
+    assert streaks['longest_under_end']=='2026-12-18'
+    assert streaks['current_streak_type']=='meeting'
+    assert streaks['current_streak_nights']==2
+    assert streaks['current_streak_start']=='2026-12-19'
+    assert streaks['verdict']=='Short nights come in a block'
+    assert 'not a medical measure' in streaks['note']
+
+def test_target_streaks_gap_breaks_run_and_too_few():
+    from app import analyze_log
+    # Dec 16 is missing, so the three full nights are a run of two
+    # plus a single, not a run of three. The log ends under target.
+    rows=[{'date':d,'hours':h} for d,h in
+          [('2026-12-14',9),('2026-12-15',9),('2026-12-17',9),
+           ('2026-12-18',7),('2026-12-19',7)]]
+    streaks=analyze_log(rows,target_hours=9)['target_streaks']
+    assert streaks['longest_meeting_streak']==2
+    assert streaks['longest_under_streak']==2
+    assert streaks['current_streak_type']=='under'
+    assert streaks['current_streak_nights']==2
+    assert streaks['current_streak_start']=='2026-12-18'
+    # A night exactly on target counts as meeting it.
+    exact=analyze_log([{'date':f'2026-12-{14+i:02d}','hours':9}
+                       for i in range(3)],target_hours=9)['target_streaks']
+    assert exact['longest_meeting_streak']==3
+    assert exact['longest_under_streak']==0
+    assert exact['longest_under_start'] is None
+    few=analyze_log(rows[:2],target_hours=9)['target_streaks']
+    assert few['longest_meeting_streak'] is None and few['verdict'] is None
+    assert analyze_log([],target_hours=9)['target_streaks']['nights']==0

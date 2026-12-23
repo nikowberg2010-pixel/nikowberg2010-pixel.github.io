@@ -393,6 +393,64 @@ def split_bill(data):
               'lower than the percent chosen, since the tip is '
               'figured after the discount, and rounding the tip '
               'up makes it higher.')}
+    # Largest item burden. One big item can quietly dominate a
+    # check, and who it lands on matters more than the item price
+    # alone: a shared platter is a small slice of each sharer's
+    # subtotal, while a solo steak can be most of one person's
+    # food total. This finds the largest item by total price
+    # (quantity included, first one wins a tie), splits it with
+    # the same exact cent divmod as the subtotal itself so the
+    # burdens add back up to the item total, and rates each
+    # sharer's burden against their own subtotal. It names who
+    # carries the most cents and who carries the heaviest share
+    # relative to their own order. Readout only, it never changes
+    # what anyone owes.
+    largest_row=max(item_rows,key=lambda row:cents(row['total']))
+    largest_total=cents(largest_row['total'])
+    largest_shared=largest_row['shared_by']
+    burden_share,burden_extra=divmod(largest_total,len(largest_shared))
+    burden_cents={person:burden_share+(1 if i<burden_extra else 0)
+                  for i,person in enumerate(largest_shared)}
+    burden_per_person=[]
+    for person in people:
+        burden=burden_cents.get(person,0)
+        burden_per_person.append({
+            'name':person,'burden':money(burden),
+            'shares_item':person in burden_cents,
+            'percent_of_item':(round(100*burden/largest_total,1)
+                               if largest_total>0 else 0.0),
+            'percent_of_own_subtotal':(
+                round(100*burden/subtotal[person],1)
+                if subtotal[person]>0 else None)})
+    burden_rated=[r for r in burden_per_person
+                  if r['shares_item']
+                  and r['percent_of_own_subtotal'] is not None]
+    heaviest_cents=max(burden_per_person,key=lambda r:cents(r['burden']))
+    heaviest_relative=(max(burden_rated,
+                           key=lambda r:r['percent_of_own_subtotal'])
+                       if burden_rated else None)
+    largest_item_burden={
+      'item_name':largest_row['name'],'quantity':largest_row['quantity'],
+      'item_total':money(largest_total),
+      'shared_by':list(largest_shared),
+      'sharer_count':len(largest_shared),
+      'is_solo':len(largest_shared)==1,
+      'percent_of_items_total':round(100*largest_total/items_total,1),
+      'per_person':burden_per_person,
+      'heaviest_burden_person':heaviest_cents['name'],
+      'heaviest_burden':heaviest_cents['burden'],
+      'heaviest_relative_person':(heaviest_relative['name']
+                                  if heaviest_relative else None),
+      'heaviest_relative_percent':(
+          heaviest_relative['percent_of_own_subtotal']
+          if heaviest_relative else None),
+      'reconciles':sum(burden_cents.values())==largest_total,
+      'note':('The largest item by total price, quantity included, '
+              'split in exact cents the same way as the subtotal. '
+              'Percent of own subtotal shows how much of each '
+              'sharer\'s food total this one item is, which is '
+              'where a solo big item lands hardest. It never '
+              'changes what anyone owes.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -420,6 +478,7 @@ def split_bill(data):
       'cash_breakdown':cash_breakdown,
       'sharing_concentration':sharing_concentration,
       'effective_tip_rate':effective_tip_rate,
+      'largest_item_burden':largest_item_burden,
       'payments':payments}
 
 @app.get('/')
@@ -502,6 +561,23 @@ def export():
                         p['effective_percent'],
                         p['deviation_percentage_points'],
                         p['deviation_cents'],p['position_vs_group_rate']])
+    if result.get('largest_item_burden'):
+        lib=result['largest_item_burden']
+        w.writerow([]); w.writerow(['largest_item_name',lib['item_name']])
+        w.writerow(['largest_item_total',lib['item_total']])
+        w.writerow(['largest_item_percent_of_items_total',
+                    lib['percent_of_items_total']])
+        w.writerow(['largest_item_heaviest_burden_person',
+                    lib['heaviest_burden_person']])
+        w.writerow(['largest_item_heaviest_relative_person',
+                    lib['heaviest_relative_person']])
+        w.writerow(['largest_item_reconciles',lib['reconciles']])
+        w.writerow(['largest_item_person','burden','shares_item',
+                    'percent_of_item','percent_of_own_subtotal'])
+        for p in lib['per_person']:
+            w.writerow([p['name'],p['burden'],p['shares_item'],
+                        p['percent_of_item'],
+                        p['percent_of_own_subtotal']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -528,7 +604,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -579,6 +655,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('cashBreakdown').innerHTML=cb&&cb.payments.length?`<h3>Paying in cash</h3>`+cb.payments.map(p=>`<p><b>${p.from}</b> hands <b>${p.to}</b> $${p.amount.toFixed(2)} as ${p.pieces.map(piece=>`${piece.count} x ${piece.denomination}`).join(', ')} (${p.total_pieces} pieces).</p>`).join('')+`<p class="muted">${cb.note} Total cash moved: $${cb.total_cash_moved.toFixed(2)} in ${cb.total_pieces} pieces.</p>`:'';
  const sh=result.sharing_concentration;
  $('sharingConcentration').innerHTML=sh?`<h3>Solo versus shared items</h3><p>Shared items are $${sh.shared_items_total.toFixed(2)} of the $${result.summary.items_total.toFixed(2)} food total (${sh.shared_percent_of_items_total}%), across ${sh.shared_item_count} shared and ${sh.solo_item_count} solo items. Most dependent on shared items: <b>${sh.most_shared_dependent}</b> at ${sh.most_shared_percent}% of their subtotal.</p>`+sh.per_person.map(p=>`<p>${p.name}: $${p.solo.toFixed(2)} solo plus $${p.shared.toFixed(2)} shared = $${p.subtotal.toFixed(2)} subtotal${p.shared_percent_of_subtotal===null?' (sharing nothing)':` (${p.shared_percent_of_subtotal}% shared)`}.</p>`).join('')+`<p class="muted">${sh.note}</p>`:'';
+ const lib=result.largest_item_burden;
+ $('largestItemBurden').innerHTML=lib?`<h3>Largest item burden</h3><p>The largest item is <b>${lib.item_name}</b> at $${lib.item_total.toFixed(2)}${lib.quantity>1?` (quantity ${lib.quantity})`:''}, ${lib.percent_of_items_total}% of the $${result.summary.items_total.toFixed(2)} food total, ${lib.is_solo?'ordered solo':'shared by '+lib.sharer_count+' people'}. Heaviest burden: <b>${lib.heaviest_burden_person}</b> at $${lib.heaviest_burden.toFixed(2)}${lib.heaviest_relative_person?`, and relative to their own order <b>${lib.heaviest_relative_person}</b> carries the most at ${lib.heaviest_relative_percent}% of their subtotal`:''}.</p>`+lib.per_person.filter(p=>p.shares_item).map(p=>`<p>${p.name}: $${p.burden.toFixed(2)} of this item (${p.percent_of_item}% of the item${p.percent_of_own_subtotal===null?'':`, ${p.percent_of_own_subtotal}% of their own subtotal`}).</p>`).join('')+`<p class="muted">${lib.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

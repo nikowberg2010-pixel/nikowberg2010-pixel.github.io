@@ -433,3 +433,55 @@ def test_equivalent_flat_plate_area():
     html=Path(__file__).with_name('wind_tunnel.html').read_text()
     assert 'function flatPlateArea(dragN,q)' in html
     assert 'Equivalent flat plate area:' in html and '__wtFlatPlate' in html
+
+
+def test_center_of_pressure():
+    import pytest
+    from app import center_of_pressure
+    # x_cp/c = 0.25 - cm_ac/cl with assumed cm_ac -0.10 for the
+    # airfoil. At 6 degrees cl is 0.658, so the center of
+    # pressure sits at 40.2 percent of chord, 15.2 points aft of
+    # the quarter chord aerodynamic center.
+    r=simulate('airfoil',180,6)
+    assert r['center_of_pressure_pct_chord']==40.2
+    assert r['aerodynamic_center_pct_chord']==25.0
+    assert r['pitching_moment_coefficient_ac']==-0.10
+    assert r['cp_aft_of_ac_pct_chord']==15.2
+    assert 'aft of the quarter chord' in r['center_of_pressure_verdict']
+    # It walks forward as angle and cl rise: 70.6 percent at
+    # 2 degrees, 32.6 at 12, closing on the quarter chord.
+    assert simulate('airfoil',180,2)['center_of_pressure_pct_chord']==70.6
+    assert simulate('airfoil',180,12)['center_of_pressure_pct_chord']==32.6
+    # Speed does not move it, only cl does.
+    assert simulate('airfoil',60,6)['center_of_pressure_pct_chord']==40.2
+    # At 1 degree lift is so small the formula puts it behind
+    # the trailing edge, and the verdict says why instead of
+    # pretending it is a point on the wing.
+    low=simulate('airfoil',180,1)
+    assert low['center_of_pressure_pct_chord']==116.2
+    assert 'behind the trailing edge' in low['center_of_pressure_verdict']
+    # Jet assumes cm_ac -0.05 and cl 0.64 at 8 degrees in the
+    # Python model, so 32.8 percent of chord.
+    jet=simulate('jet',500,8)
+    assert jet['center_of_pressure_pct_chord']==32.8
+    assert jet['pitching_moment_coefficient_ac']==-0.05
+    # Past stall, zero lift, and non lifting shapes report none.
+    stalled=simulate('airfoil',180,20)
+    assert stalled['center_of_pressure_pct_chord'] is None
+    assert 'stalled' in stalled['center_of_pressure_verdict']
+    assert simulate('airfoil',180,0)['center_of_pressure_pct_chord'] is None
+    for shape in ('sphere','cylinder','box','car'):
+        out=simulate(shape,180,10)
+        assert out['center_of_pressure_pct_chord'] is None
+        assert out['aerodynamic_center_pct_chord'] is None
+    with pytest.raises(ValueError):
+        center_of_pressure('airfoil',6,float('nan'))
+    # API carries it, and the standalone page has the JS version.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['center_of_pressure_pct_chord']==40.2
+    assert 'center of pressure' in api['note'].lower()
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function centerOfPressure(obj,angDeg,cl)' in html
+    assert 'Center of pressure:' in html and '__wtCenterOfPressure' in html

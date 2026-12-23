@@ -588,6 +588,94 @@ def _duration_distribution(recent,target_hours=9):
             'iqr_hours':round(q3-q1,2),'bands':bands,
             'verdict':verdict,'note':note}
 
+def _target_streaks(recent,target_hours=9):
+    """Longest runs of nights meeting or missing the target.
+
+    Averages and debt can hide whether short nights come in a block
+    or are scattered between full nights. This counts consecutive
+    calendar nights at or above the target and consecutive nights
+    under it, plus the streak ending on the latest logged night. A
+    missing date breaks a run, because an unlogged night cannot be
+    assumed to match its neighbours, and ties keep the earliest run.
+    Needs at least 3 nights. Descriptive only, a planning summary
+    from your own log, not a medical measure.
+    """
+    target=float(target_hours); n=len(recent)
+    if n<3:
+        return {'nights':n,'target_hours':target,
+                'longest_meeting_streak':None,
+                'longest_meeting_start':None,'longest_meeting_end':None,
+                'longest_under_streak':None,
+                'longest_under_start':None,'longest_under_end':None,
+                'current_streak_type':None,'current_streak_nights':None,
+                'current_streak_start':None,'latest_date':None,
+                'verdict':None,
+                'note':'Log at least 3 nights to see streaks of nights '
+                       'meeting or missing the target.'}
+    def runs(meeting):
+        best=None; current=None
+        previous_date=None
+        for r in recent:
+            day=datetime.strptime(r['date'],'%Y-%m-%d').date()
+            matches=(r['hours']>=target) if meeting else (r['hours']<target)
+            if matches and current and (day-previous_date).days==1:
+                current={'nights':current['nights']+1,
+                         'start':current['start'],'end':r['date']}
+            elif matches:
+                current={'nights':1,'start':r['date'],'end':r['date']}
+            else:
+                current=None
+            if current and (best is None or current['nights']>best['nights']):
+                best=dict(current)
+            previous_date=day
+        return best
+    meeting_run=runs(True); under_run=runs(False)
+    latest=recent[-1]
+    current_type='meeting' if latest['hours']>=target else 'under'
+    # The current streak is the run ending on the latest date, which
+    # is not always the longest run, so recount it directly.
+    current_nights=1; current_start=latest['date']
+    for earlier,later in zip(reversed(recent[:-1]),reversed(recent[1:])):
+        gap=(datetime.strptime(later['date'],'%Y-%m-%d')
+             -datetime.strptime(earlier['date'],'%Y-%m-%d')).days
+        same=(earlier['hours']>=target)==(latest['hours']>=target)
+        if gap!=1 or not same: break
+        current_nights+=1; current_start=earlier['date']
+    longest_meeting=meeting_run['nights'] if meeting_run else 0
+    longest_under=under_run['nights'] if under_run else 0
+    if longest_under>=3:
+        verdict='Short nights come in a block'
+    elif longest_meeting>=3 and current_type=='meeting':
+        verdict='On a run of nights meeting the target'
+    elif longest_under==0:
+        verdict='Every night meets the target'
+    else:
+        verdict='Short nights are scattered, not a long block'
+    note=(f'Longest run meeting the {target} hour target is '
+          f'{longest_meeting} night(s)'
+          + (f' ({meeting_run["start"]} to {meeting_run["end"]})'
+             if meeting_run else '')
+          + f', and the longest run under it is {longest_under} '
+          'night(s)'
+          + (f' ({under_run["start"]} to {under_run["end"]})'
+             if under_run else '')
+          + f'. The latest night ends a {current_nights} night '
+          f'{current_type} streak. A missing date breaks a run. '
+          'Descriptive only, planning summary only, not a medical '
+          'measure.')
+    return {'nights':n,'target_hours':target,
+            'longest_meeting_streak':longest_meeting,
+            'longest_meeting_start':meeting_run['start'] if meeting_run else None,
+            'longest_meeting_end':meeting_run['end'] if meeting_run else None,
+            'longest_under_streak':longest_under,
+            'longest_under_start':under_run['start'] if under_run else None,
+            'longest_under_end':under_run['end'] if under_run else None,
+            'current_streak_type':current_type,
+            'current_streak_nights':current_nights,
+            'current_streak_start':current_start,
+            'latest_date':latest['date'],
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -623,6 +711,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'sleep_efficiency':_sleep_efficiency([]),'sleep_timing_drift':_sleep_timing_drift([]),
                 'core_sleep_window':_core_sleep_window([]),
                 'duration_distribution':_duration_distribution([],target_hours),
+                'target_streaks':_target_streaks([],target_hours),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -646,6 +735,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'sleep_timing_drift':_sleep_timing_drift(recent),
       'core_sleep_window':_core_sleep_window(recent),
       'duration_distribution':_duration_distribution(recent,target_hours),
+      'target_streaks':_target_streaks(recent,target_hours),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -722,6 +812,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.sleep_timing_drift&&a.sleep_timing_drift.drift_minutes_per_day!==null?`<p>Sleep timing drift: <b>${a.sleep_timing_drift.verdict}</b>, about <b>${Math.abs(a.sleep_timing_drift.drift_minutes_per_day)} minutes a day</b> over ${a.sleep_timing_drift.span_days} days (latest midpoint ${a.sleep_timing_drift.latest_midpoint}, trend extended a week sits near ${a.sleep_timing_drift.projected_midpoint_in_7_days}).</p><p class="muted">${a.sleep_timing_drift.note}</p>`:`<p class="muted">${a.sleep_timing_drift?a.sleep_timing_drift.note:''}</p>`}
  ${a.core_sleep_window&&a.core_sleep_window.core_minutes?`<p>Core sleep window: <b>${a.core_sleep_window.verdict}</b>. Every timed night shares <b>${a.core_sleep_window.core_start} to ${a.core_sleep_window.core_end}</b>, about <b>${a.core_sleep_window.core_hours} hours</b> (${a.core_sleep_window.percent_of_average}% of the average ${a.core_sleep_window.average_window_hours} hour window over ${a.core_sleep_window.timed_nights} timed nights).</p><p class="muted">${a.core_sleep_window.note}</p>`:`<p class="muted">${a.core_sleep_window?a.core_sleep_window.note:''}</p>`}
  ${a.duration_distribution&&a.duration_distribution.median_hours!==null?`<p>Sleep duration distribution: <b>${a.duration_distribution.verdict}</b>. Median night <b>${a.duration_distribution.median_hours} hours</b>, middle half from <b>${a.duration_distribution.q1_hours} to ${a.duration_distribution.q3_hours} hours</b> over ${a.duration_distribution.nights} nights. ${a.duration_distribution.bands.map(b=>`${b.label}: ${b.nights} (${b.percent}%)`).join(', ')}.</p><p class="muted">${a.duration_distribution.note}</p>`:`<p class="muted">${a.duration_distribution?a.duration_distribution.note:''}</p>`}
+ ${a.target_streaks&&a.target_streaks.longest_meeting_streak!==null?`<p>Target streaks: <b>${a.target_streaks.verdict}</b>. Longest run meeting the ${a.target_streaks.target_hours} hour target is <b>${a.target_streaks.longest_meeting_streak} night(s)</b>${a.target_streaks.longest_meeting_start?` (${a.target_streaks.longest_meeting_start} to ${a.target_streaks.longest_meeting_end})`:''}, longest run under it is <b>${a.target_streaks.longest_under_streak} night(s)</b>${a.target_streaks.longest_under_start?` (${a.target_streaks.longest_under_start} to ${a.target_streaks.longest_under_end})`:''}, and the latest night ends a <b>${a.target_streaks.current_streak_nights} night ${a.target_streaks.current_streak_type} streak</b> from ${a.target_streaks.current_streak_start}.</p><p class="muted">${a.target_streaks.note}</p>`:`<p class="muted">${a.target_streaks?a.target_streaks.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

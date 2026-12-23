@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=13
+VERSION=14
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -394,6 +394,87 @@ def lead_path(matrix):
   "away_wire_to_wire_win_pct":pct(totals['away_wire']),
   "label":f"Lead path: home side trails at some point {pct(totals['home_trailed'])} percent of the time, away side {pct(totals['away_trailed'])} percent, and both sides lead at some point {pct(totals['both_led'])} percent. A home win from behind is {pct(totals['home_from_behind'])} percent against a wire to wire home win at {pct(totals['home_wire'])} percent, treating every goal order for a final score as equally likely."}
 
+def first_goal_conversion(matrix):
+ """What scoring first is worth, conditional on who gets it.
+
+ Goal timing already says who scores first, and lead path says who
+ ever trails, but neither answers the follow up: given the home
+ side scores first, how often does it actually win, draw, or still
+ lose, and the same for the away side. Given a final score i-j,
+ every goal order is treated as equally likely (the constant rate
+ Poisson assumption lead path uses), so the home side scored first
+ in a fraction i/(i+j) of those matches. Weighting those fractions
+ by the Dixon-Coles corrected matrix gives the joint chances, and
+ dividing by who scores first gives the conditional win draw loss
+ split and expected points for each side after scoring first, plus
+ how often the first scorer wins at all. Real goal order is not
+ random, leading sides sit back and trailing sides push, and the
+ matrix stops at 7 goals a side, so this is a stated simplification
+ read before the logistic blend. The who scores first shares here
+ come from the matrix, so they can differ slightly from the goal
+ timing readout, which works straight from expected goals. No
+ accuracy claim, not betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ # Joint buckets keyed by (first scorer, result from home view).
+ joint={k:0.0 for k in ('home_home','home_draw','home_away',
+                        'away_home','away_draw','away_away')}
+ no_goal=0.0
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   if not v: continue
+   if i+j==0:
+    no_goal+=v; continue
+   result='home' if i>j else 'draw' if i==j else 'away'
+   joint[f'home_{result}']+=v*i/(i+j)
+   joint[f'away_{result}']+=v*j/(i+j)
+ pct=lambda v: round(v*100,1)
+ def conditional(first):
+  total=sum(joint[f'{first}_{r}'] for r in ('home','draw','away'))
+  if total<=0:
+   return {'win_pct':None,'draw_pct':None,'loss_pct':None,
+           'expected_points':None}
+  # Win and loss are from the first scorer point of view.
+  win=joint[f'{first}_{first}']/total
+  draw=joint[f'{first}_draw']/total
+  other='away' if first=='home' else 'home'
+  loss=joint[f'{first}_{other}']/total
+  split={'win_pct':pct(win),'draw_pct':pct(draw),'loss_pct':pct(loss)}
+  biggest=max(split,key=lambda k: split[k])
+  split[biggest]=round(split[biggest]+100.0-sum(split.values()),1)
+  split['expected_points']=round(3*win+draw,2)
+  return split
+ home_first=sum(joint[f'home_{r}'] for r in ('home','draw','away'))
+ away_first=sum(joint[f'away_{r}'] for r in ('home','draw','away'))
+ scorer_wins=(joint['home_home']+joint['away_away'])
+ any_goal=home_first+away_first
+ first_wins_pct=pct(scorer_wins/any_goal) if any_goal>0 else None
+ home_cond=conditional('home'); away_cond=conditional('away')
+ if first_wins_pct is None:
+  label=("First goal conversion: no goals in this matrix, so there "
+         "is no first scorer to convert.")
+ else:
+  label=(f"First goal conversion: the side scoring first wins "
+   f"{first_wins_pct} percent of the time and fails to win "
+   f"{round(100-first_wins_pct,1)} percent. If the home side scores "
+   f"first it wins {home_cond['win_pct']} percent, draws "
+   f"{home_cond['draw_pct']} percent, and still loses "
+   f"{home_cond['loss_pct']} percent ({home_cond['expected_points']} "
+   f"expected points). If the away side scores first it wins "
+   f"{away_cond['win_pct']} percent, draws {away_cond['draw_pct']} "
+   f"percent, and still loses {away_cond['loss_pct']} percent "
+   f"({away_cond['expected_points']} expected points), treating "
+   f"every goal order for a final score as equally likely.")
+ return {"home_scores_first_pct":pct(home_first),
+  "away_scores_first_pct":pct(away_first),
+  "no_goal_pct":pct(no_goal),
+  "first_scorer_wins_pct":first_wins_pct,
+  "first_scorer_fails_to_win_pct":(round(100-first_wins_pct,1)
+    if first_wins_pct is not None else None),
+  "if_home_scores_first":home_cond,
+  "if_away_scores_first":away_cond,
+  "label":label}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -434,7 +515,9 @@ def predict(home,away):
  "goal_difference":goal_difference_distribution(matrix),
  "total_goals":total_goals_distribution(matrix),
  "result_type":result_type_breakdown(matrix),
- "lead_path":lead_path(matrix),"home_features":h,"away_features":a,
+ "lead_path":lead_path(matrix),
+ "first_goal_conversion":first_goal_conversion(matrix),
+ "home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -485,6 +568,7 @@ def home():
   <div class=xg>{p['total_goals']['label']}</div>
   <div class=xg>{p['result_type']['label']}</div>
   <div class=xg>{p['lead_path']['label']}</div>
+  <div class=xg>{p['first_goal_conversion']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

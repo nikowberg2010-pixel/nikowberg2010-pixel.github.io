@@ -531,6 +531,71 @@ def endurance_estimate(mass_kg, max_static_thrust_n, battery_wh=24.4,
     }
 
 
+def stall_speed_variants(mass_kg, bottle_kg=0.5):
+    """Stall, liftoff and approach speeds at nearby payload weights.
+
+    Stall speed grows with the square root of weight, not in direct
+    proportion, so doubling the weight raises stall speed about 41
+    percent, not 100 percent. That sounds forgiving until the same
+    square root applies to liftoff and approach speed too, and the
+    landing roll grows with speed squared, so one extra bottle costs
+    field length faster than the stall number alone suggests. This
+    reports the current weight plus one bottle less, one more and two
+    more, at the same fixed wing area and CLmax as the rest of the
+    model, with liftoff at 1.15 x stall and approach at 1.3 x stall,
+    the margins used elsewhere here. Estimate only: sea level air,
+    no trim or CG change from moving the payload, and it says
+    nothing about whether the motors can still climb at the heavier
+    weights, which the climb and ceiling estimates answer separately.
+    """
+    for name, v in [("mass_kg", mass_kg), ("bottle_kg", bottle_kg)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if bottle_kg < 0:
+        raise ValueError("bottle_kg must be >= 0")
+
+    def speeds(mass):
+        stall_ms = math.sqrt(2 * mass * G / (RHO * WING_AREA * CL_MAX))
+        return stall_ms * 3.6
+
+    current_stall_kmh = speeds(mass_kg)
+    offsets = [0] if bottle_kg == 0 else [-1, 0, 1, 2]
+    labels = {-1: "one bottle less", 0: "current weight",
+              1: "one bottle more", 2: "two bottles more"}
+    variants = []
+    for offset in offsets:
+        mass = mass_kg + offset * bottle_kg
+        if mass <= 0:
+            continue
+        stall_kmh = speeds(mass)
+        variants.append({
+            "label": labels[offset],
+            "mass_kg": round(mass, 2),
+            "stall_kmh": round(stall_kmh, 1),
+            "liftoff_kmh": round(1.15 * stall_kmh, 1),
+            "approach_kmh": round(1.3 * stall_kmh, 1),
+            "stall_change_pct": round(
+                100 * (stall_kmh / current_stall_kmh - 1), 1),
+        })
+    plus_one = next((v for v in variants
+                     if v["label"] == "one bottle more"), None)
+    if plus_one is None:
+        verdict = ("stall speed follows the square root of weight, so "
+                   "heavier payload raises stall, liftoff and approach "
+                   "speeds together")
+    else:
+        verdict = (f"one more bottle raises stall speed about "
+                   f"{plus_one['stall_change_pct']:.1f} percent to "
+                   f"{plus_one['stall_kmh']:.1f} km/h, and liftoff and "
+                   "approach speeds rise with it, because stall speed "
+                   "follows the square root of weight")
+    return {"stall_speed_variants": variants,
+            "stall_weight_verdict": verdict}
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
@@ -647,6 +712,9 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
                            (thrust_right_n if right_running else 0.0))
     endurance = endurance_estimate(mass, max_static_thrust_n,
                                    battery_wh=battery_wh)
+    # Stall speed at nearby payload weights, square root of weight
+    # scaling, so the cost of one more bottle is visible before flying.
+    stall_variants = stall_speed_variants(mass, bottle_kg=bottle_kg)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -761,6 +829,8 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "still_air_range_km": endurance["still_air_range_km"],
         "cruise_throttle_pct": endurance["cruise_throttle_pct"],
         "endurance_verdict": endurance["endurance_verdict"],
+        "stall_speed_variants": stall_variants["stall_speed_variants"],
+        "stall_weight_verdict": stall_variants["stall_weight_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

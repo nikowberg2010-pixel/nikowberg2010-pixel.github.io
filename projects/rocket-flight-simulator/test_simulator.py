@@ -335,3 +335,51 @@ def test_dry_mass_sensitivity_sweep():
     capped=simulate({**DEFAULTS,'dry_mass':95,'thrust':5000})['summary']
     assert capped['dry_mass_sensitivity'][2]['apogee_m'] is None
     assert 'outside simulator limits' in capped['dry_mass_sensitivity_verdict']
+
+def test_parachute_opening_shock_estimate():
+    from app import parachute_opening_shock
+    s=simulate(DEFAULTS)['summary']
+    # Default deployment at apogee is nearly stopped, so the canopy
+    # opening load is a fraction of the rocket weight.
+    assert s['opening_shock_force_n']==0.7
+    assert s['opening_shock_g']==0.2
+    assert s['opening_shock_equivalent_kg']==0.1
+    assert s['opening_shock_verdict'].startswith('gentle')
+    # Zero delay opens at burnout speed. Force grows with speed
+    # squared, so this is hundreds of times the default load, about
+    # 112 g, like hanging 50 kg off the shock cord of a 0.45 kg rocket.
+    early=simulate({**DEFAULTS,'ejection_delay_s':0})['summary']
+    assert early['opening_shock_force_n']==494.4
+    assert early['opening_shock_g']==112.0
+    assert early['opening_shock_equivalent_kg']==50.4
+    assert early['opening_shock_verdict'].startswith('severe')
+    # A late deployment on the way down is in between, and still hard.
+    late=simulate({**DEFAULTS,'ejection_delay_s':8})['summary']
+    assert late['opening_shock_force_n']==63.4
+    assert late['opening_shock_g']==14.4
+    assert late['opening_shock_verdict'].startswith('hard')
+    # A bigger canopy lands softer but opens harder at the same deploy
+    # speed, because shock force scales with canopy area too.
+    big=simulate({**DEFAULTS,'ejection_delay_s':0,'parachute_area':0.30})['summary']
+    assert big['opening_shock_force_n']>2*early['opening_shock_force_n']
+    # Wind counts as speed relative to the air, not ground speed: in
+    # an 8 m/s wind the rocket deploys moving with the air, so ground
+    # deploy speed rises while opening shock stays tiny.
+    wind=simulate({**DEFAULTS,'wind_speed_ms':8})['summary']
+    assert wind['deploy_speed_ms']>s['deploy_speed_ms']
+    assert wind['opening_shock_force_n']<s['opening_shock_force_n']
+    # Never deployed and no canopy both report nulls with a reason,
+    # not fake zeros.
+    never=simulate({**DEFAULTS,'ejection_delay_s':20})['summary']
+    assert never['opening_shock_force_n'] is None
+    assert 'never deployed' in never['opening_shock_verdict']
+    none=simulate({**DEFAULTS,'parachute_area':0})['summary']
+    assert none['opening_shock_g'] is None
+    assert 'no parachute area' in none['opening_shock_verdict']
+    # Helper math on round numbers: sea level density, 10 m/s, the
+    # default canopy gives about 10.3 N, about 2.3 g on 0.45 kg.
+    h=parachute_opening_shock(0.45,1.4,0.12,10,0)
+    assert h['opening_shock_force_n']==10.3 and h['opening_shock_g']==2.3
+    # Doubling deploy speed quadruples the force, same canopy.
+    fast=parachute_opening_shock(0.45,1.4,0.12,20,0)
+    assert abs(fast['opening_shock_force_n']-4*h['opening_shock_force_n'])<0.2

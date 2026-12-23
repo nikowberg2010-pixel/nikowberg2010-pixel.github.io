@@ -46,6 +46,11 @@ Features:
   or at the group rate and the deviation in percentage points and
   exact cents. A discount makes the group rate on gross food lower
   than the percent chosen, and rounding the tip up makes it higher.
+- Largest item burden: the biggest item on the check (quantity
+  included), who carries it in exact cents, and how much of each
+  sharer's own subtotal that one item is, naming who carries the
+  most cents and who carries the heaviest share relative to
+  their own order.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -61,9 +66,21 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.11.0
+Version: 1.12.0
 
 Changelog:
+- 2026-12-23 (1.12.0): Added a largest item burden readout. The
+  largest item by total price, quantity included with the first
+  one winning a tie, is split with the same exact cent divmod
+  as the subtotal so burdens add back up to the item total.
+  Each sharer's burden is rated as a percent of the item and
+  of their own subtotal, with the item's percent of the whole
+  food total, who carries the most cents, and who carries the
+  heaviest share relative to their own order. On the default
+  check the 18.00 Pasta is 26.9 percent of the 67.00 food
+  total and 73.5 percent of Alex's 24.50 subtotal. It shows in
+  the results and the CSV export, and it never changes what
+  anyone owes.
 - 2026-12-23 (1.11.0): Added an effective tip rate readout. Each
   person's tip is rated as a percent of their own food subtotal
   and compared with the group rate (total tip over total food),
@@ -142,3 +159,4 @@ Dec 23 update: whole dollar shares by largest remainder, adding up to the check 
 Dec 23 update: cash breakdown giving the fewest US bills and coins for each settle up payment in exact cents.
 Dec 23 update: item sharing concentration splitting each subtotal into solo and shared items in exact cents, naming who leans most on shared items.
 Dec 23 update: effective tip rate per person against the group rate, with deviation in percentage points and exact cents, showing how a discount or a tip round up moves the rate actually paid.
+Dec 23 update: largest item burden naming the biggest item on the check, who carries it in exact cents, and how much of each sharer's own subtotal that one item is.

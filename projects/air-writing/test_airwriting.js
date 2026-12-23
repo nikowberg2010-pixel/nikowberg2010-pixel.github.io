@@ -576,6 +576,66 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterAspectTrend(['x', NaN, null, { minX: 0 }])
           .medianAspect === null);
 })();
-check('version bumped', AW.version === 14);
+
+// Letter spacing variability across a word. Letters are 100 px
+// tall and 70 px wide unless stated, so a gap in px reads
+// directly as a percent of letter height.
+(function () {
+  function boxes(gaps, h) {
+    h = h || 100;
+    var out = [{ minX: 0, maxX: 70 * h / 100, minY: 0, maxY: h }];
+    gaps.forEach(function (g) {
+      var x = out[out.length - 1].maxX + g * h / 100;
+      out.push({ minX: x, maxX: x + 70 * h / 100, minY: 0, maxY: h });
+    });
+    return out;
+  }
+  // Alternating tight and wide gaps: no steady trend, so the
+  // trend check stays quiet, but the rhythm is uneven.
+  const uneven = AW.letterSpacingVariability(boxes([10, 50, 10, 50]));
+  check('spacing variability uneven named',
+        uneven.verdict === 'spacing uneven' &&
+        uneven.letters === 5 && uneven.medianHeight === 100 &&
+        uneven.meanGapPct === 30 && uneven.medianGapPct === 30 &&
+        uneven.minGapPct === 10 && uneven.maxGapPct === 50 &&
+        uneven.rangePct === 40 && uneven.stdDevPct === 20 &&
+        uneven.alternations === 2 &&
+        /spacing is uneven/.test(uneven.label) &&
+        /Heuristic/.test(uneven.label), JSON.stringify(uneven));
+  check('spacing variability uneven has no trend',
+        AW.letterSpacingTrend(boxes([10, 50, 10, 50])).verdict ===
+          'spacing steady');
+  const even = AW.letterSpacingVariability(boxes([28, 30, 32, 30]));
+  check('spacing variability even',
+        even.verdict === 'spacing even' && even.rangePct === 4 &&
+        even.stdDevPct === 1.4 && even.alternations === 1,
+        JSON.stringify(even));
+  // One wide gap among steady ones is uneven too.
+  const oneWide = AW.letterSpacingVariability(boxes([30, 30, 80, 30]));
+  check('spacing variability one wide gap',
+        oneWide.verdict === 'spacing uneven' &&
+        oneWide.maxGapPct === 80 && oneWide.rangePct === 50,
+        JSON.stringify(oneWide));
+  // Boundary: a range of exactly 40 counts as uneven, just
+  // under with a standard deviation under 15 does not.
+  check('spacing variability boundaries',
+        AW.letterSpacingVariability(boxes([10, 30, 50, 30])).verdict ===
+          'spacing uneven' &&
+        AW.letterSpacingVariability(boxes([11, 30, 49, 30])).verdict ===
+          'spacing even');
+  // Heights scale the reading: double size letters with double
+  // px gaps give the same percentages.
+  const big = AW.letterSpacingVariability(boxes([10, 50, 10, 50], 200));
+  check('spacing variability scales with height',
+        big.verdict === 'spacing uneven' && big.rangePct === 40 &&
+        big.medianHeight === 200, JSON.stringify(big));
+  check('spacing variability too few safe',
+        AW.letterSpacingVariability(boxes([10, 50, 10])).verdict ===
+          'too few letters' &&
+        AW.letterSpacingVariability(null).letters === 0 &&
+        AW.letterSpacingVariability(['x', null, { minX: 0 }])
+          .medianHeight === null);
+})();
+check('version bumped', AW.version === 15);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

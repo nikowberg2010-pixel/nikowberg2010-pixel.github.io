@@ -466,3 +466,80 @@ console.log("rocket-builder aerodynamic heating tests passed",
       speedKgM2: Math.round(dSpeed.ballisticCoefficient),
       heavyKgM2: Math.round(dHeavy.ballisticCoefficient) });
 }
+
+// Fin loading: liftoff mass per square metre of estimated fin area,
+// plus fin area as a share of frontal area. Fin area is a game scale
+// estimate from the drawn proportions, four fins assumed, triangular
+// small and delta fins, rectangular grid fins.
+{
+  const api = eval(html.slice(start, end) +
+    "\n;({ finLoadingVerdict })");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter"]) {
+    const d = derive(preset(name));
+    assert(d.finArea > 0, name + " has fin area");
+    assert(Math.abs(d.finLoading - d.wet / d.finArea) < 1e-9,
+      name + " loading is wet mass over fin area");
+    assert(Math.abs(d.finAreaShareFrontal - d.finArea / d.area) < 1e-12,
+      name + " share is fin area over frontal area");
+    const est = estimateFlight(preset(name));
+    assert.strictEqual(est.finLoading, d.finLoading);
+    assert.strictEqual(est.finArea, d.finArea);
+  }
+  // Balanced: about 3.52 m2 of small fin carrying 2935 kg, near
+  // 834 kg/m2, fin area about 265 percent of frontal area.
+  assert(Math.abs(dBalanced.finArea - 3.52) < 0.01,
+    "balanced fin area near 3.52 m2, got " + dBalanced.finArea);
+  assert(Math.abs(dBalanced.finLoading - 834) < 2,
+    "balanced fin loading near 834 kg/m2, got " + dBalanced.finLoading);
+  assert(Math.abs(dBalanced.finAreaShareFrontal - 2.65) < 0.02);
+  assert(dBalanced.finLoadingVerdict.startsWith("balanced"));
+  // Heavy lifter is the heaviest preset, yet its big delta fins are
+  // the most lightly loaded, near 345 kg/m2 on about 11.06 m2. That
+  // is the lesson: fin size only matters against the mass it carries.
+  const dHeavyFin = derive(preset("Heavy lifter"));
+  const dSpeedFin = derive(preset("Speed demon"));
+  assert(dHeavyFin.wet > dBalanced.wet &&
+    dHeavyFin.finLoading < dBalanced.finLoading / 2,
+    "heaviest preset still has the lightest fin loading");
+  assert(Math.abs(dHeavyFin.finLoading - 345) < 2);
+  assert(dHeavyFin.finLoadingVerdict.startsWith("lightly loaded"));
+  assert(Math.abs(dSpeedFin.finLoading - 816) < 2);
+  // No fins means zero area and a null loading, not a fake number.
+  const chaosFin = derive(preset("Solid chaos"));
+  assert.strictEqual(chaosFin.finArea, 0);
+  assert.strictEqual(chaosFin.finLoading, null);
+  assert(chaosFin.finLoadingVerdict.startsWith("no fins"));
+  assert.strictEqual(estimateFlight(preset("Solid chaos")).finLoading, null);
+  // Bigger fins on the same build add area and cut the loading, even
+  // though the bigger fins also add mass.
+  const deltaCfg = preset("Balanced"); deltaCfg.fins = "delta";
+  const dDelta = derive(deltaCfg);
+  assert(dDelta.finArea > 2 * dBalanced.finArea, "delta fins more than double fin area");
+  assert(dDelta.finLoading < dBalanced.finLoading / 2,
+    "delta fins more than halve fin loading, got " + dDelta.finLoading);
+  // More fuel on the same fins raises loading, because liftoff mass
+  // rises while fin area does not.
+  assert(dHigh.finLoading > dLow.finLoading,
+    "more fuel, heavier fin loading");
+  assert(Math.abs(dHigh.finArea - dLow.finArea) < 1e-12,
+    "fuel load does not change fin area");
+  // A heavy steel wide build on small fins trips the heavily loaded
+  // band that drives the flight computer warning.
+  const monsterCfg = {nose:"capsule", body:"wide", material:"steel",
+    engine:"solid", fins:"small", control:"rcs", fuel:100, color:0, chute:true};
+  const dMonster = derive(monsterCfg);
+  assert(dMonster.finLoading > 900,
+    "steel wide small fin build is heavily loaded, got " + dMonster.finLoading);
+  assert(dMonster.finLoadingVerdict.startsWith("heavily loaded"));
+  assert(api.finLoadingVerdict(null).startsWith("no fins"));
+  assert(api.finLoadingVerdict(300).startsWith("lightly loaded"));
+  assert(api.finLoadingVerdict(600).startsWith("balanced"));
+  assert(api.finLoadingVerdict(1200).startsWith("heavily loaded"));
+  console.log("rocket-builder fin loading tests passed",
+    { balancedKgM2: Math.round(dBalanced.finLoading),
+      balancedFinAreaM2: Number(dBalanced.finArea.toFixed(2)),
+      balancedSharePct: Math.round(dBalanced.finAreaShareFrontal * 100),
+      heavyKgM2: Math.round(dHeavyFin.finLoading),
+      speedKgM2: Math.round(dSpeedFin.finLoading),
+      deltaOnBalancedKgM2: Math.round(dDelta.finLoading) });
+}

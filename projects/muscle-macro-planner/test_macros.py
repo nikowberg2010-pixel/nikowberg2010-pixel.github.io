@@ -464,3 +464,53 @@ def test_meal_protein_check_too_many_meals_spreads_protein_thin():
     assert single['meals_meeting_target']==1 and single['smallest_meal_protein_g']==158
     heavier=plan({**base,'weight_lb':200,'target_lb':210,'meals':4})
     assert heavier['meal_protein_check']['target_per_meal_g']==36.3
+
+def test_leucine_estimate_default_four_meals():
+    # Default plan: 158 g protein over 4 meals, 40, 40, 39 and
+    # 39 g. At the assumed 8 percent leucine share that is 3.2,
+    # 3.2, 3.12 and 3.12 g a meal, 12.64 g a day, and every meal
+    # reaches the rough 2.5 g general reference point, which would
+    # take 31.25 g of protein a meal at that assumption.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35,
+                 'meals':4,'training_days_per_week':5})
+    le=result['leucine_estimate']
+    assert [m['leucine_estimate_g']
+            for m in result['meal_split']['meals']]==[3.2,3.2,3.12,3.12]
+    assert le['assumed_leucine_percent_of_protein']==8.0
+    assert le['reference_per_meal_g']==2.5
+    assert le['protein_needed_for_reference_g']==31.25
+    assert le['daily_leucine_estimate_g']==12.64
+    assert le['average_per_meal_g']==3.16
+    assert le['smallest_meal_g']==3.12 and le['largest_meal_g']==3.2
+    # Source uncertainty is shown, not hidden: at 6.5 to 10 percent
+    # the smallest 39 g protein meal could be 2.54 to 3.9 g.
+    assert le['smallest_meal_range_g']==[2.54,3.9]
+    assert le['meals_at_or_above_reference']==4
+    assert le['meals_planned']==4
+    assert 'not a requirement' in le['note']
+    assert 'not medical advice' in le['note']
+    # The estimate is a readout only, daily totals are unchanged.
+    assert result['meal_split']['reconciles'] is True
+    assert sum(m['protein_g'] for m in result['meal_split']['meals'])==158
+
+def test_leucine_estimate_many_meals_spreads_it_thin():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+          'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35}
+    # Same 158 g daily protein over 8 meals is 19 to 20 g a meal,
+    # about 1.52 to 1.6 g leucine at the 8 percent assumption, so
+    # no meal reaches the 2.5 g reference point even though the
+    # daily estimate is identical to the 4 meal plan.
+    eight=plan({**base,'meals':8})
+    le=eight['leucine_estimate']
+    assert le['daily_leucine_estimate_g']==12.64
+    assert le['average_per_meal_g']==1.58
+    assert le['smallest_meal_g']==1.52 and le['largest_meal_g']==1.6
+    assert le['smallest_meal_range_g']==[1.24,1.9]
+    assert le['meals_at_or_above_reference']==0
+    assert '0 of 8 meals' in le['note']
+    # Five meals at 31 to 32 g protein a meal sit right around the
+    # reference point at the stated assumption.
+    five=plan({**base,'meals':5})['leucine_estimate']
+    assert five['meals_at_or_above_reference']==3
+    assert five['average_per_meal_g']==2.53

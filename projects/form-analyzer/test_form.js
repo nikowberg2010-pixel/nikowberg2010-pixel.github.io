@@ -508,6 +508,70 @@ check("descent trend too few safe",
         "too-few-reps" &&
       F.descentTrend(null).firstHalfDescentSec === null &&
       F.summarizeSet([], 0).descentTrend.verdict === "too-few-reps");
-check("form version bumped", F.version === 14);
+// Duration variability trend: timing getting erratic late in a set
+// while average tempo holds. Consistency (v5) is one whole set
+// number, tempo trend (v8) is drift, this is spread by half.
+function variabilityReps(vals) {
+  return vals.map(function (v, i) {
+    return { n: i + 1, score: 90, tempoSec: v, depthAngle: 85 }; });
+}
+var erratic = F.durationVariabilityTrend(
+  variabilityReps([2, 2, 2, 1.6, 2.4, 2]));
+check("duration variability more variable named",
+      erratic.verdict === "more-variable" &&
+      erratic.firstHalfCvPct === 0 &&
+      erratic.secondHalfCvPct === 16.3 &&
+      erratic.cvChangePp === 16.3 &&
+      erratic.firstHalfTempoSec === 2 &&
+      erratic.secondHalfTempoSec === 2 &&
+      erratic.outlierRep === 4 && erratic.outlierTempoSec === 1.6 &&
+      /more variable/.test(erratic.label), erratic.label);
+var settledTiming = F.summarizeSet(
+  variabilityReps([1.6, 2.4, 2, 2, 2, 2]), 0,
+  "pushup").durationVariabilityTrend;
+check("duration variability steadier named",
+      settledTiming.verdict === "steadier" &&
+      settledTiming.firstHalfCvPct === 16.3 &&
+      settledTiming.secondHalfCvPct === 0 &&
+      settledTiming.cvChangePp === -16.3, settledTiming.label);
+var steadyTiming = F.durationVariabilityTrend(
+  variabilityReps([2, 2.1, 1.9, 2, 2.1, 1.9]));
+check("duration variability holding",
+      steadyTiming.verdict === "holding" &&
+      steadyTiming.firstHalfCvPct === 4.1 &&
+      steadyTiming.secondHalfCvPct === 4.1 &&
+      steadyTiming.cvChangePp === 0, steadyTiming.label);
+// Boundaries: exactly 10 percentage points up counts as more
+// variable, exactly 10 down as steadier. Second half times of
+// 1.8 and 2.2 around a 2 second mean give a 10 percent variation.
+check("duration variability boundaries",
+      F.durationVariabilityTrend(
+        variabilityReps([2, 2, 2, 2, 1.8, 2.2, 1.8, 2.2])).verdict ===
+        "more-variable" &&
+      F.durationVariabilityTrend(
+        variabilityReps([1.8, 2.2, 1.8, 2.2, 2, 2, 2, 2])).verdict ===
+        "steadier" &&
+      F.durationVariabilityTrend(
+        variabilityReps([2, 2, 2, 1.9, 2.1, 2])).verdict ===
+        "holding");
+// Reps without tempo data are skipped, outlier rep still points at
+// the right rep in the full set.
+var gappyVariability = F.durationVariabilityTrend([
+  { n: 1, score: 90 }, { n: 2, tempoSec: 2 }, { n: 3, tempoSec: 2 },
+  { n: 4, tempoSec: 2 }, { n: 5, tempoSec: 1.6 },
+  { n: 6, tempoSec: 2.4 }, { n: 7, tempoSec: 2 }]);
+check("duration variability skips missing tempo",
+      gappyVariability.reps === 6 &&
+      gappyVariability.outlierRep === 5 &&
+      gappyVariability.verdict === "more-variable",
+      gappyVariability.label);
+check("duration variability too few safe",
+      F.durationVariabilityTrend(
+        variabilityReps([2, 2, 2, 1.6, 2.4])).verdict ===
+        "too-few-reps" &&
+      F.durationVariabilityTrend(null).firstHalfCvPct === null &&
+      F.summarizeSet([], 0).durationVariabilityTrend.verdict ===
+        "too-few-reps");
+check("form version bumped", F.version === 15);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

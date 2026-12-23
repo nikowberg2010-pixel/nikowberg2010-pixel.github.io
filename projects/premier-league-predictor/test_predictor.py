@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 13
+    assert VERSION == 14
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -327,7 +327,7 @@ def test_total_goals_distribution():
 
 def test_result_type_breakdown():
     from app import result_type_breakdown, VERSION
-    assert VERSION == 13
+    assert VERSION == 14
     # Hand built matrix: 2-0 half, 1-1 a quarter, 0-1 a quarter.
     m = [[0.0] * 8 for _ in range(8)]
     m[2][0] = 0.5; m[1][1] = 0.25; m[0][1] = 0.25
@@ -371,7 +371,7 @@ def test_result_type_breakdown():
 
 def test_lead_path():
     from app import lead_path, VERSION
-    assert VERSION == 13
+    assert VERSION == 14
     # Certain 2-1: three goal orders, home home away, home away
     # home, away home home. Only the last has the home side
     # trailing, only the first is wire to wire, and the away side
@@ -416,3 +416,83 @@ def test_lead_path():
     assert weak['away_wire_to_wire_win_pct'] > weak['home_wire_to_wire_win_pct']
     with pytest.raises(ValueError):
         lead_path([])
+
+
+def test_first_goal_conversion():
+    from app import first_goal_conversion, VERSION
+    assert VERSION == 14
+    # Certain 2-1: home scores first in 2 of the 3 goal orders and
+    # always wins from there. Away scores first in 1 of 3 and still
+    # loses, so the first scorer wins 66.7 percent of the time.
+    m = [[0.0] * 8 for _ in range(8)]; m[2][1] = 1.0
+    g = first_goal_conversion(m)
+    assert g['home_scores_first_pct'] == 66.7
+    assert g['away_scores_first_pct'] == 33.3
+    assert g['no_goal_pct'] == 0.0
+    assert g['if_home_scores_first'] == {
+        'win_pct': 100.0, 'draw_pct': 0.0, 'loss_pct': 0.0,
+        'expected_points': 3.0}
+    assert g['if_away_scores_first']['win_pct'] == 0.0
+    assert g['if_away_scores_first']['loss_pct'] == 100.0
+    assert g['if_away_scores_first']['expected_points'] == 0.0
+    assert g['first_scorer_wins_pct'] == 66.7
+    assert g['first_scorer_fails_to_win_pct'] == 33.3
+    # Mixed hand matrix: 1-0 half, 0-1 a quarter, 1-1 a quarter.
+    # Home first is 0.5 + half of 0.25 = 62.5, and from there the
+    # win share is 0.5/0.625 = 80 with 20 drawn. Away first is
+    # 37.5, win 0.25/0.375 = 66.7, draw 33.3. First scorer wins
+    # 0.75 of all matches here, and every match has a goal.
+    mix = [[0.0] * 8 for _ in range(8)]
+    mix[1][0] = 0.5; mix[0][1] = 0.25; mix[1][1] = 0.25
+    gm = first_goal_conversion(mix)
+    assert gm['home_scores_first_pct'] == 62.5
+    assert gm['away_scores_first_pct'] == 37.5
+    assert gm['if_home_scores_first']['win_pct'] == 80.0
+    assert gm['if_home_scores_first']['draw_pct'] == 20.0
+    assert gm['if_home_scores_first']['expected_points'] == 2.6
+    assert gm['if_away_scores_first']['win_pct'] == 66.7
+    assert gm['if_away_scores_first']['draw_pct'] == 33.3
+    assert gm['first_scorer_wins_pct'] == 75.0
+    # Certain 1-1: first scorer never wins. Certain 0-0: no first
+    # scorer at all, so the conditionals are None, not invented.
+    draw = [[0.0] * 8 for _ in range(8)]; draw[1][1] = 1.0
+    gd = first_goal_conversion(draw)
+    assert gd['first_scorer_wins_pct'] == 0.0
+    assert gd['if_home_scores_first']['draw_pct'] == 100.0
+    zero = [[0.0] * 8 for _ in range(8)]; zero[0][0] = 1.0
+    gz = first_goal_conversion(zero)
+    assert gz['no_goal_pct'] == 100.0
+    assert gz['first_scorer_wins_pct'] is None
+    assert gz['if_home_scores_first']['win_pct'] is None
+    # Real prediction: who scores first plus no goal adds to 100,
+    # each conditional split adds to 100, the strong home side
+    # converts a first goal far better than the away side does, and
+    # the matrix first goal shares sit near the goal timing readout
+    # (small gap allowed, that one works from expected goals and
+    # skips the Dixon-Coles shift).
+    r = predict('Arsenal', 'Manchester United')
+    g = r['first_goal_conversion']
+    assert round(g['home_scores_first_pct']
+                 + g['away_scores_first_pct']
+                 + g['no_goal_pct'], 1) == 100.0
+    for side in ('if_home_scores_first', 'if_away_scores_first'):
+        c = g[side]
+        assert round(c['win_pct'] + c['draw_pct']
+                     + c['loss_pct'], 1) == 100.0
+        assert 0 <= c['expected_points'] <= 3
+    assert (g['if_home_scores_first']['win_pct']
+            > g['if_away_scores_first']['win_pct'])
+    assert (g['if_home_scores_first']['expected_points']
+            > g['if_away_scores_first']['expected_points'])
+    assert abs(g['home_scores_first_pct']
+               - r['goal_timing']['first_goal_home_pct']) <= 1.0
+    assert round(g['first_scorer_wins_pct']
+                 + g['first_scorer_fails_to_win_pct'], 1) == 100.0
+    assert 'First goal conversion' in g['label']
+    assert 'equally likely' in g['label']
+    # A weak home side flips who converts better.
+    weak = predict('Crystal Palace', 'Arsenal')['first_goal_conversion']
+    assert (weak['if_away_scores_first']['win_pct']
+            > weak['if_home_scores_first']['win_pct'])
+    with pytest.raises(ValueError):
+        first_goal_conversion([])

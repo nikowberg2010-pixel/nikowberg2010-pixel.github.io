@@ -217,6 +217,19 @@ def plan(data):
     # daily total matters more. General information only, not
     # medical advice.
     protein_target_exact=0.4*kg
+    # Leucine estimate per meal. Leucine is one amino acid in protein,
+    # and its share depends on the food: roughly 8 percent of protein
+    # is a common rough figure for mixed animal protein sources, with
+    # many plant sources lower and whey higher. The plan does not know
+    # what foods will be eaten, so this assumes 8 percent and also
+    # shows a 6.5 to 10 percent range for the smallest meal to make
+    # the source uncertainty visible. About 2.5 g of leucine a meal is
+    # a commonly cited general reference point from adult muscle
+    # protein research, not a requirement and not a target proven for
+    # teenagers. General information only, not medical advice, and
+    # the daily protein total and overall diet matter more.
+    leucine_fraction=0.08
+    leucine_reference_g=2.5
     meal_rows=[]
     for i in range(meals):
         meal_kcal=meal_protein[i]*4+meal_carbs[i]*4+meal_fat[i]*9
@@ -228,6 +241,8 @@ def plan(data):
                               meal_protein[i]-protein_target_exact,1),
                           'meets_protein_target':(
                               meal_protein[i]>=protein_target_exact),
+                          'leucine_estimate_g':round(
+                              meal_protein[i]*leucine_fraction,2),
                           'calorie_share_percent':(round(100*meal_kcal/actual_calories,1)
                                                    if actual_calories else 0.0)})
     meals_meeting=sum(1 for r in meal_rows if r['meets_protein_target'])
@@ -259,6 +274,43 @@ def plan(data):
               +' The target is a comparison point, not a '
               'requirement for every meal, and the daily protein '
               'total matters more than any single meal.')}
+    leucine_meals_meeting=sum(
+        1 for r in meal_rows
+        if r['leucine_estimate_g']>=leucine_reference_g)
+    smallest_meal_protein=min(meal_protein)
+    leucine_estimate={
+      'assumed_leucine_percent_of_protein':8.0,
+      'reference_per_meal_g':leucine_reference_g,
+      'protein_needed_for_reference_g':round(
+          leucine_reference_g/leucine_fraction,2),
+      'daily_leucine_estimate_g':round(protein_g*leucine_fraction,2),
+      'average_per_meal_g':round(
+          protein_g/meals*leucine_fraction,2),
+      'smallest_meal_g':round(smallest_meal_protein*leucine_fraction,2),
+      'largest_meal_g':round(max(meal_protein)*leucine_fraction,2),
+      'smallest_meal_range_g':[round(smallest_meal_protein*0.065,2),
+                               round(smallest_meal_protein*0.10,2)],
+      'assumed_range_percent_of_protein':[6.5,10.0],
+      'meals_at_or_above_reference':leucine_meals_meeting,
+      'meals_planned':meals,
+      'note':('General information only, not medical advice. This '
+              'assumes leucine is about 8 percent of protein, a rough '
+              'figure for mixed animal protein sources. The real '
+              'amount depends on the foods eaten, many plant sources '
+              'run lower and whey runs higher, so the smallest meal '
+              'is also shown across a 6.5 to 10 percent range. About '
+              '2.5 g a meal is a commonly cited general reference '
+              'point from adult research, not a requirement and not '
+              'a target proven for teenagers. '
+              +('At the 8 percent assumption every meal reaches '
+                'that reference point.'
+                if leucine_meals_meeting==meals else
+                f'At the 8 percent assumption '
+                f'{leucine_meals_meeting} of {meals} meals reach '
+                'that reference point, because more meals spread '
+                'the same daily protein thinner.')
+              +' The daily protein total and the overall diet '
+              'matter more than chasing leucine at one meal.')}
     meal_split={'meals':meal_rows,'meals_planned':meals,
       'totals':{'protein_g':sum(meal_protein),'carbs_g':sum(meal_carbs),
                 'fat_g':sum(meal_fat),
@@ -521,6 +573,7 @@ def plan(data):
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'calorie_split':calorie_split,'meal_split':meal_split,
       'meal_protein_check':meal_protein_check,
+      'leucine_estimate':leucine_estimate,
       'dynamic_projection':dynamic_projection,'rate_assessment':rate_assessment,
       'activity_sensitivity':activity_sensitivity,'weekly_grocery':weekly_grocery,
       'trend':trend,'training_days_per_week':training_days,
@@ -583,6 +636,27 @@ def export():
                             m['protein_gap_g']])
                 w.writerow([f"meal_{m['meal']}_meets_protein_target",
                             m['meets_protein_target']])
+    if r.get('leucine_estimate'):
+        le=r['leucine_estimate']
+        w.writerow(['leucine_assumed_percent_of_protein',
+                    le['assumed_leucine_percent_of_protein']])
+        w.writerow(['leucine_reference_per_meal_g_rough_estimate',
+                    le['reference_per_meal_g']])
+        w.writerow(['leucine_daily_estimate_g_rough_estimate',
+                    le['daily_leucine_estimate_g']])
+        w.writerow(['leucine_average_per_meal_g_rough_estimate',
+                    le['average_per_meal_g']])
+        w.writerow(['leucine_smallest_meal_g_rough_estimate',
+                    le['smallest_meal_g']])
+        w.writerow(['leucine_largest_meal_g_rough_estimate',
+                    le['largest_meal_g']])
+        w.writerow(['meals_at_or_above_leucine_reference_rough_estimate',
+                    le['meals_at_or_above_reference']])
+        if r.get('meal_split'):
+            for m in r['meal_split']['meals']:
+                if 'leucine_estimate_g' in m:
+                    w.writerow([f"meal_{m['meal']}_leucine_estimate_g_rough_estimate",
+                                m['leucine_estimate_g']])
     if r.get('dynamic_projection'):
         dp=r['dynamic_projection']
         w.writerow(['linear_weeks_to_target',dp['linear_weeks_to_target']])
@@ -684,8 +758,9 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  ${result.rate_assessment&&result.rate_assessment.sensible_range_lb_week?`<p>Rate check: <b>${result.rate_assessment.verdict}</b>. The planned ${result.rate_assessment.planned_rate_lb_week} lb a week is about <b>${result.rate_assessment.percent_body_weight_per_week}% of body weight a week</b> (${result.rate_assessment.planned_rate_lb_month} lb a month, ${result.rate_assessment.percent_at_target_weight}% a week by target weight), against a general sensible range of ${result.rate_assessment.sensible_range_lb_week[0]} to ${result.rate_assessment.sensible_range_lb_week[1]} lb a week at your current weight.</p><p class="muted">${result.rate_assessment.note}</p>`:''}
  ${result.activity_sensitivity?`<p>Activity level sensitivity: at the chosen <b>${result.activity_sensitivity.chosen_activity}</b> level the plan is <b>${result.calories} calories</b>. One level ${result.activity_sensitivity.one_step_down?`down (${result.activity_sensitivity.one_step_down.activity}) it would be <b>${result.activity_sensitivity.one_step_down.calories} calories</b> (${result.activity_sensitivity.one_step_down.delta_vs_current_plan} from today, ${result.activity_sensitivity.one_step_down.carbs_g} g carbs)`:''}${result.activity_sensitivity.one_step_down&&result.activity_sensitivity.one_step_up?', and one level ':''}${result.activity_sensitivity.one_step_up?`up (${result.activity_sensitivity.one_step_up.activity}) it would be <b>${result.activity_sensitivity.one_step_up.calories} calories</b> (+${result.activity_sensitivity.one_step_up.delta_vs_current_plan} from today, ${result.activity_sensitivity.one_step_up.carbs_g} g carbs)`:''}. That one step swing of about <b>${result.activity_sensitivity.one_step_swing_calories} calories</b> is the rough uncertainty in the activity guess.</p><p class="muted">${result.activity_sensitivity.note}</p>`:''}
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
- <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein (${m.protein_gap_g>=0?'+':''}${m.protein_gap_g} g against the per meal target), ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
+ <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein (${m.protein_gap_g>=0?'+':''}${m.protein_gap_g} g against the per meal target, about ${m.leucine_estimate_g} g leucine estimated), ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
  ${result.meal_protein_check?`<p>Per meal protein check: <b>${result.meal_protein_check.meals_meeting_target} of ${result.meal_protein_check.meals_planned} meals</b> meet the rough general target of about <b>${result.meal_protein_check.target_per_meal_g} g protein a meal</b> (0.4 g per kg), smallest meal <b>${result.meal_protein_check.smallest_meal_protein_g} g</b>${result.meal_protein_check.extra_protein_needed_g?`, and every meal hitting the target would take about <b>${result.meal_protein_check.extra_protein_needed_g} g more protein</b> than the ${result.meal_protein_check.daily_protein_g} g daily total`:''}.</p><p class="muted">${result.meal_protein_check.note}</p>`:''}
+ ${result.leucine_estimate?`<p>Leucine estimate per meal: about <b>${result.leucine_estimate.average_per_meal_g} g a meal</b> on average (smallest meal <b>${result.leucine_estimate.smallest_meal_g} g</b>, largest <b>${result.leucine_estimate.largest_meal_g} g</b>, about <b>${result.leucine_estimate.daily_leucine_estimate_g} g a day</b>), assuming leucine is about ${result.leucine_estimate.assumed_leucine_percent_of_protein}% of protein. That puts <b>${result.leucine_estimate.meals_at_or_above_reference} of ${result.leucine_estimate.meals_planned} meals</b> at or above the rough general reference point of about ${result.leucine_estimate.reference_per_meal_g} g a meal, which would take about ${result.leucine_estimate.protein_needed_for_reference_g} g of protein a meal at that assumption. Across a ${result.leucine_estimate.assumed_range_percent_of_protein[0]} to ${result.leucine_estimate.assumed_range_percent_of_protein[1]}% source range the smallest meal could be about ${result.leucine_estimate.smallest_meal_range_g[0]} to ${result.leucine_estimate.smallest_meal_range_g[1]} g.</p><p class="muted">${result.leucine_estimate.note}</p>`:''}
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
  ${result.weekly_grocery?`<p>Weekly grocery scale: one week of this plan is <b>${result.weekly_grocery.calories} calories</b>, <b>${result.weekly_grocery.protein_g} g protein</b>, <b>${result.weekly_grocery.carbs_g} g carbs</b>, <b>${result.weekly_grocery.fat_g} g fat</b> and about <b>${result.weekly_grocery.fiber_g} g fiber</b>. For rough scale only, that protein is about <b>${result.weekly_grocery.equivalents.cooked_chicken_breast_kg} kg (${result.weekly_grocery.equivalents.cooked_chicken_breast_lb} lb) of cooked chicken breast</b>, the carbs are about <b>${result.weekly_grocery.equivalents.dry_rice_kg} kg (${result.weekly_grocery.equivalents.dry_rice_lb} lb) of dry rice</b>, and the fat is about <b>${result.weekly_grocery.equivalents.olive_oil_tablespoons} tablespoons (${result.weekly_grocery.equivalents.olive_oil_cups} cups) of olive oil</b>, as if one food supplied each whole macro.</p><p class="muted">${result.weekly_grocery.note}</p>`:''}

@@ -499,3 +499,67 @@ def test_effective_tip_rate_odd_cents_and_ghost():
       'items':[{'name':'x','price':10,'shared_by':['A','B']}]})['effective_tip_rate']
     assert free['group_effective_percent_of_food']==0.0
     assert free['group_effective_percent_of_discounted_base'] is None
+
+
+def test_largest_item_burden_default_solo_item():
+    # Default check: the Pasta at 18.00 is the largest item, solo
+    # for Alex. Alex subtotal is 18 + 3 (fries) + 3.50 (sodas) =
+    # 24.50, so the pasta is 73.5 percent of their food, and
+    # 18 of 67.00 of food is 26.9 percent of the items total.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko',
+      'tax':4.80,'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    lib=result['largest_item_burden']
+    assert lib['item_name']=='Pasta' and lib['item_total']==18.0
+    assert lib['is_solo'] is True and lib['sharer_count']==1
+    assert lib['percent_of_items_total']==26.9
+    assert [p['burden'] for p in lib['per_person']]==[0,18.0,0]
+    assert lib['per_person'][1]['percent_of_item']==100.0
+    assert lib['per_person'][1]['percent_of_own_subtotal']==73.5
+    assert lib['heaviest_burden_person']=='Alex'
+    assert lib['heaviest_relative_person']=='Alex'
+    assert lib['heaviest_relative_percent']==73.5
+    assert lib['reconciles'] is True
+    # Readout only: owed totals are the plain split.
+    assert round(sum(p['total'] for p in result['people']),2)==83.86
+
+def test_largest_item_burden_shared_and_odd_cents():
+    # A 30.00 platter shared by A and B plus a 10.00 solo item
+    # for A: burdens are 15.00 each, but that is 60 percent of
+    # A subtotal of 25 and all of B subtotal of 15, so B carries
+    # the heaviest relative burden while cents tie.
+    result=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'items':[{'name':'Platter','price':30,'shared_by':['A','B']},
+               {'name':'Side','price':10,'shared_by':['A']}]})
+    lib=result['largest_item_burden']
+    assert lib['item_name']=='Platter' and lib['is_solo'] is False
+    assert lib['percent_of_items_total']==75.0
+    assert [p['burden'] for p in lib['per_person']]==[15.0,15.0]
+    assert [p['percent_of_own_subtotal'] for p in lib['per_person']]==[60.0,100.0]
+    assert lib['heaviest_relative_person']=='B'
+    assert lib['reconciles'] is True
+    # Odd cents split exactly: 10.01 shared three ways burdens
+    # 3.34, 3.34 and 3.33, adding back up to the item total.
+    odd=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10.01,'shared_by':['A','B','C']}]})
+    lib=odd['largest_item_burden']
+    assert [p['burden'] for p in lib['per_person']]==[3.34,3.34,3.33]
+    assert round(sum(p['burden'] for p in lib['per_person']),2)==10.01
+    assert lib['reconciles'] is True
+    # Quantity counts toward the item total, and a person sharing
+    # nothing has no subtotal to rate and never carries burden.
+    qty=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'Sodas','price':3.50,'quantity':4,
+                'shared_by':['A','B']},
+               {'name':'Soup','price':12,'shared_by':['A']}]})
+    lib=qty['largest_item_burden']
+    assert lib['item_name']=='Sodas' and lib['item_total']==14.0
+    assert lib['quantity']==4
+    assert lib['per_person'][2]['burden']==0
+    assert lib['per_person'][2]['shares_item'] is False
+    assert lib['per_person'][2]['percent_of_own_subtotal'] is None

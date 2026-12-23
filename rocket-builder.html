@@ -6,7 +6,12 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (ballistic coefficient): flight computer now
+<!-- Changelog 2026-12-23 (fin loading): flight computer now estimates
+     total fin area from the drawn fin proportions and reports fin
+     loading, liftoff mass per square metre of fin, plus fin area as a
+     share of frontal area, because fin size only matters against the
+     mass those fins have to keep pointed straight.
+     Changelog 2026-12-23 (ballistic coefficient): flight computer now
      shows ballistic coefficient, mass over drag coefficient times
      frontal area, at liftoff and burnout, because drag alone does
      not say how much the air slows this particular rocket.
@@ -405,6 +410,7 @@
           <div class="bigNum"><small>EST. PEAK NOSE HEAT</small><b id="stPeakHeat">0 °C</b></div>
           <div class="bigNum"><small>ORBIT SPEED SHARE</small><b id="stOrbitalShare">0%</b></div>
           <div class="bigNum"><small>BALLISTIC COEFF.</small><b id="stBallistic">0 kg/m2</b></div>
+          <div class="bigNum"><small>FIN LOADING</small><b id="stFinLoading">0 kg/m2</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -571,6 +577,22 @@ function ballisticCoefficientVerdict(beta){
   if (beta <= 10000) return "balanced punch through the air for this game scale";
   return "very slippery for its mass, drag barely slows it, so max-Q and heating climb fast";
 }
+function finLoadingVerdict(loading){
+  /* Fin loading is liftoff mass per square metre of fin, the wing
+     loading idea applied to fins. The fins make the restoring force
+     that keeps the nose pointed into the airflow, and that force
+     grows with fin area and dynamic pressure, so a heavily loaded
+     fin set needs faster air to straighten the same rocket and
+     gives up sooner in a gust at low speed. Bands are for this game
+     scale, where presets run from about 345 kg/m2 for the big delta
+     fins on Heavy lifter to over 800 for Balanced and Speed demon.
+     Null means no fins at all, which is not a loading, it is the
+     flip risk the stability warnings already call out. */
+  if (loading === null) return "no fins, so there is no fin area to carry the load";
+  if (loading < 400) return "lightly loaded fins, lots of fin area for the mass, they bite even in slow air";
+  if (loading <= 900) return "balanced fin loading for this game scale";
+  return "heavily loaded fins, little fin area for the mass, they need fast air to straighten her";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -639,6 +661,26 @@ function derive(c){
      arrive late in the ascent. */
   var ballisticCoefficient = (cd * area) > 0 ? wet / (cd * area) : 0;
   var ballisticCoefficientDry = (cd * area) > 0 ? dry / (cd * area) : 0;
+  /* Fin area estimate and fin loading. The catalog rates fins by a
+     stability score, but real fin sizing is area against mass. This
+     estimates total fin planform area from the same proportions the
+     drawing uses: chord as a share of body length, span as a share
+     of body diameter, triangular planform for small and delta fins,
+     rectangular for grid fins, and four fins around the body. That
+     makes it a game scale estimate, not a measurement of any real
+     fin, but the comparisons are honest: bigger fins, a longer body
+     or a wider body all add area, and more liftoff mass on the same
+     fins raises the loading they have to carry. Fin area share
+     compares that area with frontal area, the area the drag numbers
+     use, so it shows how much of the rocket the air can grab at the
+     back compared with the front. No fins means zero area and a
+     null loading, not a fake number. */
+  var finChordFrac = {none:0, small:0.20, delta:0.30, grid:0.15}[c.fins];
+  var finSpanFrac = {none:0, small:0.72, delta:1.05, grid:0.62}[c.fins];
+  var finShape = {none:0, small:0.5, delta:0.5, grid:1.0}[c.fins];
+  var finArea = 4 * finShape * (finChordFrac * body.len) * (finSpanFrac * body.d);
+  var finAreaShareFrontal = area > 0 ? finArea / area : 0;
+  var finLoading = finArea > 0 ? wet / finArea : null;
   var cgLiftoffFrac = cgFrac(fuelKg);
   var cgBurnoutFrac = cgFrac(0);
   var stabilityMarginCal = (cpFrac - cgLiftoffFrac) * body.len / body.d;
@@ -658,6 +700,8 @@ function derive(c){
           ballisticCoefficient:ballisticCoefficient,
           ballisticCoefficientDry:ballisticCoefficientDry,
           ballisticCoefficientVerdict:ballisticCoefficientVerdict(ballisticCoefficient),
+          finArea:finArea, finAreaShareFrontal:finAreaShareFrontal,
+          finLoading:finLoading, finLoadingVerdict:finLoadingVerdict(finLoading),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
 function ambientTempK(altM){
@@ -777,6 +821,8 @@ function estimateFlight(c){
           ballisticCoefficient:d.ballisticCoefficient,
           ballisticCoefficientDry:d.ballisticCoefficientDry,
           ballisticCoefficientVerdict:d.ballisticCoefficientVerdict,
+          finArea:d.finArea, finAreaShareFrontal:d.finAreaShareFrontal,
+          finLoading:d.finLoading, finLoadingVerdict:d.finLoadingVerdict,
           burnoutSpeed:burnoutSpeed, burnoutAlt:burnoutAlt,
           burnoutTime:burnoutTime,
           coastGain:burnoutAlt === null ? null : Math.max(0, maxY - burnoutAlt),
@@ -910,6 +956,15 @@ function refreshStats(){
     fmtNum(d.ballisticCoefficientDry) + " kg/m2 at burnout, " +
     d.ballisticCoefficientVerdict +
     ". Drag deceleration is dynamic pressure divided by this number, so it falls as fuel burns off and the same air slows the lighter rocket more.";
+  document.getElementById("stFinLoading").textContent =
+    d.finLoading === null ? "no fins" : fmtNum(d.finLoading) + " kg/m2";
+  document.getElementById("nStab").textContent += d.finLoading === null ?
+    " Fin loading estimate: no fins, so no fin area to keep her straight." :
+    " Fin loading estimate is about " + fmtNum(d.finLoading) +
+    " kg/m2, liftoff mass over an estimated " + d.finArea.toFixed(1) +
+    " m2 of fin, about " + Math.round(d.finAreaShareFrontal * 100) +
+    "% of frontal area, " + d.finLoadingVerdict +
+    ". Game scale estimate from the drawn fin proportions, four fins assumed.";
   document.getElementById("stBurnoutSpeed").textContent =
     flightEst.burnoutSpeed === null ? "no liftoff" :
     fmtNum(flightEst.burnoutSpeed) + " m/s";
@@ -936,6 +991,7 @@ function refreshStats(){
   if (d.twr >= 1 && flightEst.peakHeatC !== null && flightEst.peakHeatC >= 300) w.push({cls:"", txt:"<b>Nose heating:</b> peak stagnation temperature near " + Math.round(flightEst.peakHeatC) + " °C at " + fmtAlt(flightEst.peakHeatAlt) + ". Supersonic air piles up on the nose and heats it fast, so real rockets use heat resistant skin there. A gentler engine or a draggier nose keeps the peak Mach and the heat down."});
   if (Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal) < 0) w.push({cls:"bad", txt:"<b>Negative stability margin:</b> estimated center of pressure sits ahead of the center of gravity (" + d.stabilityMarginCal.toFixed(1) + " calibers at liftoff), so air forces flip her instead of straightening her. Bigger fins pull the pressure center aft, and a heavier nose pulls the gravity center forward."});
   else if (Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal) < 1) w.push({cls:"", txt:"<b>Marginal stability margin:</b> only about " + Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal).toFixed(1) + " calibers between center of gravity and center of pressure. Model rockets aim for 1 to 2, so bigger fins or a heavier nose would steady her."});
+  if (d.finLoading !== null && d.finLoading > 900) w.push({cls:"", txt:"<b>Heavily loaded fins:</b> fin loading estimate near " + fmtNum(d.finLoading) + " kg/m2, little fin area for the liftoff mass, so the fins need fast air to straighten her and gusts at low speed can overpower them. Bigger fins or a lighter build bring the loading down."});
   if (d.payloadFraction > 0.12) w.push({cls:"", txt:"<b>Payload heavy:</b> the nose section is " + Math.round(d.payloadFraction * 100) + "% of liftoff mass. Real orbital payloads are only a few percent. A lighter nose or material, or more fuel in a bigger tank, brings the share down."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
