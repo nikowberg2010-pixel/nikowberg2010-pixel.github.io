@@ -636,6 +636,61 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterSpacingVariability(['x', null, { minX: 0 }])
           .medianHeight === null);
 })();
-check('version bumped', AW.version === 15);
+// Letter aspect variability across a word. Aspect ratios are
+// width over height, so 0.5 is a letter half as wide as it is
+// tall and 0.9 is nearly square.
+(function () {
+  // Alternating narrow and wide letters: no steady trend, so
+  // the trend check stays quiet, but the shapes jump around.
+  const uneven = AW.letterAspectVariability([0.5, 0.9, 0.5, 0.9, 0.5]);
+  check('aspect variability uneven named',
+        uneven.verdict === 'aspect uneven' &&
+        uneven.letters === 5 && uneven.medianAspect === 0.5 &&
+        uneven.meanAspect === 0.66 &&
+        uneven.minAspect === 0.5 && uneven.maxAspect === 0.9 &&
+        uneven.rangePct === 80 && uneven.stdDevPct === 39.2 &&
+        uneven.alternations === 3 &&
+        uneven.widestLetter === 2 && uneven.narrowestLetter === 1 &&
+        /shapes are uneven/.test(uneven.label) &&
+        /Heuristic/.test(uneven.label), JSON.stringify(uneven));
+  check('aspect variability uneven has no trend',
+        AW.letterAspectTrend([0.5, 0.9, 0.5, 0.9, 0.5]).verdict ===
+          'aspect steady');
+  const even = AW.letterAspectVariability([0.68, 0.7, 0.72, 0.7, 0.69]);
+  check('aspect variability even',
+        even.verdict === 'aspect even' && even.rangePct === 5.7 &&
+        even.stdDevPct === 1.9 && even.alternations === 1 &&
+        even.widestLetter === 3, JSON.stringify(even));
+  // One stretched letter among steady ones is uneven too, and
+  // boxes give the same reading as plain ratios.
+  const oneWide = AW.letterAspectVariability([70, 70, 120, 70, 70]
+    .map(w => ({ minX: 0, maxX: w, minY: 0, maxY: 100 })));
+  check('aspect variability one wide letter from boxes',
+        oneWide.verdict === 'aspect uneven' &&
+        oneWide.maxAspect === 1.2 && oneWide.widestLetter === 3 &&
+        oneWide.rangePct === 71.4, JSON.stringify(oneWide));
+  // Boundary: a range of exactly 50 percent of the median aspect
+  // counts as uneven, just under with a standard deviation under
+  // 20 percent does not.
+  check('aspect variability boundaries',
+        AW.letterAspectVariability([0.6, 0.6, 0.9, 0.6, 0.6]).verdict ===
+          'aspect uneven' &&
+        AW.letterAspectVariability([0.6, 0.6, 0.89, 0.6, 0.6]).verdict ===
+          'aspect even');
+  // Size scales out: double size letters with the same shapes
+  // give the same percentages.
+  const big = AW.letterAspectVariability([100, 180, 100, 180, 100]
+    .map(w => ({ minX: 0, maxX: w, minY: 0, maxY: 200 })));
+  check('aspect variability scales with size',
+        big.verdict === 'aspect uneven' && big.rangePct === 80 &&
+        big.medianAspect === 0.5, JSON.stringify(big));
+  check('aspect variability too few safe',
+        AW.letterAspectVariability([0.5, 0.9, 0.5, 0.9]).verdict ===
+          'too few letters' &&
+        AW.letterAspectVariability(null).letters === 0 &&
+        AW.letterAspectVariability(['x', NaN, null, { minX: 0 }])
+          .medianAspect === null);
+})();
+check('version bumped', AW.version === 16);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

@@ -383,3 +383,42 @@ def test_parachute_opening_shock_estimate():
     # Doubling deploy speed quadruples the force, same canopy.
     fast=parachute_opening_shock(0.45,1.4,0.12,20,0)
     assert abs(fast['opening_shock_force_n']-4*h['opening_shock_force_n'])<0.2
+
+def test_peak_g_load_before_deployment():
+    from app import peak_g_summary
+    s=simulate(DEFAULTS)['summary']
+    # Thrust to weight only rates the pad instant (5.39). As propellant
+    # burns off the same thrust pushes less mass, so the felt load
+    # peaks a little higher, about 5.5 g at 0.6 s and 8.1 m, before
+    # drag pushes back hard enough to cap it.
+    assert s['peak_g']==5.5
+    assert s['peak_g']>s['thrust_to_weight']
+    assert s['peak_g_time_s']==0.6
+    assert s['peak_g_altitude_m']==8.1
+    assert s['peak_g_verdict'].startswith('firm')
+    # A much stronger motor is a different world for the payload: 80 N
+    # peaks near 15.5 g almost immediately and trips the severe band.
+    strong=simulate({**DEFAULTS,'thrust':80})['summary']
+    assert strong['peak_g']==15.5
+    assert strong['peak_g_verdict'].startswith('severe')
+    # A gentler, longer burn keeps the load low even though it still
+    # flies well over 100 m.
+    gentle=simulate({**DEFAULTS,'thrust':12,'burn_time':3.0})['summary']
+    assert gentle['peak_g']==2.4
+    assert gentle['peak_g_verdict'].startswith('gentle')
+    assert gentle['apogee_m']>100
+    # More drag caps the peak earlier and lower, because drag is part
+    # of the proper acceleration the airframe feels.
+    draggy=simulate({**DEFAULTS,'cd':1.5})['summary']
+    assert draggy['peak_g']<s['peak_g']
+    assert draggy['peak_g_time_s']<s['peak_g_time_s']
+    # Early deployment does not inflate peak g: the parachute opening
+    # hit is the opening shock estimate, reported separately.
+    early=simulate({**DEFAULTS,'ejection_delay_s':0})['summary']
+    assert early['peak_g']==s['peak_g']
+    assert early['opening_shock_g']>100
+    # No liftoff reports nulls instead of a fake load.
+    grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert grounded['peak_g'] is None
+    assert grounded['peak_g_verdict'] is None
+    assert peak_g_summary(None,None,None)['peak_g'] is None

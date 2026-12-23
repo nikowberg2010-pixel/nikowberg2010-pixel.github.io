@@ -572,6 +572,76 @@ check("duration variability too few safe",
       F.durationVariabilityTrend(null).firstHalfCvPct === null &&
       F.summarizeSet([], 0).durationVariabilityTrend.verdict ===
         "too-few-reps");
-check("form version bumped", F.version === 15);
+// Phase balance trend: descent share of each rep, first half
+// against second. Total tempo can hold while the split shifts,
+// which tempo trend (v8) and descent seconds alone (v14) miss.
+function phaseReps(pairs) {
+  return pairs.map(function (p, i) {
+    return { n: i + 1, score: 90, tempoSec: p[0] + p[1],
+             depthAngle: 85, descentSec: p[0], ascentSec: p[1] }; });
+}
+var grinding = F.phaseBalanceTrend(phaseReps(
+  [[0.8, 1.2], [0.8, 1.2], [0.8, 1.2],
+   [0.4, 1.6], [0.4, 1.6], [0.4, 1.6]]));
+check("phase balance dropping and grinding named",
+      grinding.verdict === "dropping-and-grinding" &&
+      grinding.firstHalfDescentSharePct === 40 &&
+      grinding.secondHalfDescentSharePct === 20 &&
+      grinding.shareChangePp === -20 &&
+      grinding.firstHalfDescentSec === 0.8 &&
+      grinding.secondHalfAscentSec === 1.6 &&
+      grinding.lowestShareRep === 4 &&
+      grinding.lowestSharePct === 20 &&
+      /dropping into the bottom and grinding/.test(grinding.label),
+      grinding.label);
+check("phase balance shift hides from tempo trend",
+      F.tempoTrend(phaseReps(
+        [[0.8, 1.2], [0.8, 1.2], [0.8, 1.2],
+         [0.4, 1.6], [0.4, 1.6], [0.4, 1.6]])).verdict === "holding");
+var lowering = F.summarizeSet(phaseReps(
+  [[0.4, 1.6], [0.4, 1.6], [0.8, 1.2], [0.8, 1.2]]), 0,
+  "pushup").phaseBalanceTrend;
+check("phase balance lowering longer named",
+      lowering.verdict === "lowering-longer" &&
+      lowering.shareChangePp === 20, lowering.label);
+var holdingPhase = F.phaseBalanceTrend(phaseReps(
+  [[0.8, 1.2], [0.8, 1.2], [0.75, 1.25], [0.75, 1.25]]));
+check("phase balance holding",
+      holdingPhase.verdict === "holding" &&
+      holdingPhase.shareChangePp === -2.5, holdingPhase.label);
+// Boundaries: exactly 10 percentage points either way earns the
+// call, just under does not. A 1 and 1 split is 50 percent down,
+// 0.8 down and 1.2 up is 40 percent.
+check("phase balance boundaries",
+      F.phaseBalanceTrend(phaseReps(
+        [[1, 1], [1, 1], [0.8, 1.2], [0.8, 1.2]])).verdict ===
+        "dropping-and-grinding" &&
+      F.phaseBalanceTrend(phaseReps(
+        [[0.8, 1.2], [0.8, 1.2], [1, 1], [1, 1]])).verdict ===
+        "lowering-longer" &&
+      F.phaseBalanceTrend(phaseReps(
+        [[1, 1], [1, 1], [0.82, 1.18], [0.82, 1.18]])).verdict ===
+        "holding");
+// Reps missing either phase are skipped, lowest share rep still
+// points at the right rep in the full set.
+var gappyPhase = F.phaseBalanceTrend([
+  { n: 1, score: 90, descentSec: 0.8 },
+  { n: 2, descentSec: 0.8, ascentSec: 1.2 },
+  { n: 3, descentSec: 0.8, ascentSec: 1.2 },
+  { n: 4, descentSec: 0.4, ascentSec: 1.6 },
+  { n: 5, descentSec: 0.3, ascentSec: 1.7 }]);
+check("phase balance skips missing phase",
+      gappyPhase.reps === 4 && gappyPhase.lowestShareRep === 5 &&
+      gappyPhase.lowestSharePct === 15 &&
+      gappyPhase.verdict === "dropping-and-grinding",
+      gappyPhase.label);
+check("phase balance too few safe",
+      F.phaseBalanceTrend(phaseReps(
+        [[0.8, 1.2], [0.8, 1.2], [0.4, 1.6]])).verdict ===
+        "too-few-reps" &&
+      F.phaseBalanceTrend(null).firstHalfDescentSharePct === null &&
+      F.summarizeSet([], 0).phaseBalanceTrend.verdict ===
+        "too-few-reps");
+check("form version bumped", F.version === 16);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

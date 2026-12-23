@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 nodal regression'
+VERSION='2026-12-23 apogee perigee'
 # ISS amateur voice downlink. Used as the reference frequency for every
 # satellite unless the caller picks another, so the shift stays comparable.
 DEFAULT_DOWNLINK_MHZ=145.8
@@ -499,6 +499,56 @@ def nodal_regression_estimate(line2):
             'sun_sync_target_deg_per_day':sun_sync_target,
             'nodal_regression_verdict':verdict}
 
+def orbit_shape_estimate(line2):
+    """Apogee and perigee altitude from the TLE eccentricity.
+
+    The current altitude is one point on the orbit, and the circular
+    estimates elsewhere in this app quietly assume it stays there.
+    Eccentricity from TLE line 2 says how far the orbit is from a
+    circle, and mean motion gives the semi major axis through Kepler
+    third law, so apogee radius is a times (1 plus e) and perigee
+    radius is a times (1 minus e), with altitudes measured from the
+    equatorial radius. For the ISS the swing is only about 9 km, which
+    is why the circular estimates work. For a Molniya style orbit
+    with eccentricity near 0.72 the satellite dives to about 1000 km
+    and climbs past 39000 km, spending most of its time near apogee,
+    which is the whole point of that orbit. Estimate only: TLE
+    elements are mean elements, Earth is not a sphere, and drag and
+    gravity perturbations slowly reshape real orbits, so treat the
+    last few km as indicative.
+    """
+    try:
+        eccentricity=float('0.'+line2[26:33].strip())
+        mean_motion_rev_day=float(line2[52:63])
+    except (TypeError,ValueError,IndexError) as exc:
+        raise ValueError('TLE line 2 does not carry readable eccentricity and mean motion.') from exc
+    if not (0<=eccentricity<1 and mean_motion_rev_day>0):
+        raise ValueError('TLE eccentricity must be below 1 and mean motion above zero.')
+    mu=398600.4418; re=6378.137
+    n_rad_s=mean_motion_rev_day*2*math.pi/86400
+    semi_major_km=(mu/n_rad_s**2)**(1/3)
+    apogee_km=semi_major_km*(1+eccentricity)-re
+    perigee_km=semi_major_km*(1-eccentricity)-re
+    if eccentricity<0.01:
+        verdict=('near circular orbit, altitude barely changes around the orbit, '
+                 'so the circular estimates in this app are a good fit')
+    elif eccentricity<0.1:
+        verdict=('mildly elliptical orbit, altitude and speed vary a little '
+                 'between perigee and apogee')
+    elif eccentricity<0.4:
+        verdict=('elliptical orbit, the satellite runs faster and lower at '
+                 'perigee and slower and higher at apogee')
+    else:
+        verdict=('highly elliptical orbit, most of each period is spent '
+                 'lingering near apogee, the Molniya trick for covering '
+                 'high latitudes')
+    return {'eccentricity':round(eccentricity,6),
+            'semi_major_axis_km':round(semi_major_km,1),
+            'apogee_altitude_km':round(apogee_km,1),
+            'perigee_altitude_km':round(perigee_km,1),
+            'altitude_swing_km':round(apogee_km-perigee_km,1),
+            'orbit_shape_verdict':verdict}
+
 def sub_satellite_point(pos,obs_lat,obs_lon):
     """The point on Earth directly below the satellite, and how far it is.
 
@@ -578,6 +628,13 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                         'orbit_plane_rotation_days':None,
                         'sun_sync_target_deg_per_day':0.9856,
                         'nodal_regression_verdict':'unavailable, TLE plane could not be read'})
+    try:
+        current.update(orbit_shape_estimate(line2))
+    except ValueError:
+        current.update({'eccentricity':None,'semi_major_axis_km':None,
+                        'apogee_altitude_km':None,'perigee_altitude_km':None,
+                        'altitude_swing_km':None,
+                        'orbit_shape_verdict':'unavailable, TLE eccentricity could not be read'})
     current.update(sub_satellite_point(current,obs_lat,obs_lon))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
@@ -653,7 +710,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
  document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}

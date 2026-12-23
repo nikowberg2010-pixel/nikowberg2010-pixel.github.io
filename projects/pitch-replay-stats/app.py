@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 25
+VERSION = 26
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1292,6 +1292,128 @@ def pass_completion_by_third(events):
     return result
 
 
+def pass_completion_by_channel(events):
+    """Completion rate by starting lateral channel (v26).
+
+    Completion by starting third (v25) splits the pitch along
+    its length. This splits it across its width: attempted
+    passes, completed plus intercepted, bucketed by the channel
+    the pass starts in, three bands across the 68 m pitch width
+    at 22.7 m and 45.3 m. Central passes are where a team plays
+    through traffic and where an interception hurts most, wide
+    passes have the touchline and more room, so the central
+    minus combined wide completion gap is the headline. Clip
+    orientation is not known, so the wide bands are named low y
+    and high y, never left or right flank, and neither is
+    dressed up as a named wing. Each channel reports attempted,
+    completed, intercepted, share of attempted passes, and
+    completion rate, overall and per team. Unknown outcome
+    transfers are excluded and counted separately, never
+    guessed into either column, and passes without usable ball
+    positions are skipped. Start position is an estimate, so a
+    pass starting near the 22.7 m or 45.3 m line can land
+    either side. Channels with fewer than five attempts are
+    flagged small sample, because one interception in three
+    attempts is not a 33 percent truth.
+    """
+    channel_defs = [("low_y_wide", "low y wide channel under 22.7 m",
+                     0.0, 22.7),
+                    ("central", "central channel 22.7 to under 45.3 m",
+                     22.7, 45.3),
+                    ("high_y_wide", "high y wide channel 45.3 m or more",
+                     45.3, None)]
+
+    def blank(team=None):
+        row = {"attempted": 0, "completed": 0, "intercepted": 0,
+               "channels": {name: {"channel": name, "label": label,
+                                   "min_y_m": lo, "max_y_m": hi,
+                                   "attempted": 0, "completed": 0,
+                                   "intercepted": 0}
+                            for name, label, lo, hi in channel_defs}}
+        if team is not None:
+            row = {"team": team, **row}
+        return row
+
+    total = blank()
+    teams = {t: blank(t) for t in (0, 1)}
+    unknown_excluded = 0
+    for ev in events or []:
+        if ev.get("outcome") not in ("completed", "intercepted"):
+            if ev.get("outcome") == "unknown":
+                unknown_excluded += 1
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2 or not all(
+                isinstance(q, (list, tuple)) and len(q) >= 2
+                and isinstance(q[0], (int, float))
+                and isinstance(q[1], (int, float))
+                and math.isfinite(q[0]) and math.isfinite(q[1])
+                for q in (balls[0], balls[-1])):
+            continue
+        start_y = balls[0][1]
+        # Clamp like pass_completion_by_third, so a start a metre
+        # off the calibrated pitch still lands in the nearest
+        # channel instead of vanishing from the count.
+        channel = ("low_y_wide" if start_y < 22.7 else
+                   "central" if start_y < 45.3 else "high_y_wide")
+        for row in [total] + ([teams[ev["from_team"]]]
+                              if ev.get("from_team") in teams else []):
+            row["attempted"] += 1
+            row[ev["outcome"]] += 1
+            crow = row["channels"][channel]
+            crow["attempted"] += 1
+            crow[ev["outcome"]] += 1
+
+    def pct(done, tried):
+        return round(100 * done / tried, 1) if tried else None
+
+    def finish(row):
+        channels = []
+        for name, _label, _lo, _hi in channel_defs:
+            crow = row["channels"][name]
+            crow["share_pct"] = pct(crow["attempted"], row["attempted"])
+            crow["completion_pct"] = pct(crow["completed"],
+                                         crow["attempted"])
+            crow["small_sample"] = crow["attempted"] < 5
+            channels.append(crow)
+            row[name + "_attempted"] = crow["attempted"]
+            row[name + "_share_pct"] = crow["share_pct"]
+            row[name + "_completion_pct"] = crow["completion_pct"]
+        row["channels"] = channels
+        row["completion_pct"] = pct(row["completed"], row["attempted"])
+        # Combined wide is both touchline channels together, the
+        # honest comparison for central: one wide side alone can
+        # be a small sample even when wide play overall is not.
+        wide_attempted = (row["low_y_wide_attempted"]
+                          + row["high_y_wide_attempted"])
+        wide_completed = (channels[0]["completed"]
+                          + channels[2]["completed"])
+        row["wide_attempted"] = wide_attempted
+        row["wide_share_pct"] = pct(wide_attempted, row["attempted"])
+        row["wide_completion_pct"] = pct(wide_completed, wide_attempted)
+        row["central_minus_wide_completion_pct_points"] = (
+            round(row["central_completion_pct"]
+                  - row["wide_completion_pct"], 1)
+            if row["central_completion_pct"] is not None
+            and row["wide_completion_pct"] is not None else None)
+        return row
+
+    result = finish(total)
+    result["unknown_excluded"] = unknown_excluded
+    result["teams"] = [finish(teams[t]) for t in (0, 1)]
+    result["note"] = ("Attempted is completed plus intercepted passes "
+                      "with usable ball positions, bucketed by the "
+                      "lateral channel the pass starts in, three "
+                      "bands across the 68 m pitch width at 22.7 m "
+                      "and 45.3 m. Clip orientation is not known, "
+                      "so wide channels are named low y and high y, "
+                      "never left or right. Unknown outcome "
+                      "transfers are excluded, not guessed. Start "
+                      "position is an estimate, and channels under "
+                      "five attempts are flagged small sample.")
+    return result
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -2229,7 +2351,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_completion_by_direction":
                 pass_completion_by_direction(passes["events"]),
             "pass_completion_by_third":
-                pass_completion_by_third(passes["events"])}
+                pass_completion_by_third(passes["events"]),
+            "pass_completion_by_channel":
+                pass_completion_by_channel(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -2604,6 +2728,21 @@ def export():
                                  q.get("high_x_completion_pct", ""),
                                  q.get("high_minus_low_completion_pct_points", ""),
                                  by_third.get("unknown_excluded", "")])
+    by_channel = result.get("pass_completion_by_channel") or {}
+    if by_channel:
+        writer.writerow([]); writer.writerow(["pass_completion_by_channel", "team", "channel", "attempted", "completed", "intercepted", "completion_pct", "share_pct", "small_sample", "central_completion_pct", "wide_attempted", "wide_completion_pct", "central_minus_wide_completion_pct_points", "unknown_excluded"])
+        for q in [dict(by_channel, team="overall")] + list(by_channel.get("teams", [])):
+            for crow in q.get("channels", []):
+                writer.writerow(["pass_completion_by_channel", q.get("team", ""),
+                                 crow.get("channel", ""), crow.get("attempted", ""),
+                                 crow.get("completed", ""), crow.get("intercepted", ""),
+                                 crow.get("completion_pct", ""), crow.get("share_pct", ""),
+                                 crow.get("small_sample", ""),
+                                 q.get("central_completion_pct", ""),
+                                 q.get("wide_attempted", ""),
+                                 q.get("wide_completion_pct", ""),
+                                 q.get("central_minus_wide_completion_pct_points", ""),
+                                 by_channel.get("unknown_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -3024,11 +3163,12 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
 function thirdLine(team){const q=result.pass_completion_by_third&&result.pass_completion_by_third.teams?result.pass_completion_by_third.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low x third',q.low_x_attempted,q.low_x_completion_pct),part('middle third',q.middle_attempted,q.middle_completion_pct),part('high x third',q.high_x_attempted,q.high_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting third: '+bits.join(', '):'';}
+function channelLine(team){const q=result.pass_completion_by_channel&&result.pass_completion_by_channel.teams?result.pass_completion_by_channel.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low y wide',q.low_y_wide_attempted,q.low_y_wide_completion_pct),part('central',q.central_attempted,q.central_completion_pct),part('high y wide',q.high_y_wide_attempted,q.high_y_wide_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting channel: '+bits.join(', '):'';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

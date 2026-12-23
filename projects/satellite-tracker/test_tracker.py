@@ -583,3 +583,57 @@ def test_track_carries_nodal_regression(monkeypatch):
     assert current['nodal_regression_deg_per_day']==expected['nodal_regression_deg_per_day']==-4.95
     assert current['orbit_plane_rotation_days']==72.7
     assert current['nodal_regression_verdict']
+
+def test_orbit_shape_apogee_perigee_sample_tle():
+    import app, pytest
+    # Synthetic check on the sample ISS TLE (eccentricity 0.0006703,
+    # mean motion 15.49560532 rev per day): semi major axis about
+    # 6796.1 km, apogee about 422.6 km, perigee about 413.5 km. The
+    # whole altitude swing is only about 9.1 km, which is why the
+    # circular estimates elsewhere in the app work for the ISS.
+    r=app.orbit_shape_estimate(app.SAMPLE_TLE[1])
+    assert r['eccentricity']==0.00067
+    assert r['semi_major_axis_km']==6796.1
+    assert r['apogee_altitude_km']==422.6
+    assert r['perigee_altitude_km']==413.5
+    assert r['altitude_swing_km']==9.1
+    assert 'near circular' in r['orbit_shape_verdict']
+    # Synthetic lines carrying only the columns read here. A Molniya
+    # style orbit (eccentricity 0.72, about 2 rev per day) dives to
+    # roughly 1058 km and climbs to roughly 39300 km, a swing of
+    # about 38242 km, nothing like the ISS.
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f}   0.0000   0.0000 {mm:11.8f}    10"
+    molniya=app.orbit_shape_estimate(line2(63.4,7200000,2.006))
+    assert molniya['apogee_altitude_km']==39300.1
+    assert molniya['perigee_altitude_km']==1057.9
+    assert molniya['altitude_swing_km']==38242.3
+    assert 'highly elliptical' in molniya['orbit_shape_verdict']
+    # Geostationary style line: apogee and perigee both sit near
+    # 35786 km with a swing under 2 km.
+    geo=app.orbit_shape_estimate(line2(0,200,1.00273791))
+    assert abs(geo['apogee_altitude_km']-35786)<2
+    assert geo['altitude_swing_km']<2
+    # Zero eccentricity means apogee equals perigee exactly.
+    circ=app.orbit_shape_estimate(line2(51.6,0,15.49560532))
+    assert circ['apogee_altitude_km']==circ['perigee_altitude_km']
+    assert circ['altitude_swing_km']==0
+    # Middle bands get their own verdicts.
+    assert 'mildly elliptical' in app.orbit_shape_estimate(line2(50,500000,14.0))['orbit_shape_verdict']
+    assert app.orbit_shape_estimate(line2(50,2000000,10.0))['orbit_shape_verdict'].startswith('elliptical')
+    with pytest.raises(ValueError):
+        app.orbit_shape_estimate('not a tle line')
+    with pytest.raises(ValueError):
+        app.orbit_shape_estimate(line2(50,0,0))
+
+def test_track_carries_orbit_shape(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    expected=app.orbit_shape_estimate(app.SAMPLE_TLE[1])
+    assert current['apogee_altitude_km']==expected['apogee_altitude_km']==422.6
+    assert current['perigee_altitude_km']==413.5
+    assert current['altitude_swing_km']==9.1
+    assert 'near circular' in current['orbit_shape_verdict']

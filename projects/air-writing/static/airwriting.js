@@ -1176,6 +1176,92 @@
       verdict: verdict, label: label };
   }
 
+  // Letter aspect variability across a word (v16). Aspect trend
+  // (v14) says whether letters steadily widen or narrow and
+  // spacing variability (v15) whether the gaps jump around, but
+  // neither says whether letter shapes jump around with no steady
+  // trend, a wide letter then a squeezed one then a wide one.
+  // That uneven rhythm stretches some letters and cramps others
+  // in the same word, which is where template matching starts
+  // confusing neighbours. Input is the segmentBoxes list from
+  // recognizeWord in drawing order, or plain width over height
+  // aspect ratios. The spread is the range and the population
+  // standard deviation of the aspect ratios, each as a percent of
+  // the median aspect so the reading holds at any size, plus how
+  // often the aspect direction flips and which letters are widest
+  // and narrowest for their height. A range of 50 percent of the
+  // median aspect or more, or a standard deviation of 20 percent
+  // or more, earns an uneven callout. Needs at least 5 letters,
+  // since fewer make variability out of almost anything. The
+  // cutoffs are a heuristic, not a measured accuracy score, and
+  // a word mixing naturally wide and narrow letters, like W next
+  // to I, will trip it without anything being wrong.
+  function letterAspectVariability(boxes) {
+    var aspects = (Array.isArray(boxes) ? boxes : []).map(function (b) {
+      if (typeof b === "number") return b;
+      if (!b) return NaN;
+      if (typeof b.minX === "number" && typeof b.maxX === "number" &&
+          typeof b.minY === "number" && typeof b.maxY === "number" &&
+          b.maxY > b.minY && b.maxX > b.minX)
+        return (b.maxX - b.minX) / (b.maxY - b.minY);
+      return NaN;
+    }).filter(function (a) { return isFinite(a) && a > 0; });
+    if (aspects.length < 5)
+      return { letters: aspects.length, medianAspect: null,
+        aspects: [], meanAspect: null, minAspect: null,
+        maxAspect: null, rangePct: null, stdDevPct: null,
+        alternations: null, widestLetter: null,
+        narrowestLetter: null, verdict: "too few letters",
+        label: "Write at least 5 letters before letter aspect " +
+          "variability can be judged." };
+    var n = aspects.length;
+    var sorted = aspects.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(n / 2);
+    var medianAspect = n % 2 ? sorted[mid]
+      : (sorted[mid - 1] + sorted[mid]) / 2;
+    var mean = aspects.reduce(function (a, v) { return a + v; }, 0) / n;
+    var variance = aspects.reduce(function (a, v) {
+      return a + (v - mean) * (v - mean); }, 0) / n;
+    var rangePct = Math.round((sorted[n - 1] - sorted[0]) /
+      medianAspect * 1000) / 10;
+    var stdDevPct = Math.round(Math.sqrt(variance) /
+      medianAspect * 1000) / 10;
+    var alternations = 0, lastSign = 0;
+    for (var j = 1; j < n; j++) {
+      var sign = Math.sign(aspects[j] - aspects[j - 1]);
+      if (sign && lastSign && sign !== lastSign) alternations++;
+      if (sign) lastSign = sign;
+    }
+    var widestLetter = 1, narrowestLetter = 1;
+    aspects.forEach(function (a, i) {
+      if (a > aspects[widestLetter - 1]) widestLetter = i + 1;
+      if (a < aspects[narrowestLetter - 1]) narrowestLetter = i + 1;
+    });
+    var round2 = function (v) { return Math.round(v * 100) / 100; };
+    var verdict = (rangePct >= 50 || stdDevPct >= 20)
+      ? "aspect uneven" : "aspect even";
+    var label = verdict === "aspect uneven"
+      ? "Your letter shapes are uneven, width to height ratios run " +
+        "from " + round2(sorted[0]) + " to " + round2(sorted[n - 1]) +
+        " across the word, letter " + widestLetter +
+        " widest for its height and letter " + narrowestLetter +
+        " narrowest. Keep every letter the same shape, stretched " +
+        "and squeezed letters in one word are easy to misread. " +
+        "Heuristic, not an accuracy score."
+      : "Letter shapes look even, width to height ratios run from " +
+        round2(sorted[0]) + " to " + round2(sorted[n - 1]) +
+        " across " + n + " letters.";
+    return { letters: n,
+      medianAspect: round2(medianAspect),
+      aspects: aspects.map(round2),
+      meanAspect: round2(mean),
+      minAspect: round2(sorted[0]), maxAspect: round2(sorted[n - 1]),
+      rangePct: rangePct, stdDevPct: stdDevPct,
+      alternations: alternations,
+      widestLetter: widestLetter, narrowestLetter: narrowestLetter,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1504,11 +1590,12 @@
     letterSpacingTrend: letterSpacingTrend,
     letterAspectTrend: letterAspectTrend,
     letterSpacingVariability: letterSpacingVariability,
+    letterAspectVariability: letterAspectVariability,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 15
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 16
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -497,3 +497,77 @@ def test_stall_speed_variants_scaling_and_edges():
     for args in [(0,), (-1,), (3.05, -0.5), (float("nan"),)]:
         with pytest.raises(ValueError):
             stall_speed_variants(*args)
+
+
+def test_rejected_takeoff_default():
+    from physics import rejected_takeoff_estimate
+    r = analyse()
+    # Default setup: takeoff roll 5.7 m, liftoff ground speed
+    # 29.2 km/h into the 2 m/s headwind, one second of reaction
+    # travels 8.1 m, braking at mu 0.20 takes 12.7 m, so an
+    # abort at liftoff needs 26.5 m of field in total. The
+    # reaction distance alone is longer than the takeoff roll,
+    # which is the point of the readout.
+    assert r["takeoff_roll_m"] == 5.7
+    assert r["abort_liftoff_ground_kmh"] == 29.2
+    assert r["abort_reaction_s"] == 1.0
+    assert r["abort_reaction_distance_m"] == 8.1
+    assert r["abort_braking_distance_m"] == 12.7
+    assert r["abort_total_distance_m"] == 26.5
+    assert "short abort distance" in r["abort_verdict"]
+    # Total is roll plus reaction plus braking, no hidden term.
+    assert r["abort_total_distance_m"] == pytest.approx(
+        r["takeoff_roll_m"] + r["abort_reaction_distance_m"]
+        + r["abort_braking_distance_m"], abs=0.15)
+    # Direct call at the same mass and headwind agrees on the
+    # stopping pieces, computing liftoff from 1.15 x stall.
+    direct = rejected_takeoff_estimate(
+        3.05, headwind_ms=2.0, takeoff_roll_m=r["takeoff_roll_m"])
+    assert direct["abort_braking_distance_m"] == 12.7
+    assert direct["abort_total_distance_m"] == 26.5
+
+
+def test_rejected_takeoff_wind_weight_and_edges():
+    from physics import rejected_takeoff_estimate
+    # A 3 m/s tailwind more than doubles the abort field to
+    # 63.9 m: ground speed at liftoff is 47.2 km/h, reaction
+    # 13.1 m, braking 36.0 m, and the verdict says turn around.
+    tail = analyse(wind_dir_deg=180, wind_ms=3)
+    assert tail["abort_liftoff_ground_kmh"] == 47.2
+    assert tail["abort_braking_distance_m"] == 36.0
+    assert tail["abort_total_distance_m"] == 63.9
+    assert "tailwind abort" in tail["abort_verdict"]
+    # Eight bottles needs 69.9 m even into the default headwind.
+    heavy = analyse(bottles=8)
+    assert heavy["abort_total_distance_m"] == 69.9
+    # No brakes: aerodynamic drag alone needs 74.0 m to stop,
+    # 87.7 m total, with a field length warning.
+    nobrake = analyse(landing_brake_mu=0)
+    assert nobrake["abort_braking_distance_m"] == 74.0
+    assert nobrake["abort_total_distance_m"] == 87.7
+    assert any("Rejected takeoff" in w for w in nobrake["warnings"])
+    # Motors off cannot reach liftoff, so no abort total.
+    dead = analyse(left_running=False, right_running=False)
+    assert dead["abort_total_distance_m"] is None
+    assert "cannot reach liftoff" in dead["abort_verdict"]
+    # Strong tailwind with no brakes never stops, reported
+    # honestly instead of a fake distance, with a warning.
+    pushed = analyse(wind_dir_deg=180, wind_ms=8, landing_brake_mu=0)
+    assert pushed["abort_braking_distance_m"] is None
+    assert pushed["abort_total_distance_m"] is None
+    assert any("would not stop" in w for w in pushed["warnings"])
+    # Zero reaction time removes exactly that segment.
+    instant = rejected_takeoff_estimate(
+        3.05, headwind_ms=2.0, takeoff_roll_m=5.7, reaction_s=0)
+    assert instant["abort_reaction_distance_m"] == 0.0
+    assert instant["abort_total_distance_m"] == 18.4
+    with pytest.raises(ValueError):
+        rejected_takeoff_estimate(0)
+    with pytest.raises(ValueError):
+        rejected_takeoff_estimate(3.05, brake_mu=1.5)
+    with pytest.raises(ValueError):
+        rejected_takeoff_estimate(3.05, reaction_s=-1)
+    with pytest.raises(ValueError):
+        rejected_takeoff_estimate(3.05, takeoff_roll_m=-1)
+    with pytest.raises(ValueError):
+        rejected_takeoff_estimate(float("nan"))

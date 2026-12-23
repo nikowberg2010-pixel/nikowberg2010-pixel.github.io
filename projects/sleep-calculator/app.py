@@ -676,6 +676,80 @@ def _target_streaks(recent,target_hours=9):
             'latest_date':latest['date'],
             'verdict':verdict,'note':note}
 
+def _recovery_pattern(recent,target_hours=9):
+    """What the night after a short night looks like in this log.
+
+    Debt and streaks say how much sleep is missing, but not whether
+    a short night is usually followed by a longer catch up night or
+    by another short one. This pairs each night with the next
+    calendar night only, so a missing date breaks the pair instead
+    of pairing nights that were not actually back to back, then
+    splits the pairs by whether the first night met the target.
+    For each side it reports the average next night, the average
+    change from the first night, and how often the next night met
+    the target. Needs at least two pairs on each side before it
+    compares. Descriptive only: a longer night after a short one
+    is a pattern in this log, not proof the short night caused it,
+    and this is a planning summary, not a medical measure.
+    """
+    target=float(target_hours)
+    groups={'after_under':[],'after_meeting':[]}; skipped_pairs=0
+    for previous,following in zip(recent,recent[1:]):
+        gap=(datetime.strptime(following['date'],'%Y-%m-%d')
+             -datetime.strptime(previous['date'],'%Y-%m-%d')).days
+        if gap!=1:
+            skipped_pairs+=1; continue
+        key='after_under' if previous['hours']<target else 'after_meeting'
+        groups[key].append((previous['hours'],following['hours']))
+    def summarize(pairs):
+        if not pairs:
+            return {'pairs':0,'avg_previous_hours':None,
+                    'avg_next_hours':None,'avg_change_hours':None,
+                    'next_meeting_percent':None}
+        return {'pairs':len(pairs),
+                'avg_previous_hours':round(
+                    sum(p for p,_n in pairs)/len(pairs),2),
+                'avg_next_hours':round(
+                    sum(n for _p,n in pairs)/len(pairs),2),
+                'avg_change_hours':round(
+                    sum(n-p for p,n in pairs)/len(pairs),2),
+                'next_meeting_percent':round(
+                    100*sum(1 for _p,n in pairs if n>=target)/len(pairs),1)}
+    after_under=summarize(groups['after_under'])
+    after_meeting=summarize(groups['after_meeting'])
+    base={'target_hours':target,'nights':len(recent),
+          'consecutive_pairs':len(groups['after_under'])
+          +len(groups['after_meeting']),
+          'pairs_skipped_for_missing_dates':skipped_pairs,
+          'after_under':after_under,'after_meeting':after_meeting}
+    if len(groups['after_under'])<2 or len(groups['after_meeting'])<2:
+        return {**base,'next_night_difference_hours':None,'verdict':None,
+                'note':'Log enough back to back nights to get at least '
+                       'two nights after a short night and two after a '
+                       'night meeting the target. A missing date breaks '
+                       'a pair. Descriptive only, planning summary '
+                       'only, not a medical measure.'}
+    difference=round(after_under['avg_next_hours']
+                     -after_meeting['avg_next_hours'],2)
+    if difference>=0.5:
+        verdict='Longer nights tend to follow short nights'
+    elif difference<=-0.5:
+        verdict='Short nights tend to follow short nights'
+    else:
+        verdict='Next night length is similar either way'
+    note=(f'After a night under the {target} hour target, the next '
+          f'night averaged {after_under["avg_next_hours"]} hours '
+          f'({after_under["avg_change_hours"]:+} hours against the '
+          f'short night, meeting the target '
+          f'{after_under["next_meeting_percent"]}% of the time). '
+          f'After a night meeting the target, the next night '
+          f'averaged {after_meeting["avg_next_hours"]} hours. That '
+          'is a pattern in this log, not proof one night caused the '
+          'next. Descriptive only, planning summary only, not a '
+          'medical measure.')
+    return {**base,'next_night_difference_hours':difference,
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -712,6 +786,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'core_sleep_window':_core_sleep_window([]),
                 'duration_distribution':_duration_distribution([],target_hours),
                 'target_streaks':_target_streaks([],target_hours),
+                'recovery_pattern':_recovery_pattern([],target_hours),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -736,6 +811,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'core_sleep_window':_core_sleep_window(recent),
       'duration_distribution':_duration_distribution(recent,target_hours),
       'target_streaks':_target_streaks(recent,target_hours),
+      'recovery_pattern':_recovery_pattern(recent,target_hours),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -813,6 +889,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.core_sleep_window&&a.core_sleep_window.core_minutes?`<p>Core sleep window: <b>${a.core_sleep_window.verdict}</b>. Every timed night shares <b>${a.core_sleep_window.core_start} to ${a.core_sleep_window.core_end}</b>, about <b>${a.core_sleep_window.core_hours} hours</b> (${a.core_sleep_window.percent_of_average}% of the average ${a.core_sleep_window.average_window_hours} hour window over ${a.core_sleep_window.timed_nights} timed nights).</p><p class="muted">${a.core_sleep_window.note}</p>`:`<p class="muted">${a.core_sleep_window?a.core_sleep_window.note:''}</p>`}
  ${a.duration_distribution&&a.duration_distribution.median_hours!==null?`<p>Sleep duration distribution: <b>${a.duration_distribution.verdict}</b>. Median night <b>${a.duration_distribution.median_hours} hours</b>, middle half from <b>${a.duration_distribution.q1_hours} to ${a.duration_distribution.q3_hours} hours</b> over ${a.duration_distribution.nights} nights. ${a.duration_distribution.bands.map(b=>`${b.label}: ${b.nights} (${b.percent}%)`).join(', ')}.</p><p class="muted">${a.duration_distribution.note}</p>`:`<p class="muted">${a.duration_distribution?a.duration_distribution.note:''}</p>`}
  ${a.target_streaks&&a.target_streaks.longest_meeting_streak!==null?`<p>Target streaks: <b>${a.target_streaks.verdict}</b>. Longest run meeting the ${a.target_streaks.target_hours} hour target is <b>${a.target_streaks.longest_meeting_streak} night(s)</b>${a.target_streaks.longest_meeting_start?` (${a.target_streaks.longest_meeting_start} to ${a.target_streaks.longest_meeting_end})`:''}, longest run under it is <b>${a.target_streaks.longest_under_streak} night(s)</b>${a.target_streaks.longest_under_start?` (${a.target_streaks.longest_under_start} to ${a.target_streaks.longest_under_end})`:''}, and the latest night ends a <b>${a.target_streaks.current_streak_nights} night ${a.target_streaks.current_streak_type} streak</b> from ${a.target_streaks.current_streak_start}.</p><p class="muted">${a.target_streaks.note}</p>`:`<p class="muted">${a.target_streaks?a.target_streaks.note:''}</p>`}
+ ${a.recovery_pattern&&a.recovery_pattern.verdict?`<p>Recovery pattern: <b>${a.recovery_pattern.verdict}</b>. After a night under the ${a.recovery_pattern.target_hours} hour target (${a.recovery_pattern.after_under.pairs} pairs), the next night averaged <b>${a.recovery_pattern.after_under.avg_next_hours} hours</b> (${a.recovery_pattern.after_under.avg_change_hours>=0?'+':''}${a.recovery_pattern.after_under.avg_change_hours} hours against the short night, meeting the target ${a.recovery_pattern.after_under.next_meeting_percent}% of the time). After a night meeting the target (${a.recovery_pattern.after_meeting.pairs} pairs), the next night averaged <b>${a.recovery_pattern.after_meeting.avg_next_hours} hours</b>, a difference of ${a.recovery_pattern.next_night_difference_hours} hours.</p><p class="muted">${a.recovery_pattern.note}</p>`:`<p class="muted">${a.recovery_pattern?a.recovery_pattern.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

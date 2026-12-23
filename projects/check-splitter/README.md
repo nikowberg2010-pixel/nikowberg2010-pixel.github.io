@@ -160,3 +160,4 @@ Dec 23 update: cash breakdown giving the fewest US bills and coins for each sett
 Dec 23 update: item sharing concentration splitting each subtotal into solo and shared items in exact cents, naming who leans most on shared items.
 Dec 23 update: effective tip rate per person against the group rate, with deviation in percentage points and exact cents, showing how a discount or a tip round up moves the rate actually paid.
 Dec 23 update: largest item burden naming the biggest item on the check, who carries it in exact cents, and how much of each sharer's own subtotal that one item is.
+Dec 23 update: rounding cent audit showing, per person in fractions of a cent, how item splits and the proportional tax, tip, discount and card surcharge allocations rounded against the exact fractional share, with nets adding up to zero.

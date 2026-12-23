@@ -489,3 +489,41 @@ def test_target_streaks_gap_breaks_run_and_too_few():
     few=analyze_log(rows[:2],target_hours=9)['target_streaks']
     assert few['longest_meeting_streak'] is None and few['verdict'] is None
     assert analyze_log([],target_hours=9)['target_streaks']['nights']==0
+
+def test_recovery_pattern_longer_nights_after_short_nights():
+    from app import analyze_log
+    # Short 7 hour nights are each followed by 10 hours. Nights
+    # meeting the target are followed by 9, 7, 9 and 9 hours.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':h}
+          for i,h in enumerate([7,10,9,7,10,9,9])]
+    recovery=analyze_log(rows,target_hours=9)['recovery_pattern']
+    assert recovery['consecutive_pairs']==6
+    assert recovery['pairs_skipped_for_missing_dates']==0
+    assert recovery['after_under']=={'pairs':2,'avg_previous_hours':7.0,
+        'avg_next_hours':10.0,'avg_change_hours':3.0,
+        'next_meeting_percent':100.0}
+    assert recovery['after_meeting']['pairs']==4
+    assert recovery['after_meeting']['avg_next_hours']==8.5
+    assert recovery['after_meeting']['avg_change_hours']==-1.0
+    assert recovery['after_meeting']['next_meeting_percent']==75.0
+    assert recovery['next_night_difference_hours']==1.5
+    assert recovery['verdict']=='Longer nights tend to follow short nights'
+    assert 'not proof' in recovery['note']
+    assert 'not a medical measure' in recovery['note']
+
+def test_recovery_pattern_gap_breaks_pair_and_too_few():
+    from app import analyze_log
+    # Dec 15 is missing, so the short Dec 14 night does not pair
+    # with Dec 16. That leaves no after short pairs, so no verdict.
+    rows=[{'date':d,'hours':h} for d,h in
+          [('2026-12-14',7),('2026-12-16',10),
+           ('2026-12-17',9),('2026-12-18',9)]]
+    recovery=analyze_log(rows,target_hours=9)['recovery_pattern']
+    assert recovery['consecutive_pairs']==2
+    assert recovery['pairs_skipped_for_missing_dates']==1
+    assert recovery['after_under']['pairs']==0
+    assert recovery['after_under']['avg_next_hours'] is None
+    assert recovery['verdict'] is None
+    assert recovery['next_night_difference_hours'] is None
+    empty=analyze_log([],target_hours=9)['recovery_pattern']
+    assert empty['nights']==0 and empty['verdict'] is None

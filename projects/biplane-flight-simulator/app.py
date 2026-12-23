@@ -44,7 +44,13 @@ current, one and two bottles more) shows stall, liftoff at 1.15 x
 stall and approach at 1.3 x stall speeds side by side, because stall
 speed follows the square root of weight and every margin speed rises
 with it. Estimate only: sea level air, fixed CLmax, no trim or CG
-change from the payload shift.</p>
+change from the payload shift. Rejected takeoff distance assumes
+an abort right at liftoff speed, one second of pilot reaction,
+then braking with the landing brake friction plus aerodynamic
+drag, added to the takeoff roll, so the field length that keeps
+an abort on the grass is visible before committing. Estimate
+only: flat grass, brake friction is a guess, and an earlier
+abort needs less room.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

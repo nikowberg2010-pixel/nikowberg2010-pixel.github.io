@@ -563,3 +563,49 @@ def test_largest_item_burden_shared_and_odd_cents():
     assert lib['per_person'][2]['burden']==0
     assert lib['per_person'][2]['shares_item'] is False
     assert lib['per_person'][2]['percent_of_own_subtotal'] is None
+
+def test_rounding_cent_audit_default_check():
+    # Default check: items and tip split cleanly, only the tax
+    # allocation rounds. Alex saves 0.52 cents against the exact
+    # fractional share, Sam pays 0.3 cents extra, and the nets add
+    # up to zero while charged totals stay the plain split.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko',
+      'tax':4.80,'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    audit=result['rounding_cent_audit']
+    assert [p['net_rounding_cents'] for p in audit['per_person']]==[0.22,-0.52,0.3]
+    assert [p['tax_rounding_cents'] for p in audit['per_person']]==[0.22,-0.52,0.3]
+    assert audit['most_extra_person']=='Sam' and audit['most_extra_cents']==0.3
+    assert audit['most_saved_person']=='Alex' and audit['most_saved_cents']==-0.52
+    assert audit['spread_cents']==0.82 and audit['total_net_cents']==0.0
+    assert audit['reconciles'] is True
+    assert [p['charged_total'] for p in audit['per_person']]==[28.79,30.66,24.41]
+    assert round(sum(p['total'] for p in result['people']),2)==83.86
+
+def test_rounding_cent_audit_odd_cents_and_discount_sign():
+    # A 10.01 item split three ways: exact share is 3.3367 each,
+    # A and B pay 0.33 cents extra, C saves 0.67 cents.
+    odd=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10.01,'shared_by':['A','B','C']}]})
+    audit=odd['rounding_cent_audit']
+    assert [p['item_rounding_cents'] for p in audit['per_person']]==[0.33,0.33,-0.67]
+    assert [p['exact_total'] for p in audit['per_person']]==[3.3367,3.3367,3.3367]
+    assert audit['spread_cents']==1.0 and audit['total_net_cents']==0.0
+    assert audit['per_person'][2]['position']=='saves'
+    # A 1 cent discount split evenly lands on A, so A saves half a
+    # cent against the exact share and B pays half a cent extra.
+    # The discount sign must flip, because a bigger discount share
+    # is a saving, not a cost.
+    disc=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'discount':0.01,
+      'items':[{'name':'x','price':10,'shared_by':['A']},
+               {'name':'y','price':10,'shared_by':['B']}]})
+    audit=disc['rounding_cent_audit']
+    assert [p['discount_rounding_cents'] for p in audit['per_person']]==[-0.5,0.5]
+    assert [p['charged_total'] for p in audit['per_person']]==[9.99,10.0]
+    assert audit['total_net_cents']==0.0 and audit['reconciles'] is True

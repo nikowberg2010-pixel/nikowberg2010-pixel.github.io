@@ -485,3 +485,67 @@ def test_center_of_pressure():
     html=Path(__file__).with_name('wind_tunnel.html').read_text()
     assert 'function centerOfPressure(obj,angDeg,cl)' in html
     assert 'Center of pressure:' in html and '__wtCenterOfPressure' in html
+
+
+def test_gust_response():
+    import pytest
+    from app import gust_response
+    # A 5 m/s upward gust tilts the relative wind by
+    # atan(5 / speed). Airfoil at 180 km/h (50 m/s) and
+    # 6 degrees: plus 5.71 degrees, delta cl 0.626 at the thin
+    # airfoil slope, plus 575.4 N, a 95.2 percent lift jump,
+    # leaving 3.3 degrees of stall margin.
+    r=simulate('airfoil',180,6)
+    assert r['gust_speed_ms']==5.0
+    assert r['gust_delta_angle_deg']==5.71
+    assert r['gust_delta_cl']==0.626
+    assert r['gust_delta_lift_n']==575.4
+    assert r['gust_delta_lift_pct']==95.2
+    assert r['gust_angle_after_deg']==11.7
+    assert r['gust_stall_margin_after_deg']==3.3
+    assert 'big lift jump' in r['gust_verdict']
+    # At 12 degrees the same gust stalls the wing with no pilot
+    # input: 17.7 degrees, 2.7 past the 15 degree stall angle.
+    near=simulate('airfoil',180,12)
+    assert near['gust_angle_after_deg']==17.7
+    assert near['gust_stall_margin_after_deg']==-2.7
+    assert 'gust stalls the wing' in near['gust_verdict']
+    # Double the speed halves the angle jump to 2.86 degrees
+    # but the force jump doubles to 1153.6 N, because dynamic
+    # pressure grows with speed squared.
+    fast=simulate('airfoil',360,6)
+    assert fast['gust_delta_angle_deg']==2.86
+    assert fast['gust_delta_lift_n']==1153.6
+    assert fast['gust_delta_lift_pct']==47.7
+    # Jet at 500 km/h and 8 degrees in the Python model: slope
+    # 0.08 per degree, so plus 2.06 degrees and 0.165 cl, about
+    # 72.1 kN on the big reference area, 25.8 percent more lift.
+    jet=simulate('jet',500,8)
+    assert jet['gust_delta_angle_deg']==2.06
+    assert jet['gust_delta_cl']==0.165
+    assert jet['gust_delta_lift_n']==72105.8
+    assert jet['gust_stall_margin_after_deg']==7.9
+    # Past stall the slope is negative, so the gust adds angle
+    # but not lift. Zero lift reports no percent. Non lifting
+    # shapes report none instead of a fake gust load.
+    stalled=simulate('airfoil',180,20)
+    assert stalled['gust_delta_cl']==-0.343
+    assert 'already stalled' in stalled['gust_verdict']
+    assert simulate('airfoil',180,0)['gust_delta_lift_pct'] is None
+    for shape in ('sphere','cylinder','box','car'):
+        out=simulate(shape,180,10)
+        assert out['gust_delta_angle_deg'] is None
+        assert out['gust_delta_lift_n'] is None
+    with pytest.raises(ValueError):
+        gust_response('airfoil',6,0,1531.3,0.6,0.658)
+    with pytest.raises(ValueError):
+        gust_response('airfoil',6,50,float('nan'),0.6,0.658)
+    # API carries it, and the standalone page has the JS version.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['gust_delta_angle_deg']==5.71
+    assert 'gust' in api['note'].lower()
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function gustResponse(obj,angDeg,v,q,A,cl)' in html
+    assert 'Vertical gust response:' in html and '__wtGust' in html

@@ -451,6 +451,72 @@ def split_bill(data):
               'sharer\'s food total this one item is, which is '
               'where a solo big item lands hardest. It never '
               'changes what anyone owes.')}
+    # Rounding cent audit. Exact shares are usually fractions of a
+    # cent: a 10.01 item split three ways is 333.67 cents each, but
+    # somebody has to pay 334. This audits every place a fraction of
+    # a cent was rounded to a whole cent, item splits plus the
+    # proportional tax, tip, discount and card surcharge allocations,
+    # and reports the net for each person in cents. Positive means
+    # rounding made them pay a little extra against the exact
+    # fractional share, negative means rounding saved them a little.
+    # A bigger discount allocation counts as saving, so its sign is
+    # flipped. The nets add up to zero, because every extra cent one
+    # person pays is a cent another person does not, and each net
+    # stays within a few cents. Readout only, it never changes what
+    # anyone owes, it just proves the rounding was even handed.
+    item_rounding={p:0.0 for p in people}
+    for row in item_rows:
+        row_total=cents(row['total']); row_shared=row['shared_by']
+        row_share,row_extra=divmod(row_total,len(row_shared))
+        for i,person in enumerate(row_shared):
+            allocated=row_share+(1 if i<row_extra else 0)
+            item_rounding[person]+=allocated-row_total/len(row_shared)
+    def allocation_rounding(amount,shares,sign=1):
+        return {p:sign*(shares[p]-amount*subtotal[p]/items_total)
+                for p in people}
+    tax_rounding=allocation_rounding(tax,tax_share)
+    tip_rounding=allocation_rounding(tip,tip_share)
+    discount_rounding=allocation_rounding(discount,discount_share,sign=-1)
+    surcharge_rounding=allocation_rounding(surcharge,surcharge_share)
+    audit_per_person=[]
+    for p in people:
+        net=(item_rounding[p]+tax_rounding[p]+tip_rounding[p]
+             +discount_rounding[p]+surcharge_rounding[p])
+        audit_per_person.append({
+            'name':p,
+            'item_rounding_cents':round(item_rounding[p],2) or 0.0,
+            'tax_rounding_cents':round(tax_rounding[p],2) or 0.0,
+            'tip_rounding_cents':round(tip_rounding[p],2) or 0.0,
+            'discount_rounding_cents':round(discount_rounding[p],2) or 0.0,
+            'surcharge_rounding_cents':round(surcharge_rounding[p],2) or 0.0,
+            'net_rounding_cents':round(net,2) or 0.0,'_net_raw':net,
+            'exact_total':round((owed[p]-net)/100,4),
+            'charged_total':money(owed[p]),
+            'position':('pays extra' if net>1e-9 else
+                        'saves' if net<-1e-9 else 'exact')})
+    most_extra=max(audit_per_person,key=lambda r:r['net_rounding_cents'])
+    most_saved=min(audit_per_person,key=lambda r:r['net_rounding_cents'])
+    raw_total_net=sum(r.pop('_net_raw') for r in audit_per_person)
+    rounding_cent_audit={
+      'per_person':audit_per_person,
+      'most_extra_person':most_extra['name'],
+      'most_extra_cents':most_extra['net_rounding_cents'],
+      'most_saved_person':most_saved['name'],
+      'most_saved_cents':most_saved['net_rounding_cents'],
+      'spread_cents':round(most_extra['net_rounding_cents']
+                           -most_saved['net_rounding_cents'],2),
+      'total_net_cents':round(raw_total_net,2) or 0.0,
+      'reconciles':(abs(sum(r['net_rounding_cents']
+                            for r in audit_per_person))<=0.01*len(people)
+                    and sum(owed.values())==total),
+      'note':('Exact shares are often fractions of a cent, so item '
+              'splits and the proportional tax, tip, discount and '
+              'card surcharge allocations each round to whole cents. '
+              'Positive net cents mean rounding made that person pay '
+              'a little extra against the exact fractional share, '
+              'negative means rounding saved them a little, and the '
+              'nets add up to zero. It never changes what anyone '
+              'owes.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -479,6 +545,7 @@ def split_bill(data):
       'sharing_concentration':sharing_concentration,
       'effective_tip_rate':effective_tip_rate,
       'largest_item_burden':largest_item_burden,
+      'rounding_cent_audit':rounding_cent_audit,
       'payments':payments}
 
 @app.get('/')
@@ -578,6 +645,29 @@ def export():
             w.writerow([p['name'],p['burden'],p['shares_item'],
                         p['percent_of_item'],
                         p['percent_of_own_subtotal']])
+    if result.get('rounding_cent_audit'):
+        rca=result['rounding_cent_audit']
+        w.writerow([]); w.writerow(['rounding_audit_most_extra_person',
+                                    rca['most_extra_person']])
+        w.writerow(['rounding_audit_most_extra_cents',rca['most_extra_cents']])
+        w.writerow(['rounding_audit_most_saved_person',
+                    rca['most_saved_person']])
+        w.writerow(['rounding_audit_most_saved_cents',rca['most_saved_cents']])
+        w.writerow(['rounding_audit_spread_cents',rca['spread_cents']])
+        w.writerow(['rounding_audit_total_net_cents',rca['total_net_cents']])
+        w.writerow(['rounding_audit_reconciles',rca['reconciles']])
+        w.writerow(['rounding_audit_person','item_rounding_cents',
+                    'tax_rounding_cents','tip_rounding_cents',
+                    'discount_rounding_cents','surcharge_rounding_cents',
+                    'net_rounding_cents','exact_total','charged_total',
+                    'position'])
+        for p in rca['per_person']:
+            w.writerow([p['name'],p['item_rounding_cents'],
+                        p['tax_rounding_cents'],p['tip_rounding_cents'],
+                        p['discount_rounding_cents'],
+                        p['surcharge_rounding_cents'],
+                        p['net_rounding_cents'],p['exact_total'],
+                        p['charged_total'],p['position']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -604,7 +694,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><div id="roundingCentAudit"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -657,6 +747,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('sharingConcentration').innerHTML=sh?`<h3>Solo versus shared items</h3><p>Shared items are $${sh.shared_items_total.toFixed(2)} of the $${result.summary.items_total.toFixed(2)} food total (${sh.shared_percent_of_items_total}%), across ${sh.shared_item_count} shared and ${sh.solo_item_count} solo items. Most dependent on shared items: <b>${sh.most_shared_dependent}</b> at ${sh.most_shared_percent}% of their subtotal.</p>`+sh.per_person.map(p=>`<p>${p.name}: $${p.solo.toFixed(2)} solo plus $${p.shared.toFixed(2)} shared = $${p.subtotal.toFixed(2)} subtotal${p.shared_percent_of_subtotal===null?' (sharing nothing)':` (${p.shared_percent_of_subtotal}% shared)`}.</p>`).join('')+`<p class="muted">${sh.note}</p>`:'';
  const lib=result.largest_item_burden;
  $('largestItemBurden').innerHTML=lib?`<h3>Largest item burden</h3><p>The largest item is <b>${lib.item_name}</b> at $${lib.item_total.toFixed(2)}${lib.quantity>1?` (quantity ${lib.quantity})`:''}, ${lib.percent_of_items_total}% of the $${result.summary.items_total.toFixed(2)} food total, ${lib.is_solo?'ordered solo':'shared by '+lib.sharer_count+' people'}. Heaviest burden: <b>${lib.heaviest_burden_person}</b> at $${lib.heaviest_burden.toFixed(2)}${lib.heaviest_relative_person?`, and relative to their own order <b>${lib.heaviest_relative_person}</b> carries the most at ${lib.heaviest_relative_percent}% of their subtotal`:''}.</p>`+lib.per_person.filter(p=>p.shares_item).map(p=>`<p>${p.name}: $${p.burden.toFixed(2)} of this item (${p.percent_of_item}% of the item${p.percent_of_own_subtotal===null?'':`, ${p.percent_of_own_subtotal}% of their own subtotal`}).</p>`).join('')+`<p class="muted">${lib.note}</p>`:'';
+ const rca=result.rounding_cent_audit;
+ $('roundingCentAudit').innerHTML=rca?`<h3>Rounding cent audit</h3><p>Rounding to whole cents moved at most <b>${Math.max(Math.abs(rca.most_extra_cents),Math.abs(rca.most_saved_cents))} cents</b> for anyone: <b>${rca.most_extra_person}</b> pays ${rca.most_extra_cents} cents extra against the exact fractional share, <b>${rca.most_saved_person}</b> saves ${Math.abs(rca.most_saved_cents)} cents, a spread of ${rca.spread_cents} cents, and the nets add up to ${rca.total_net_cents} cents.</p>`+rca.per_person.map(p=>`<p>${p.name}: exact $${p.exact_total.toFixed(4)}, charged $${p.charged_total.toFixed(2)} (${p.net_rounding_cents>=0?'+':''}${p.net_rounding_cents} cents from rounding: items ${p.item_rounding_cents}, tax ${p.tax_rounding_cents}, tip ${p.tip_rounding_cents}, discount ${p.discount_rounding_cents}, card surcharge ${p.surcharge_rounding_cents}).</p>`).join('')+`<p class="muted">${rca.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

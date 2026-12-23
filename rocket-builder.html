@@ -6,7 +6,11 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (fin loading): flight computer now estimates
+<!-- Changelog 2026-12-23 (tower clearance): flight computer now
+     estimates time and speed to climb one body length off the pad,
+     because a slow clearance leaves the rocket barely moving beside
+     the tower where a gust can push it sideways before the fins bite.
+     Changelog 2026-12-23 (fin loading): flight computer now estimates
      total fin area from the drawn fin proportions and reports fin
      loading, liftoff mass per square metre of fin, plus fin area as a
      share of frontal area, because fin size only matters against the
@@ -411,6 +415,7 @@
           <div class="bigNum"><small>ORBIT SPEED SHARE</small><b id="stOrbitalShare">0%</b></div>
           <div class="bigNum"><small>BALLISTIC COEFF.</small><b id="stBallistic">0 kg/m2</b></div>
           <div class="bigNum"><small>FIN LOADING</small><b id="stFinLoading">0 kg/m2</b></div>
+          <div class="bigNum"><small>TOWER CLEARANCE</small><b id="stTowerClear">0 s</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -593,6 +598,23 @@ function finLoadingVerdict(loading){
   if (loading <= 900) return "balanced fin loading for this game scale";
   return "heavily loaded fins, little fin area for the mass, they need fast air to straighten her";
 }
+function towerClearanceVerdict(clearTime){
+  /* Time to climb one body length off the pad. Until the rocket
+     clears the tower it is moving slowly with little air over the
+     fins, so a gust or a slight thrust misalignment can push it
+     sideways into the tower or tip it before steering works. Real
+     launch vehicles aim to clear the tower briskly for exactly this
+     reason, and a thrust to weight barely above 1 is the usual
+     cause of a slow, wallowing clearance. Bands are for this game
+     scale, where presets run from under a second for Speed demon
+     to over two seconds for Heavy lifter. Null means no liftoff,
+     which is not a clearance time at all. */
+  if (clearTime === null) return "no liftoff, so she never clears the tower";
+  if (clearTime < 1.2) return "brisk tower clearance, past the tower before a gust can matter";
+  if (clearTime <= 2) return "healthy tower clearance for this game scale";
+  if (clearTime <= 3) return "slow tower clearance, a gust can push her sideways before the fins bite";
+  return "very slow tower clearance, she wallows beside the tower, add thrust or shed mass";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -681,6 +703,20 @@ function derive(c){
   var finArea = 4 * finShape * (finChordFrac * body.len) * (finSpanFrac * body.d);
   var finAreaShareFrontal = area > 0 ? finArea / area : 0;
   var finLoading = finArea > 0 ? wet / finArea : null;
+  /* Tower clearance estimate: time and speed to climb one body
+     length, from constant liftoff acceleration, (thrust to weight
+     minus 1) times gravity, so time is sqrt(2 times length over
+     acceleration). Thrust to weight alone does not say this,
+     because a longer rocket has farther to climb before it is
+     clear, and the same thrust to weight clears a short rocket
+     sooner. Drag and the small mass burned off in the first
+     seconds are ignored, so this is a slight overestimate of the
+     time. No liftoff reports nulls instead of a fake clearance. */
+  var liftoffAccel = (twr - 1) * G;
+  var towerClearTime = liftoffAccel > 0 ?
+    Math.sqrt(2 * body.len / liftoffAccel) : null;
+  var towerClearSpeed = towerClearTime === null ? null :
+    liftoffAccel * towerClearTime;
   var cgLiftoffFrac = cgFrac(fuelKg);
   var cgBurnoutFrac = cgFrac(0);
   var stabilityMarginCal = (cpFrac - cgLiftoffFrac) * body.len / body.d;
@@ -702,6 +738,8 @@ function derive(c){
           ballisticCoefficientVerdict:ballisticCoefficientVerdict(ballisticCoefficient),
           finArea:finArea, finAreaShareFrontal:finAreaShareFrontal,
           finLoading:finLoading, finLoadingVerdict:finLoadingVerdict(finLoading),
+          towerClearTime:towerClearTime, towerClearSpeed:towerClearSpeed,
+          towerClearanceVerdict:towerClearanceVerdict(towerClearTime),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
 function ambientTempK(altM){
@@ -823,6 +861,8 @@ function estimateFlight(c){
           ballisticCoefficientVerdict:d.ballisticCoefficientVerdict,
           finArea:d.finArea, finAreaShareFrontal:d.finAreaShareFrontal,
           finLoading:d.finLoading, finLoadingVerdict:d.finLoadingVerdict,
+          towerClearTime:d.towerClearTime, towerClearSpeed:d.towerClearSpeed,
+          towerClearanceVerdict:d.towerClearanceVerdict,
           burnoutSpeed:burnoutSpeed, burnoutAlt:burnoutAlt,
           burnoutTime:burnoutTime,
           coastGain:burnoutAlt === null ? null : Math.max(0, maxY - burnoutAlt),
@@ -965,6 +1005,15 @@ function refreshStats(){
     " m2 of fin, about " + Math.round(d.finAreaShareFrontal * 100) +
     "% of frontal area, " + d.finLoadingVerdict +
     ". Game scale estimate from the drawn fin proportions, four fins assumed.";
+  document.getElementById("stTowerClear").textContent =
+    d.towerClearTime === null ? "no liftoff" :
+    d.towerClearTime.toFixed(1) + " s";
+  document.getElementById("nTwr").textContent += d.towerClearTime === null ?
+    " Tower clearance estimate: no liftoff, so she never clears the tower." :
+    " Tower clearance estimate is about " + d.towerClearTime.toFixed(1) +
+    " seconds to climb one body length, reaching about " +
+    fmtNum(d.towerClearSpeed) + " m/s, " + d.towerClearanceVerdict +
+    ". Constant liftoff acceleration estimate, drag and early fuel burn ignored.";
   document.getElementById("stBurnoutSpeed").textContent =
     flightEst.burnoutSpeed === null ? "no liftoff" :
     fmtNum(flightEst.burnoutSpeed) + " m/s";
@@ -992,6 +1041,7 @@ function refreshStats(){
   if (Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal) < 0) w.push({cls:"bad", txt:"<b>Negative stability margin:</b> estimated center of pressure sits ahead of the center of gravity (" + d.stabilityMarginCal.toFixed(1) + " calibers at liftoff), so air forces flip her instead of straightening her. Bigger fins pull the pressure center aft, and a heavier nose pulls the gravity center forward."});
   else if (Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal) < 1) w.push({cls:"", txt:"<b>Marginal stability margin:</b> only about " + Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal).toFixed(1) + " calibers between center of gravity and center of pressure. Model rockets aim for 1 to 2, so bigger fins or a heavier nose would steady her."});
   if (d.finLoading !== null && d.finLoading > 900) w.push({cls:"", txt:"<b>Heavily loaded fins:</b> fin loading estimate near " + fmtNum(d.finLoading) + " kg/m2, little fin area for the liftoff mass, so the fins need fast air to straighten her and gusts at low speed can overpower them. Bigger fins or a lighter build bring the loading down."});
+  if (d.towerClearTime !== null && d.towerClearTime > 2) w.push({cls:"", txt:"<b>Slow tower clearance:</b> about " + d.towerClearTime.toFixed(1) + " seconds to climb one body length, reaching only about " + fmtNum(d.towerClearSpeed) + " m/s. Until she clears the tower the fins have little air to bite, so a gust can push her sideways. A stronger engine, a lighter build, or less fuel clears her sooner."});
   if (d.payloadFraction > 0.12) w.push({cls:"", txt:"<b>Payload heavy:</b> the nose section is " + Math.round(d.payloadFraction * 100) + "% of liftoff mass. Real orbital payloads are only a few percent. A lighter nose or material, or more fuel in a bigger tank, brings the share down."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});

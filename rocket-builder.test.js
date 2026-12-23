@@ -543,3 +543,77 @@ console.log("rocket-builder aerodynamic heating tests passed",
       speedKgM2: Math.round(dSpeedFin.finLoading),
       deltaOnBalancedKgM2: Math.round(dDelta.finLoading) });
 }
+
+// Tower clearance: time and speed to climb one body length off the
+// pad, from constant liftoff acceleration (thrust to weight minus 1)
+// times gravity. Thrust to weight alone does not say this, because a
+// longer rocket has farther to climb before it is clear.
+{
+  const api = eval(html.slice(start, end) +
+    "\n;({ towerClearanceVerdict })");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+    const d = derive(preset(name));
+    assert(d.towerClearTime > 0, name + " clears the tower");
+    // Speed and time agree through the liftoff acceleration.
+    assert(Math.abs(d.towerClearSpeed -
+      (d.twr - 1) * 9.81 * d.towerClearTime) < 1e-9,
+      name + " clearance speed matches acceleration times time");
+    const est = estimateFlight(preset(name));
+    assert.strictEqual(est.towerClearTime, d.towerClearTime);
+    assert.strictEqual(est.towerClearSpeed, d.towerClearSpeed);
+  }
+  // Balanced: thrust to weight about 2.15, clears its 9.4 m body in
+  // about 1.29 s reaching about 14.6 m/s, a healthy clearance.
+  const dBalTower = derive(preset("Balanced"));
+  assert(Math.abs(dBalTower.towerClearTime - 1.29) < 0.02,
+    "balanced tower clearance near 1.29 s, got " + dBalTower.towerClearTime);
+  assert(Math.abs(dBalTower.towerClearSpeed - 14.6) < 0.2);
+  assert(dBalTower.towerClearanceVerdict.startsWith("healthy"));
+  // Speed demon and Solid chaos punch clear in well under a second.
+  assert(derive(preset("Speed demon")).towerClearTime < 0.8);
+  assert(derive(preset("Speed demon")).towerClearanceVerdict.startsWith("brisk"));
+  assert(derive(preset("Solid chaos")).towerClearTime < 0.8);
+  // Heavy lifter is the lesson: thrust to weight about 1.39 still
+  // lifts off, but clearance takes about 2.17 s at only about
+  // 8.3 m/s, slow enough for a gust to matter, so it trips the
+  // flight computer warning band.
+  const dHeavyTower = derive(preset("Heavy lifter"));
+  assert(Math.abs(dHeavyTower.towerClearTime - 2.17) < 0.02,
+    "heavy tower clearance near 2.17 s, got " + dHeavyTower.towerClearTime);
+  assert(Math.abs(dHeavyTower.towerClearSpeed - 8.3) < 0.2);
+  assert(dHeavyTower.towerClearanceVerdict.startsWith("slow"));
+  assert(dHeavyTower.towerClearTime > 2, "heavy lifter trips the slow warning");
+  // A longer body on the same build takes longer to clear, because
+  // there is more rocket to get past the tower.
+  const longCfg = preset("Balanced"); longCfg.body = "long";
+  assert(derive(longCfg).towerClearTime > dBalTower.towerClearTime,
+    "longer body clears slower");
+  // More fuel on the same build lowers thrust to weight and slows
+  // the clearance.
+  assert(dHigh.towerClearTime > dLow.towerClearTime,
+    "more fuel, slower tower clearance");
+  // A steel Heavy lifter barely lifts and wallows beside the tower.
+  const steelCfg = preset("Heavy lifter"); steelCfg.material = "steel";
+  const dSteel = derive(steelCfg);
+  assert(dSteel.towerClearTime > 3,
+    "steel heavy lifter very slow clearance, got " + dSteel.towerClearTime);
+  assert(dSteel.towerClearanceVerdict.startsWith("very slow"));
+  // No liftoff means nulls and a plain verdict, not a fake time.
+  const ionCfg = preset("Balanced"); ionCfg.engine = "ion";
+  const dIon = derive(ionCfg);
+  assert.strictEqual(dIon.towerClearTime, null);
+  assert.strictEqual(dIon.towerClearSpeed, null);
+  assert(dIon.towerClearanceVerdict.startsWith("no liftoff"));
+  assert.strictEqual(estimateFlight(ionCfg).towerClearTime, null);
+  assert(api.towerClearanceVerdict(null).startsWith("no liftoff"));
+  assert(api.towerClearanceVerdict(0.7).startsWith("brisk"));
+  assert(api.towerClearanceVerdict(1.5).startsWith("healthy"));
+  assert(api.towerClearanceVerdict(2.5).startsWith("slow"));
+  assert(api.towerClearanceVerdict(4).startsWith("very slow"));
+  console.log("rocket-builder tower clearance tests passed",
+    { balancedS: Number(dBalTower.towerClearTime.toFixed(2)),
+      balancedMs: Number(dBalTower.towerClearSpeed.toFixed(1)),
+      heavyS: Number(dHeavyTower.towerClearTime.toFixed(2)),
+      heavyMs: Number(dHeavyTower.towerClearSpeed.toFixed(1)),
+      speedS: Number(derive(preset("Speed demon")).towerClearTime.toFixed(2)) });
+}

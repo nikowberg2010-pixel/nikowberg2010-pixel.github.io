@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=14
+VERSION=15
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -475,6 +475,103 @@ def first_goal_conversion(matrix):
   "if_home_scores_first":home_cond,
   "if_away_scores_first":away_cond,
   "label":label}
+def two_goal_lead(matrix):
+ """How safe a two goal lead is, and how often it is thrown away.
+
+ First goal conversion (v14) covers scoring first and lead path
+ (v13) covers ever trailing, but neither covers the cushion fans
+ actually relax about: getting two goals clear. Given a final
+ score, every goal order is treated as equally likely (the
+ constant rate Poisson assumption lead path uses) and all orders
+ are counted exactly, tracking whether each side ever led by two
+ or more. Weighting those fractions by the Dixon-Coles corrected
+ matrix gives how often each side gets two clear, and dividing
+ the joint chances by that gives the conditional win draw loss
+ split and expected points from two clear, plus how often a side
+ that trailed by two still avoids defeat. A side can lead by two,
+ lose the lead, and lead by two again in one match; it still
+ counts once, since the question is whether it ever got there.
+ Real goal order is not random, a side two up often sits back and
+ the trailing side pushes, and the matrix stops at 7 goals a
+ side, so this is a stated simplification read before the
+ logistic blend. No accuracy claim, not betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ def order_fractions(home_goals,away_goals):
+  # Count goal orders by (home led by two, away led by two) flags
+  # at each intermediate score. Each complete order counts once.
+  states={(0,0,False,False):1}
+  for _ in range(home_goals+away_goals):
+   nxt={}
+   for (h,a,h2,a2),count in states.items():
+    for nh,na in ((h+1,a),(h,a+1)):
+     if nh>home_goals or na>away_goals: continue
+     key=(nh,na,h2 or nh-na>=2,a2 or na-nh>=2)
+     nxt[key]=nxt.get(key,0)+count
+   states=nxt
+  total=sum(states.values()) or 1
+  frac=lambda pred: sum(c for k,c in states.items() if pred(k))/total
+  return {'home_two':frac(lambda k:k[2]),
+          'away_two':frac(lambda k:k[3])}
+ # Joint buckets keyed by (side two clear, result from home view).
+ joint={k:0.0 for k in ('home_home','home_draw','home_away',
+                        'away_home','away_draw','away_away')}
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   if not v: continue
+   f=order_fractions(i,j)
+   result='home' if i>j else 'draw' if i==j else 'away'
+   joint[f'home_{result}']+=v*f['home_two']
+   joint[f'away_{result}']+=v*f['away_two']
+ pct=lambda v: round(v*100,1)
+ def conditional(side):
+  total=sum(joint[f'{side}_{r}'] for r in ('home','draw','away'))
+  if total<=0:
+   return {'win_pct':None,'draw_pct':None,'loss_pct':None,
+           'expected_points':None,'fails_to_win_pct':None}
+  # Win and loss are from the side that got two clear.
+  win=joint[f'{side}_{side}']/total
+  draw=joint[f'{side}_draw']/total
+  other='away' if side=='home' else 'home'
+  loss=joint[f'{side}_{other}']/total
+  split={'win_pct':pct(win),'draw_pct':pct(draw),'loss_pct':pct(loss)}
+  biggest=max(split,key=lambda k: split[k])
+  split[biggest]=round(split[biggest]+100.0-sum(split.values()),1)
+  split['expected_points']=round(3*win+draw,2)
+  split['fails_to_win_pct']=round(100-split['win_pct'],1)
+  return split
+ home_two=sum(joint[f'home_{r}'] for r in ('home','draw','away'))
+ away_two=sum(joint[f'away_{r}'] for r in ('home','draw','away'))
+ home_cond=conditional('home'); away_cond=conditional('away')
+ # Rescue: trailed by two (the other side got two clear) and still
+ # avoided defeat, as a share of all matches.
+ home_rescue=joint['away_draw']+joint['away_home']
+ away_rescue=joint['home_draw']+joint['home_away']
+ if home_cond['win_pct'] is None and away_cond['win_pct'] is None:
+  label=("Two goal lead: neither side ever gets two goals clear "
+         "in this matrix, so there is no cushion to convert.")
+ else:
+  def side_text(name,share,cond):
+   if cond['win_pct'] is None:
+    return f"the {name} side never gets two clear"
+   return (f"the {name} side gets two clear {pct(share)} percent "
+    f"of the time and from there wins {cond['win_pct']} percent, "
+    f"draws {cond['draw_pct']} percent, and still loses "
+    f"{cond['loss_pct']} percent ({cond['expected_points']} "
+    f"expected points)")
+  label=(f"Two goal lead: {side_text('home',home_two,home_cond)}, "
+   f"while {side_text('away',away_two,away_cond)}. A side that "
+   f"trails by two still avoids defeat in "
+   f"{pct(home_rescue+away_rescue)} percent of matches, treating "
+   f"every goal order for a final score as equally likely.")
+ return {"home_leads_by_two_pct":pct(home_two),
+  "away_leads_by_two_pct":pct(away_two),
+  "if_home_leads_by_two":home_cond,
+  "if_away_leads_by_two":away_cond,
+  "home_rescue_from_two_down_pct":pct(home_rescue),
+  "away_rescue_from_two_down_pct":pct(away_rescue),
+  "label":label}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -517,6 +614,7 @@ def predict(home,away):
  "result_type":result_type_breakdown(matrix),
  "lead_path":lead_path(matrix),
  "first_goal_conversion":first_goal_conversion(matrix),
+ "two_goal_lead":two_goal_lead(matrix),
  "home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
@@ -569,6 +667,7 @@ def home():
   <div class=xg>{p['result_type']['label']}</div>
   <div class=xg>{p['lead_path']['label']}</div>
   <div class=xg>{p['first_goal_conversion']['label']}</div>
+  <div class=xg>{p['two_goal_lead']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

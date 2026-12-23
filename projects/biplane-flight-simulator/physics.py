@@ -596,6 +596,111 @@ def stall_speed_variants(mass_kg, bottle_kg=0.5):
             "stall_weight_verdict": verdict}
 
 
+def rejected_takeoff_estimate(mass_kg, headwind_ms=0.0, brake_mu=0.20,
+                              takeoff_roll_m=None, liftoff_ms=None,
+                              reaction_s=1.0):
+    """Field length needed to abort at liftoff speed and stop.
+
+    Takeoff roll alone does not say whether the field is long
+    enough to change your mind. This assumes the abort decision
+    happens right at liftoff speed, the worst moment: the model
+    travels for reaction_s while the pilot reacts and cuts
+    throttle, then brakes to a stop with the same brake friction
+    plus aerodynamic drag integration the landing estimate uses.
+    Total abort distance is takeoff roll plus reaction distance
+    plus braking distance, so it is the field length that keeps
+    an abort on the grass instead of in the fence. Headwind
+    helps twice, lower ground speed at liftoff and drag still
+    braking. A tailwind hurts twice. Estimate only: flat grass,
+    brake_mu is a guess, no steering or swerve, and a real abort
+    earlier than liftoff needs less room. If the model cannot
+    reach liftoff, or a tailwind push beats braking friction at
+    a standstill, no distance is reported instead of a fake one.
+    """
+    for name, v in [("mass_kg", mass_kg), ("headwind_ms", headwind_ms),
+                    ("brake_mu", brake_mu), ("reaction_s", reaction_s)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if not 0 <= brake_mu <= 1:
+        raise ValueError("brake_mu must be between 0 and 1")
+    if reaction_s < 0:
+        raise ValueError("reaction_s must be >= 0")
+    if takeoff_roll_m is not None and (
+            not isinstance(takeoff_roll_m, (int, float))
+            or math.isnan(takeoff_roll_m) or takeoff_roll_m < 0):
+        raise ValueError("takeoff_roll_m must be a finite number >= 0")
+    if liftoff_ms is not None and (
+            not isinstance(liftoff_ms, (int, float))
+            or math.isnan(liftoff_ms) or liftoff_ms <= 0):
+        raise ValueError("liftoff_ms must be a finite number > 0")
+    weight_n = mass_kg * G
+    if liftoff_ms is None:
+        stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+        liftoff_ms = 1.15 * stall_ms
+    ground_ms = max(0.0, liftoff_ms - headwind_ms)
+    reaction_m = ground_ms * reaction_s
+    # Same ground attitude drag and signed tailwind push as the
+    # landing roll, so the two stopping numbers agree.
+    cd_ground = 0.10
+    rest_drag_n = 0.5 * RHO * WING_AREA * cd_ground * \
+        headwind_ms * abs(headwind_ms)
+    braking_m = 0.0
+    speed_ms = ground_ms
+    dt = 0.01
+    steps = 0
+    if brake_mu * weight_n + rest_drag_n <= 0 and ground_ms > 0:
+        braking_m = None
+    while braking_m is not None and speed_ms > 0.01 and steps < 200000:
+        air_ms = speed_ms + headwind_ms
+        drag_n = 0.5 * RHO * WING_AREA * cd_ground * air_ms * abs(air_ms)
+        decel = (brake_mu * weight_n + drag_n) / mass_kg
+        if decel <= 0:
+            braking_m = None
+            break
+        speed_ms = max(0.0, speed_ms - decel * dt)
+        braking_m += speed_ms * dt
+        steps += 1
+    if braking_m is not None and speed_ms > 0.01:
+        braking_m = None
+    if takeoff_roll_m is None:
+        total_m = None
+        verdict = ("cannot reach liftoff at this weight and thrust, so "
+                   "there is no abort distance to report")
+    elif braking_m is None:
+        total_m = None
+        verdict = ("tailwind push beats braking friction at this brake "
+                   "setting, an abort would not stop on its own, "
+                   "take off into wind")
+    else:
+        total_m = takeoff_roll_m + reaction_m + braking_m
+        if headwind_ms < -2:
+            verdict = ("tailwind abort, ground speed at liftoff is high "
+                       "and stopping takes much more field, turn around "
+                       "if you can")
+        elif total_m < 40:
+            verdict = ("short abort distance, a normal model field "
+                       "leaves room to change your mind at liftoff")
+        elif total_m < 80:
+            verdict = ("moderate abort distance, check the field "
+                       "length before committing at this weight")
+        else:
+            verdict = ("long abort distance, heavy or fast at liftoff, "
+                       "use the longest field available")
+    return {
+        "abort_liftoff_ground_kmh": round(ground_ms * 3.6, 1),
+        "abort_reaction_s": reaction_s,
+        "abort_reaction_distance_m": round(reaction_m, 1),
+        "abort_braking_distance_m": (None if braking_m is None
+                                     else round(braking_m, 1)),
+        "abort_total_distance_m": (None if total_m is None
+                                   else round(total_m, 1)),
+        "abort_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
@@ -715,6 +820,14 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # Stall speed at nearby payload weights, square root of weight
     # scaling, so the cost of one more bottle is visible before flying.
     stall_variants = stall_speed_variants(mass, bottle_kg=bottle_kg)
+    # Rejected takeoff: abort right at liftoff speed, one second
+    # of reaction, then braking with the landing brake friction,
+    # so the field length that keeps an abort on the grass is
+    # visible before committing. Uses the actual liftoff speed
+    # and roll above, trim included.
+    abort = rejected_takeoff_estimate(
+        mass, headwind_ms=headwind, brake_mu=landing_brake_mu,
+        takeoff_roll_m=roll_m, liftoff_ms=liftoff_ms)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -761,6 +874,11 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append("Running motors cannot hold level cruise, so no endurance or still air range is reported.")
     elif endurance["max_endurance_min"] < 8:
         warnings.append(f"Short endurance about {endurance['max_endurance_min']:.1f} min on the assumed battery. Set a timer and land with reserve.")
+    if abort["abort_braking_distance_m"] is None and roll_m is not None:
+        warnings.append("Rejected takeoff would not stop at this brake setting in this tailwind. Take off into wind.")
+    elif abort["abort_total_distance_m"] is not None and \
+            abort["abort_total_distance_m"] >= 80:
+        warnings.append(f"Rejected takeoff from liftoff speed needs about {abort['abort_total_distance_m']:.1f} m of field including reaction and braking. Check field length before committing.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -831,6 +949,12 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "endurance_verdict": endurance["endurance_verdict"],
         "stall_speed_variants": stall_variants["stall_speed_variants"],
         "stall_weight_verdict": stall_variants["stall_weight_verdict"],
+        "abort_liftoff_ground_kmh": abort["abort_liftoff_ground_kmh"],
+        "abort_reaction_s": abort["abort_reaction_s"],
+        "abort_reaction_distance_m": abort["abort_reaction_distance_m"],
+        "abort_braking_distance_m": abort["abort_braking_distance_m"],
+        "abort_total_distance_m": abort["abort_total_distance_m"],
+        "abort_verdict": abort["abort_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

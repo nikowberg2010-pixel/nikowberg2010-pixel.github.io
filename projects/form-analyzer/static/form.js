@@ -770,6 +770,94 @@ function durationVariabilityTrend(reps) {
     verdict: verdict, label: label };
 }
 
+// Phase balance trend across a set (v16). Descent trend (v14)
+// tracks descent seconds on their own and tempo trend (v8) tracks
+// total seconds per rep, but neither tracks the split between the
+// way down and the way up. That split is where a tiring set often
+// shows first: reps start dropping into the bottom and grinding
+// back up, so the descent takes a shrinking share of each rep even
+// when total tempo barely moves, because the faster drop and the
+// slower ascent cancel out. This compares the average descent
+// share of rep time (descent over descent plus ascent) in the
+// first half of the set with the second half, reports the average
+// descent and ascent seconds behind each share, and names the rep
+// with the smallest descent share. A share change of 10
+// percentage points or more either way earns a call: falling
+// means dropping down and grinding up, rising means lowering for
+// longer and pressing up quicker. Needs at least 4 reps with both
+// descent and ascent data, middle rep of an odd set sits out both
+// halves. The cutoffs are a plain heuristic on 2D video timing,
+// not a CFA judge and not medical advice.
+function phaseBalanceTrend(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.descentSec === "number" && r.descentSec > 0 &&
+      typeof r.ascentSec === "number" && r.ascentSec > 0; });
+  if (rows.length < 4)
+    return { reps: rows.length, firstHalfDescentSharePct: null,
+      secondHalfDescentSharePct: null, shareChangePp: null,
+      firstHalfDescentSec: null, firstHalfAscentSec: null,
+      secondHalfDescentSec: null, secondHalfAscentSec: null,
+      lowestShareRep: null, lowestSharePct: null,
+      verdict: "too-few-reps",
+      label: "Too few reps with descent and ascent data to judge " +
+        "phase balance trend, need at least 4 reps" };
+  function share(r) {
+    return r.descentSec / (r.descentSec + r.ascentSec) * 100;
+  }
+  function stats(list) {
+    function avg(key) {
+      return Math.round(list.reduce(function (a, r) {
+        return a + r[key]; }, 0) / list.length * 100) / 100;
+    }
+    return { sharePct: Math.round(list.reduce(function (a, r) {
+               return a + share(r); }, 0) / list.length * 10) / 10,
+             descentSec: avg("descentSec"),
+             ascentSec: avg("ascentSec") };
+  }
+  var half = Math.floor(rows.length / 2);
+  var first = stats(rows.slice(0, half));
+  var second = stats(rows.slice(rows.length - half));
+  var changePp = Math.round((second.sharePct - first.sharePct) * 10) / 10;
+  var lowest = rows[0];
+  rows.forEach(function (r) {
+    if (share(r) < share(lowest)) lowest = r; });
+  var lowestRep = typeof lowest.n === "number"
+    ? lowest.n : reps.indexOf(lowest) + 1;
+  var lowestPct = Math.round(share(lowest) * 10) / 10;
+  var verdict = changePp <= -10 ? "dropping-and-grinding"
+    : changePp >= 10 ? "lowering-longer" : "holding";
+  var detail = "the descent takes " + second.sharePct +
+    " percent of each rep in the second half against " +
+    first.sharePct + " percent in the first half (" +
+    (changePp <= 0 ? "down " + Math.abs(changePp)
+                   : "up " + changePp) +
+    " percentage points), averaging " + second.descentSec +
+    " seconds down and " + second.ascentSec + " up late against " +
+    first.descentSec + " down and " + first.ascentSec +
+    " up early, rep " + lowestRep +
+    " lowest at " + lowestPct + " percent down";
+  var label = verdict === "dropping-and-grinding"
+    ? "Phase balance shifting late in the set, " + detail +
+      ", you are dropping into the bottom and grinding back up, " +
+      "lower under control or end the set"
+    : verdict === "lowering-longer"
+      ? "Phase balance shifting late in the set, " + detail +
+        ", you are spending longer on the way down and pressing " +
+        "up quicker"
+      : "Phase balance holding through the set, " + detail;
+  return { reps: rows.length,
+    firstHalfDescentSharePct: first.sharePct,
+    secondHalfDescentSharePct: second.sharePct,
+    shareChangePp: changePp,
+    firstHalfDescentSec: first.descentSec,
+    firstHalfAscentSec: first.ascentSec,
+    secondHalfDescentSec: second.descentSec,
+    secondHalfAscentSec: second.ascentSec,
+    lowestShareRep: lowestRep, lowestSharePct: lowestPct,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -788,6 +876,7 @@ function summarizeSet(reps, partials, exercise) {
     postureTrend: postureTrend([], exercise),
     descentTrend: descentTrend([]),
     durationVariabilityTrend: durationVariabilityTrend([]),
+    phaseBalanceTrend: phaseBalanceTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -852,6 +941,7 @@ function summarizeSet(reps, partials, exercise) {
     postureTrend: postureTrend(reps, exercise),
     descentTrend: descentTrend(reps),
     durationVariabilityTrend: durationVariabilityTrend(reps),
+    phaseBalanceTrend: phaseBalanceTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -1028,10 +1118,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             symmetryTrend: symmetryTrend, postureTrend: postureTrend,
             descentTrend: descentTrend,
             durationVariabilityTrend: durationVariabilityTrend,
+            phaseBalanceTrend: phaseBalanceTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 15 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 16 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -544,6 +544,71 @@ def plan(data):
                 'suggestion to eat one food per macro. Real foods '
                 'and labels vary, so spread each macro across varied '
                 'foods and check labels.')}
+    # Isocaloric macro swaps. People often want more protein or more
+    # carbs without changing calories, and the gram trade is not one
+    # to one once fat is involved, because fat carries about 9 kcal
+    # a gram against about 4 for protein and carbs. This prices
+    # every pairwise trade at a size that keeps whole grams exact:
+    # 100 kcal between protein and carbs is 25 g each way, and
+    # 180 kcal involving fat is 45 g of protein or carbs against
+    # 20 g of fat. Each option shows the resulting daily grams,
+    # protein per kg and calorie split, and the calories reconcile
+    # exactly by construction. An option is marked not feasible
+    # when the current plan does not hold enough of the macro being
+    # traded away. These are arithmetic options, not a ranking and
+    # not a recommendation: food quality, fiber, appetite and how
+    # training feels are not in this math. General information
+    # only, not medical advice.
+    swap_specs=[
+        ('carbs_to_protein','Trade 100 kcal of carbs for protein',
+         100,{'protein_g':25,'carbs_g':-25,'fat_g':0}),
+        ('protein_to_carbs','Trade 100 kcal of protein for carbs',
+         100,{'protein_g':-25,'carbs_g':25,'fat_g':0}),
+        ('carbs_to_fat','Trade 180 kcal of carbs for fat',
+         180,{'protein_g':0,'carbs_g':-45,'fat_g':20}),
+        ('fat_to_carbs','Trade 180 kcal of fat for carbs',
+         180,{'protein_g':0,'carbs_g':45,'fat_g':-20}),
+        ('protein_to_fat','Trade 180 kcal of protein for fat',
+         180,{'protein_g':-45,'carbs_g':0,'fat_g':20}),
+        ('fat_to_protein','Trade 180 kcal of fat for protein',
+         180,{'protein_g':45,'carbs_g':0,'fat_g':-20})]
+    swap_options=[]
+    for key,label,kcal_moved,delta in swap_specs:
+        new_protein=protein_g+delta['protein_g']
+        new_carbs=carb_g+delta['carbs_g']
+        new_fat=fat_g+delta['fat_g']
+        new_calories=new_protein*4+new_carbs*4+new_fat*9
+        swap_options.append({
+            'swap':key,'label':label,'kcal_moved':kcal_moved,
+            'delta_protein_g':delta['protein_g'],
+            'delta_carbs_g':delta['carbs_g'],
+            'delta_fat_g':delta['fat_g'],
+            'protein_g':new_protein,'carbs_g':new_carbs,
+            'fat_g':new_fat,'calories':new_calories,
+            'protein_g_per_kg':round(new_protein/kg,2),
+            'protein_percent':round(100*new_protein*4/new_calories,1)
+                if new_calories else 0.0,
+            'carbs_percent':round(100*new_carbs*4/new_calories,1)
+                if new_calories else 0.0,
+            'fat_percent':round(100*new_fat*9/new_calories,1)
+                if new_calories else 0.0,
+            'feasible':new_protein>=0 and new_carbs>=0 and new_fat>=0,
+            'reconciles':new_calories==actual_calories})
+    macro_swaps={
+        'calories_held_at':actual_calories,
+        'options':swap_options,
+        'feasible_options':sum(1 for o in swap_options if o['feasible']),
+        'all_reconcile':all(o['reconciles'] for o in swap_options),
+        'note':('General information only, not medical advice. Each '
+                'trade holds daily calories exactly where they are, '
+                'using the general 4, 4 and 9 kcal per gram factors '
+                'for protein, carbs and fat, which is why trades '
+                'involving fat move fewer grams of fat than grams '
+                'of protein or carbs. These are arithmetic options, '
+                'not a ranking and not a recommendation. Food '
+                'quality, fiber, appetite and how training feels '
+                'are not in this math, and the daily totals and '
+                'overall diet matter more than any single trade.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -576,6 +641,7 @@ def plan(data):
       'leucine_estimate':leucine_estimate,
       'dynamic_projection':dynamic_projection,'rate_assessment':rate_assessment,
       'activity_sensitivity':activity_sensitivity,'weekly_grocery':weekly_grocery,
+      'macro_swaps':macro_swaps,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -711,6 +777,20 @@ def export():
         w.writerow(['weekly_fat_as_olive_oil_cups_rough_estimate',
                     eq['olive_oil_cups']])
         w.writerow(['weekly_grocery_reconciles',wg['reconciles']])
+    if r.get('macro_swaps'):
+        ms=r['macro_swaps']
+        w.writerow(['macro_swap_calories_held_at',ms['calories_held_at']])
+        w.writerow(['macro_swap_feasible_options',ms['feasible_options']])
+        w.writerow(['macro_swap_all_reconcile',ms['all_reconcile']])
+        for o in ms['options']:
+            w.writerow([f"macro_swap_{o['swap']}_kcal_moved",o['kcal_moved']])
+            w.writerow([f"macro_swap_{o['swap']}_protein_g",o['protein_g']])
+            w.writerow([f"macro_swap_{o['swap']}_carbs_g",o['carbs_g']])
+            w.writerow([f"macro_swap_{o['swap']}_fat_g",o['fat_g']])
+            w.writerow([f"macro_swap_{o['swap']}_calories",o['calories']])
+            w.writerow([f"macro_swap_{o['swap']}_protein_g_per_kg",
+                        o['protein_g_per_kg']])
+            w.writerow([f"macro_swap_{o['swap']}_feasible",o['feasible']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -764,6 +844,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
  ${result.weekly_grocery?`<p>Weekly grocery scale: one week of this plan is <b>${result.weekly_grocery.calories} calories</b>, <b>${result.weekly_grocery.protein_g} g protein</b>, <b>${result.weekly_grocery.carbs_g} g carbs</b>, <b>${result.weekly_grocery.fat_g} g fat</b> and about <b>${result.weekly_grocery.fiber_g} g fiber</b>. For rough scale only, that protein is about <b>${result.weekly_grocery.equivalents.cooked_chicken_breast_kg} kg (${result.weekly_grocery.equivalents.cooked_chicken_breast_lb} lb) of cooked chicken breast</b>, the carbs are about <b>${result.weekly_grocery.equivalents.dry_rice_kg} kg (${result.weekly_grocery.equivalents.dry_rice_lb} lb) of dry rice</b>, and the fat is about <b>${result.weekly_grocery.equivalents.olive_oil_tablespoons} tablespoons (${result.weekly_grocery.equivalents.olive_oil_cups} cups) of olive oil</b>, as if one food supplied each whole macro.</p><p class="muted">${result.weekly_grocery.note}</p>`:''}
+ ${result.macro_swaps?`<p>Isocaloric macro swaps, holding calories at <b>${result.macro_swaps.calories_held_at}</b>: ${result.macro_swaps.options.map(o=>`${o.label} gives <b>${o.protein_g} g protein</b> (${o.protein_g_per_kg} g/kg, ${o.protein_percent}% of calories), <b>${o.carbs_g} g carbs</b> (${o.carbs_percent}%) and <b>${o.fat_g} g fat</b> (${o.fat_percent}%)${o.feasible?'':' (not feasible, the current plan does not hold enough of the macro traded away)'}`).join('; ')}.</p><p class="muted">${result.macro_swaps.note}</p>`:''}
  ${result.dynamic_projection.equilibrium_weight_lb!==null?`<p>Dynamic projection: the ${result.dynamic_projection.linear_weeks_to_target} week timeline assumes calories adjust as maintenance moves. At today's fixed ${result.calories} calories it would take about <b>${result.dynamic_projection.fixed_calorie_weeks_to_target===null?'longer than the plan allows, progress stalls near '+result.dynamic_projection.equilibrium_weight_lb+' lb':result.dynamic_projection.fixed_calorie_weeks_to_target+' weeks'}</b>, reaching about <b>${result.dynamic_projection.weight_after_12_weeks_fixed_calories} lb</b> after 12 weeks, because the gap to maintenance shrinks as weight changes.${result.dynamic_projection.milestones.length?' Check in milestones: '+result.dynamic_projection.milestones.map(m=>`at ${m.weight_lb} lb maintenance is about ${m.maintenance_calories} calories, so about <b>${m.calories_to_keep_rate} calories</b> keeps the planned rate (${m.change_from_current_plan>=0?'+':''}${m.change_from_current_plan} from today)`).join('; ')+'.':''}</p><p class="muted">${result.dynamic_projection.note}</p>`:''}
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});

@@ -514,3 +514,45 @@ def test_leucine_estimate_many_meals_spreads_it_thin():
     five=plan({**base,'meals':5})['leucine_estimate']
     assert five['meals_at_or_above_reference']==3
     assert five['average_per_meal_g']==2.53
+
+def test_macro_swaps_default_plan_reconcile():
+    # Default plan is 3349 calories, 158 g protein, 470 g carbs,
+    # 93 g fat. Every pairwise trade holds calories at 3349.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35,
+                 'meals':4,'training_days_per_week':5})
+    swaps=result['macro_swaps']
+    assert swaps['calories_held_at']==3349
+    assert swaps['feasible_options']==6 and swaps['all_reconcile'] is True
+    by_key={o['swap']:o for o in swaps['options']}
+    # 100 kcal protein and carbs trade is 25 g each way.
+    option=by_key['carbs_to_protein']
+    assert (option['protein_g'],option['carbs_g'],option['fat_g'])==(183,445,93)
+    assert option['protein_g_per_kg']==2.52
+    assert option['protein_percent']==21.9
+    # 180 kcal involving fat is 45 g against 20 g, not gram for gram.
+    option=by_key['fat_to_carbs']
+    assert (option['protein_g'],option['carbs_g'],option['fat_g'])==(158,515,73)
+    assert option['carbs_percent']==61.5 and option['fat_percent']==19.6
+    for option in swaps['options']:
+        assert option['calories']==3349 and option['reconciles'] is True
+        assert option['protein_g']*4+option['carbs_g']*4+option['fat_g']*9==3349
+    assert 'not a recommendation' in swaps['note']
+    assert 'not medical advice' in swaps['note']
+    # Readout only: the plan itself is unchanged.
+    assert (result['protein_g'],result['carbs_g'],result['fat_g'])==(158,470,93)
+
+def test_macro_swaps_flag_infeasible_trades():
+    # A very low calorie plan with 0 g carbs cannot trade carbs
+    # away. Those options are flagged, the rest still reconcile.
+    result=plan({'sex':'female','age':80,'weight_lb':90,'target_lb':80,
+                 'height_in':48,'activity':'sedentary'})
+    swaps=result['macro_swaps']
+    by_key={o['swap']:o for o in swaps['options']}
+    assert result['carbs_g']==0
+    assert by_key['carbs_to_protein']['feasible'] is False
+    assert by_key['carbs_to_fat']['feasible'] is False
+    assert by_key['fat_to_carbs']['feasible'] is True
+    assert by_key['fat_to_carbs']['carbs_g']==45
+    assert swaps['feasible_options']==4
+    assert swaps['all_reconcile'] is True
