@@ -72,3 +72,39 @@ def test_weekday_weekend_gap():
     assert 'paying the debt' in out['note']
     few=analyze_log(rows[:2],target_hours=9)['weekday_weekend']
     assert few['weekend_minus_weekday_hours'] is None
+
+def test_social_jetlag_weekend_midpoint_shift():
+    from app import analyze_log
+    # 2026-12-21 is a Monday. Weekday nights 10 PM to 6 AM (midpoint
+    # 2 AM), Friday and Saturday nights midnight to 9 AM (midpoint
+    # 4:30 AM), so the weekend clock shifts 2.5 hours later.
+    rows=[{'date':f'2026-12-{d}','hours':8,'bedtime':'22:00','wake_time':'06:00'}
+          for d in (21,22,23,24)]
+    rows+=[{'date':f'2026-12-{d}','hours':9,'bedtime':'00:00','wake_time':'09:00'}
+           for d in (25,26)]
+    sj=analyze_log(rows,target_hours=9,window=7)['social_jetlag']
+    assert sj['weekday_midpoint']=='2:00 AM'
+    assert sj['weekend_midpoint']=='4:30 AM'
+    assert sj['social_jetlag_hours']==2.5
+    assert 'social jetlag' in sj['note']
+
+def test_social_jetlag_midnight_wrap_and_missing_times():
+    from app import analyze_log
+    # Bedtimes either side of midnight must average near midnight,
+    # not near noon. Weekday midpoints about 3 AM, weekend about 3 AM.
+    rows=[{'date':'2026-12-21','hours':8,'bedtime':'23:50','wake_time':'06:10'},
+          {'date':'2026-12-22','hours':8,'bedtime':'00:10','wake_time':'06:30'},
+          {'date':'2026-12-25','hours':8,'bedtime':'23:00','wake_time':'07:00'},
+          {'date':'2026-12-26','hours':8,'bedtime':'23:00','wake_time':'07:00'},
+          {'date':'2026-12-27','hours':8}]  # no times, skipped and counted
+    sj=analyze_log(rows,target_hours=9,window=7)['social_jetlag']
+    assert abs(sj['social_jetlag_hours'])<0.5
+    assert sj['nights_without_times']==1
+    few=analyze_log(rows[:2],target_hours=9)['social_jetlag']
+    assert few['social_jetlag_hours'] is None
+    assert analyze_log([],target_hours=9)['social_jetlag']['social_jetlag_hours'] is None
+    import pytest
+    with pytest.raises(ValueError):
+        analyze_log([{'date':'2026-12-21','hours':8,'bedtime':'23:00'}],target_hours=9)
+    with pytest.raises(ValueError):
+        analyze_log([{'date':'2026-12-21','hours':8,'bedtime':'25:00','wake_time':'06:00'}],target_hours=9)

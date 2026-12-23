@@ -39,9 +39,10 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 15
+    assert result["version"] == 16
     assert result["pass_metrics"]["completed"] == 1
     assert result["pass_metrics"]["completion_pct"] == 100.0
+    assert result["progressive_passes"]["progressive"] == 1
 
 def test_library_summary_trend_needs_two_games():
     def game(created, dist, comp):
@@ -97,3 +98,33 @@ def test_pass_thirds_counts_completed_only():
     assert out["reached_high_x_third"]==2
     assert out["completed_with_positions"]==3
     assert pass_thirds([])["starts_pct_by_third"]==[None,None,None]
+
+
+def test_progressive_passes_absolute_gain_when_direction_unknown():
+    from app import progressive_passes
+    def ev(x0, x1, team=0, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [x0, 34]}, {"ball": [x1, 34]}]}
+    out = progressive_passes([ev(10, 30), ev(50, 40), ev(60, 40, team=1),
+                              ev(10, 40, outcome="intercepted")])
+    # 20 m gain and 20 m the other way count, 10 m does not, and the
+    # interception never counts. Direction unknown is stated plainly.
+    assert out["completed_with_positions"] == 3 and out["progressive"] == 2
+    assert out["progressive_share_pct"] == 66.7 and out["avg_x_gain_m"] == 20.0
+    assert out["direction_known"] is False
+    assert out["teams"][0]["progressive"] == 1 and out["teams"][1]["progressive"] == 1
+    assert progressive_passes([])["progressive_share_pct"] is None
+
+def test_progressive_passes_respect_attacking_direction_when_known():
+    from app import progressive_passes
+    def ev(x0, x1, team):
+        return {"outcome": "completed", "from_team": team,
+                "path": [{"ball": [x0, 34]}, {"ball": [x1, 34]}]}
+    # Team 0 attacks high x, team 1 attacks low x. A long pass back
+    # toward a team own end is not progressive in this mode.
+    out = progressive_passes([ev(10, 30, 0), ev(30, 10, 0),
+                              ev(90, 70, 1), ev(70, 90, 1)],
+                             attacking_sign_by_team={0: 1, 1: -1})
+    assert out["direction_known"] is True and out["progressive"] == 2
+    assert out["teams"][0]["progressive_share_pct"] == 50.0
+    assert out["teams"][1]["progressive_share_pct"] == 50.0

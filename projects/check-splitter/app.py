@@ -89,6 +89,43 @@ def split_bill(data):
         debtors[i][1]-=amount; creditors[j][1]-=amount
         if debtors[i][1]==0: i+=1
         if creditors[j][1]==0: j+=1
+    # Receipt sanity check. If the printed receipt subtotal or grand total
+    # was typed in, compare it with what the entered items add up to, in
+    # exact cents. A mismatch usually means a missed item, a quantity
+    # typo, or a receipt total that was taken before tip. The check only
+    # flags the difference, it never changes anyone's share to force a
+    # match, because silently absorbing a gap would hide the real error.
+    def receipt_check(field,computed_cents,label):
+        if data.get(field) is None: return None
+        entered=cents(data[field])
+        if entered<0: raise ValueError(f'{label} cannot be negative.')
+        diff=entered-computed_cents
+        check={'entered':money(entered),'computed':money(computed_cents),
+               'difference':money(diff),'matches':abs(diff)<=1}
+        if check['matches']:
+            check['note']=f'{label} matches the entered items.'
+        elif field=='receipt_total' and abs(entered-(total-tip))<=1:
+            check['note']=('That receipt total looks like the amount before tip. '
+                           f'Adding the ${money(tip):.2f} tip gives the grand total.')
+        elif diff>0:
+            check['note']=(f'Receipt is ${money(diff):.2f} higher than the entered items. '
+                           'Check for a missed item, a wrong quantity, or a fee not entered.')
+        else:
+            check['note']=(f'Receipt is ${money(-diff):.2f} lower than the entered items. '
+                           'Check for a duplicated item, a wrong price, or a discount not entered.')
+        return check
+    warnings=[]
+    for row in item_rows:
+        if row['total']==0: warnings.append(f"Item '{row['name']}' has a zero price. Check it was not a typo.")
+    for person in people:
+        if subtotal[person]==0:
+            warnings.append(f'{person} is not sharing any item, so their share is zero. '
+                            'Check the shared by taps if that was not intended.')
+    sanity={'receipt_subtotal':receipt_check('receipt_subtotal',items_total,'Receipt subtotal'),
+            'receipt_total':receipt_check('receipt_total',total,'Receipt total'),
+            'warnings':warnings}
+    sanity['ok']=all(c is None or c['matches'] for c in
+                     (sanity['receipt_subtotal'],sanity['receipt_total'])) and not warnings
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -107,6 +144,7 @@ def split_bill(data):
         {'name':p,'even_share':money(total//len(people)+(1 if i<total%len(people) else 0)),
          'itemized_minus_even':money(owed[p]-(total//len(people)+(1 if i<total%len(people) else 0)))}
         for i,p in enumerate(people)],
+      'receipt_sanity_check':sanity,
       'payments':payments}
 
 @app.get('/')
@@ -139,12 +177,14 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <label>Tax $ <input id="tax" type="number" step="0.01" value="4.80"></label>
 <label>Tip % <input id="tip" type="number" step="1" value="18"></label>
 <label>Discount $ <input id="discount" type="number" step="0.01" value="0"></label>
+<label>Receipt subtotal $ (optional) <input id="receiptSubtotal" type="number" step="0.01" placeholder="Printed on receipt"></label>
+<label>Receipt total $ (optional) <input id="receiptTotal" type="number" step="0.01" placeholder="Printed on receipt"></label>
 <label>Round tip up <select id="roundUp"><option value="0">No rounding</option><option value="1">To next $1</option><option value="5">To next $5</option></select></label>
 <div class="row"><button class="secondary" onclick="setTip(15)">15%</button><button class="secondary" onclick="setTip(18)">18%</button><button class="secondary" onclick="setTip(20)">20%</button><button class="secondary" onclick="setTip(25)">25%</button></div>
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -173,10 +213,14 @@ function setTip(value){$('tip').value=value;}
 async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value,tip_round_up_dollars:+$('roundUp').value};
  const paid={};document.querySelectorAll('[data-paid-index]').forEach(el=>{const v=+el.value;if(v>0)paid[people[+el.dataset.paidIndex]]=v;});
  if(Object.keys(paid).length)body.payments_made=paid;
+ if($('receiptSubtotal').value)body.receipt_subtotal=+$('receiptSubtotal').value;
+ if($('receiptTotal').value)body.receipt_total=+$('receiptTotal').value;
  const r=await fetch('/api/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error)return alert(result.error);$('results').style.display='block';
  $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}${result.summary.tip_round_up_amount?` (tip rounded up by $${result.summary.tip_round_up_amount.toFixed(2)} from $${result.summary.tip_before_rounding.toFixed(2)})`:''}</p>`;
  $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${result.payers.includes(p.name)?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td><td>$${p.paid.toFixed(2)}</td></tr>`).join('');
+ const sc=result.receipt_sanity_check;
+ $('sanity').innerHTML=(sc&&!sc.ok)?'<h3>Receipt check</h3>'+[sc.receipt_subtotal,sc.receipt_total].filter(c=>c&&!c.matches).map(c=>`<p>${c.note}</p>`).join('')+sc.warnings.map(w=>`<p>${w}</p>`).join(''):(sc&&(sc.receipt_subtotal||sc.receipt_total)?'<p>Receipt check: the printed totals match the entered items.</p>':'');
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

@@ -20,3 +20,4 @@ Changelog:
   speed from dry mass and warns before launch if even a parachute landing
   will be hard or a crash.
 Dec 23 update: the flight computer tracks gravity loss and drag loss and warns when they eat a large share of the delta-v budget.
+Dec 23 update: propellant mass fraction and wet to dry mass ratio in the flight computer, with a fuel light, balanced, or fuel heavy verdict and a warning when structure dominates. Bands are for this game scale, and the readout notes real orbital rockets are mostly propellant, often near 90 percent.

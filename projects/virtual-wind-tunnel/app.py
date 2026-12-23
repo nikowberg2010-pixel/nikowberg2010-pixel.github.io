@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 reynolds regime"
+VERSION = "2026-12-23 stall margin"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -39,6 +39,36 @@ def reynolds_regime(reynolds, shape):
             return "drag crisis range for round shapes, fixed coefficient is shaky here"
         return "transitional, boundary layer turning turbulent"
     return "turbulent boundary layer, coefficients are steadier here"
+
+# Stall angles used by the lift model below, in one place so the margin
+# readout can never disagree with the coefficients. Shapes not listed
+# make no lift in this model, so they have no stall margin to report.
+STALL_ANGLES = {"airfoil": 15.0, "jet": 18.0}
+
+def stall_margin(shape, angle):
+    """Degrees remaining before stall at the current angle of attack.
+
+    Stall is symmetric in this model, so margin uses the absolute angle.
+    A positive margin is room left to pull. Near zero the wing is about
+    to stall, and a negative margin means it already has, by that many
+    degrees. Pilots watch this gap because lift stops growing and drag
+    climbs fast once it closes.
+    """
+    stall_angle = STALL_ANGLES.get(shape)
+    if stall_angle is None:
+        return {"stall_angle_deg": None, "stall_margin_deg": None,
+                "stall_verdict": "no stall margin, this shape makes no lift in this model"}
+    margin = round(stall_angle - abs(angle), 1)
+    if margin < 0:
+        verdict = f"stalled, {abs(margin)} degrees past the stall angle, lift falling and drag rising"
+    elif margin <= 2:
+        verdict = "near stall, ease the nose down before lift breaks"
+    elif margin <= 5:
+        verdict = "approaching stall, margin getting thin"
+    else:
+        verdict = "comfortable stall margin"
+    return {"stall_angle_deg": stall_angle, "stall_margin_deg": margin,
+            "stall_verdict": verdict}
 
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
@@ -101,7 +131,8 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         # compare. Shapes with no lift report 0 rather than dividing by drag
         # and implying they glide.
         "lift_drag_ratio": round(cl / cd, 2) if cd > 0 and cl != 0 else 0,
-        "stall_warning": bool((shape == "airfoil" and abs(angle) > 15) or (shape == "jet" and abs(angle) > 18)),
+        "stall_warning": bool(shape in STALL_ANGLES and abs(angle) > STALL_ANGLES[shape]),
+        **stall_margin(shape, angle),
         "note": "Educational estimate using standard coefficients, not CFD.",
     }
 
@@ -160,8 +191,8 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
-warning.textContent=result.stall_warning?'Stall warning: angle is high, lift stops growing cleanly and drag rises fast.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();
 bestOut.textContent=r.error?r.error:(r.angle_deg===null?r.note:'Best glide angle: '+r.angle_deg+' degrees, lift to drag '+r.lift_drag_ratio+' (lift '+r.lift_n+' N, drag '+r.drag_n+' N). Try setting the angle slider there.');}

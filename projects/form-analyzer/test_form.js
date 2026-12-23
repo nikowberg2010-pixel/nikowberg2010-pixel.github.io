@@ -138,6 +138,29 @@ check("steady set consistency", steady.consistency.tempoCvPct === 0 && /repeatab
 var ragged = F.summarizeSet([{score:90,tempoSec:1},{score:60,tempoSec:3},{score:80,tempoSec:1.2},{score:50,tempoSec:3.4}],0);
 check("ragged set consistency", ragged.consistency.tempoCvPct > 20);
 check("empty consistency safe", F.summarizeSet([],0).consistency.tempoCvPct === null);
-check("form version bumped", F.version === 5);
+// Next set recommendation: progress, repeat, hold, and back off paths.
+var cleanSet = F.summarizeSet([1,2,3,4,5,6].map(function(){return {score:92,tempoSec:2,depthAngle:85};}),0);
+check("clean set earns progress", cleanSet.nextSet.action === "progress" &&
+      cleanSet.nextSet.suggestedRepChange === 2 && cleanSet.nextSet.targetReps === 8,
+      cleanSet.nextSet.label);
+var messySet = F.summarizeSet([{score:80,tempoSec:2,depthAngle:90},{score:78,tempoSec:2,depthAngle:92},
+  {score:76,tempoSec:2,depthAngle:94},{score:74,tempoSec:2,depthAngle:96}], 3);
+check("partial heavy set backs off", messySet.nextSet.action === "back-off" &&
+      messySet.nextSet.targetReps === 2, messySet.nextSet.label);
+// The fading fixture also has many partials, so back off wins there.
+// A fading set without partials holds instead of progressing.
+check("partial heavy fading set backs off first", fading.nextSet.action === "back-off");
+var fadingClean = F.summarizeSet([
+  {score:95, depthAngle:80, tempoSec:2},{score:93, depthAngle:82, tempoSec:2},
+  {score:78, depthAngle:98, tempoSec:1.8},{score:74, depthAngle:102, tempoSec:1.8}], 0);
+check("fading set holds", fadingClean.nextSet.action === "hold" && /faded/.test(fadingClean.nextSet.label),
+      fadingClean.nextSet.label);
+check("one sided set holds", biased.nextSet.action === "hold" && /left side/.test(biased.nextSet.label),
+      biased.nextSet.label);
+var midSet = F.summarizeSet([1,2,3,4].map(function(){return {score:80,tempoSec:2,depthAngle:90};}),0);
+check("mid set repeats", midSet.nextSet.action === "repeat" && midSet.nextSet.targetReps === 4);
+check("empty set starts baseline", F.summarizeSet([],0).nextSet.action === "start");
+check("recommendation exported", F.recommendNextSet({reps:10,avgScore:95,partialRatePct:0}).action === "progress");
+check("form version bumped", F.version === 6);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

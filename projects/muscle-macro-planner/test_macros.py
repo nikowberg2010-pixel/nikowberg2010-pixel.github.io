@@ -74,3 +74,29 @@ def test_protein_distribution_check():
     eight=plan({**base,'meals':8})['protein_distribution']
     assert eight['planned_per_meal_g']<eight['target_per_meal_g']
     assert 'under' in eight['note']
+
+def test_fiber_and_water_targets():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,
+          'activity':'athlete','meals':4}
+    result=plan(base)
+    fw=result['fiber_water']
+    # Fiber scales with calories at about 14 grams per 1000 calories.
+    assert fw['fiber_g']==round(result['calories']*14/1000)
+    assert 35<=fw['fiber_g']<=55
+    assert fw['fiber_per_meal_g']==round(fw['fiber_g']/4,1)
+    # Water is 35 ml per kg rounded to the nearest 50 ml, inside the
+    # stated 30 to 40 ml per kg range, with more on training days.
+    kg=160*0.453592
+    assert fw['water_ml']==round(kg*35/50)*50
+    assert fw['water_range_ml'][0]<=fw['water_ml']<=fw['water_range_ml'][1]
+    assert fw['training_day_water_ml']==fw['water_ml']+500
+    assert fw['water_liters']==round(fw['water_ml']/1000,2)
+    assert 'not medical advice' in fw['note']
+
+def test_fiber_scales_with_calories():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,'meals':4}
+    light=plan({**base,'activity':'sedentary'})['fiber_water']
+    heavy=plan({**base,'activity':'very_active'})['fiber_water']
+    assert heavy['fiber_g']>light['fiber_g']
+    # Same body weight, so the water starting point does not move.
+    assert heavy['water_ml']==light['water_ml']

@@ -30,3 +30,4 @@ to this snapshot, and there is still no backtest, so this is a
 modelling correction, not an accuracy claim. Same frozen Dec 15, 2026
 snapshot and not betting advice limits as above.
 Dec 23 update: v4 win margin chances, home or away by two or more and one goal game, from the same scoreline matrix. No accuracy claim.
+Dec 23 update: v5 draw no bet chances and scoreline spread, entropy and effective scorelines from the same matrix, so open matches read wider than tight ones. No accuracy claim.

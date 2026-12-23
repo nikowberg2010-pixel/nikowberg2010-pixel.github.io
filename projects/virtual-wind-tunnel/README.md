@@ -18,3 +18,4 @@ Changelog:
   optimum. The standalone wind_tunnel.html demo shows lift to drag and
   the same best glide angle from its own coefficients.
 Dec 23 update: Reynolds regime label, including the drag crisis range where fixed coefficients for round shapes are least trustworthy.
+Dec 23 update: stall margin readout. Lifting shapes now report degrees remaining to the stall angle (15 degrees for the airfoil, 18 for the jet in the Python app, 15 for both in the standalone page, matching each model), with a verdict from comfortable through approaching and near stall to stalled. Shapes that make no lift report no margin instead of a fake number.

@@ -72,3 +72,33 @@ def test_reynolds_regime_labels():
     assert 'turbulent' in reynolds_regime(2000000,'jet')
     r=simulate('sphere',60,0)
     assert r['reynolds_regime']
+
+def test_stall_margin_readout():
+    from app import simulate, stall_margin
+    # Airfoil stalls at 15 degrees in this model, jet at 18.
+    cruise=simulate('airfoil',180,6)
+    assert cruise['stall_angle_deg']==15 and cruise['stall_margin_deg']==9
+    assert 'comfortable' in cruise['stall_verdict'] and not cruise['stall_warning']
+    near=simulate('airfoil',180,13.5)
+    assert near['stall_margin_deg']==1.5 and 'near stall' in near['stall_verdict']
+    assert not near['stall_warning']
+    thin=simulate('airfoil',180,11)
+    assert thin['stall_margin_deg']==4 and 'approaching stall' in thin['stall_verdict']
+    stalled=simulate('airfoil',180,20)
+    assert stalled['stall_margin_deg']==-5 and stalled['stall_warning']
+    assert stalled['stall_verdict'].startswith('stalled')
+    # Symmetric: negative angle eats the same margin.
+    assert simulate('airfoil',180,-13.5)['stall_margin_deg']==1.5
+    # Jet gets its higher stall angle, so 16 degrees is near stall, not past it.
+    jet=simulate('jet',500,16)
+    assert jet['stall_angle_deg']==18 and jet['stall_margin_deg']==2
+    assert not jet['stall_warning'] and simulate('jet',500,20)['stall_warning']
+    # Non lifting shapes honestly report no margin.
+    for shape in ('sphere','box','cylinder','car'):
+        r=simulate(shape,180,10)
+        assert r['stall_margin_deg'] is None and r['stall_angle_deg'] is None
+    assert stall_margin('airfoil',15)['stall_margin_deg']==0
+    # API carries it too.
+    c=app.test_client()
+    r=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':13}).get_json()
+    assert r['stall_margin_deg']==2 and 'near stall' in r['stall_verdict']

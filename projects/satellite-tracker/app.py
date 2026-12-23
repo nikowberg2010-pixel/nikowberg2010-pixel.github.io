@@ -55,7 +55,11 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 pass quality'
+VERSION='2026-12-23 doppler shift'
+# ISS amateur voice downlink. Used as the reference frequency for every
+# satellite unless the caller picks another, so the shift stays comparable.
+DEFAULT_DOWNLINK_MHZ=145.8
+SPEED_OF_LIGHT_KM_S=299792.458
 COMPASS_POINTS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']
 
 def azimuth_deg(pos,obs_lat,obs_lon):
@@ -91,6 +95,37 @@ def elevation(pos,obs_lat,obs_lon):
     re=6371; rs=re+pos['alt_km']
     return math.degrees(math.atan2(math.cos(central)-re/rs,math.sin(central))) if central>1e-6 else 90
 
+def doppler_shift_khz(downlink_mhz, range_rate_km_s):
+    """Doppler shift of a downlink, in kHz, from range rate in km/s.
+
+    Range rate is how fast the slant range changes. Negative means the
+    satellite is approaching, so the received frequency is higher than
+    transmitted, the same effect as an ambulance siren rising as it nears.
+    Shift is minus frequency times range rate over the speed of light.
+    At 145.8 MHz a fast ISS approach shifts the signal up by roughly
+    3.4 kHz, enough that radio operators tune high at the start of a
+    pass and low at the end.
+    """
+    if not 1<=downlink_mhz<=10000:
+        raise ValueError('Downlink frequency must be between 1 and 10000 MHz.')
+    return round(-downlink_mhz*1e6*range_rate_km_s/SPEED_OF_LIGHT_KM_S/1000,2)
+
+def doppler_estimate(downlink_mhz, range_rate_km_s):
+    shift=doppler_shift_khz(downlink_mhz, range_rate_km_s)
+    direction=('approaching, tune high' if range_rate_km_s<-0.1 else
+               'receding, tune low' if range_rate_km_s>0.1 else
+               'near closest approach, shift near zero')
+    return {'downlink_mhz':downlink_mhz,'range_rate_km_s':round(range_rate_km_s,2),
+            'doppler_shift_khz':shift,
+            'received_mhz':round(downlink_mhz+shift/1000,5),
+            'doppler_direction':direction}
+
+def range_rate_km_s(sat,dt,obs_lat,obs_lon):
+    """Central difference of slant range over 60 seconds around dt."""
+    before=slant_range_km(position(sat,dt-timedelta(seconds=30)),obs_lat,obs_lon)
+    after=slant_range_km(position(sat,dt+timedelta(seconds=30)),obs_lat,obs_lon)
+    return (after-before)/60
+
 def pass_quality(max_elevation_deg, duration_minutes):
     """Rate how good a pass is to watch, from peak height and duration.
 
@@ -108,9 +143,11 @@ def pass_quality(max_elevation_deg, duration_minutes):
         return 'fair, check your horizon in that direction first'
     return 'low, easy to lose behind trees and houses'
 
-def track(name,obs_lat,obs_lon):
+def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
+    if not 1<=downlink_mhz<=10000:
+        raise ValueError('Downlink frequency must be between 1 and 10000 MHz.')
     norad=SATELLITES[name]
     # No stale fallback: a 2024 sample TLE propagated to today gives a
     # confidently wrong position. Fail loudly instead.
@@ -119,6 +156,7 @@ def track(name,obs_lat,obs_lon):
     current=position(sat,now); current['elevation_deg']=round(elevation(current,obs_lat,obs_lon),1)
     current['slant_range_km']=slant_range_km(current,obs_lat,obs_lon)
     current.update(direction(current,obs_lat,obs_lon))
+    current.update(doppler_estimate(downlink_mhz,range_rate_km_s(sat,now,obs_lat,obs_lon)))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
         # rises above 10 degrees, where it peaks, and where it sets.
@@ -129,6 +167,11 @@ def track(name,obs_lat,obs_lon):
                 'peak_direction':direction(p['max_pos'],obs_lat,obs_lon),
                 'duration_minutes':round((end_dt-p['start']).total_seconds()/60,1),
                 'quality':pass_quality(p['max_el'],(end_dt-p['start']).total_seconds()/60),
+                # Doppler swings from positive while approaching, through
+                # near zero at closest approach, to negative while receding.
+                'doppler_start':doppler_estimate(downlink_mhz,range_rate_km_s(sat,p['start'],obs_lat,obs_lon)),
+                'doppler_peak':doppler_estimate(downlink_mhz,range_rate_km_s(sat,p['max_time'],obs_lat,obs_lon)),
+                'doppler_end':doppler_estimate(downlink_mhz,range_rate_km_s(sat,end_dt,obs_lat,obs_lon)),
                 'end_direction':direction(end_pos,obs_lat,obs_lon)}
     ground=[]; passes=[]; in_pass=None
     for minute in range(0,24*60,2):
@@ -153,7 +196,7 @@ def index(): return HTML
 def api():
     name=request.args.get('satellite','ISS (ZARYA)')
     if name not in SATELLITES: return jsonify(error='Unknown satellite'),400
-    try: return jsonify(track(name,float(request.args.get('lat',38.8943)),float(request.args.get('lon',-77.4311))))
+    try: return jsonify(track(name,float(request.args.get('lat',38.8943)),float(request.args.get('lon',-77.4311)),float(request.args.get('downlink_mhz',DEFAULT_DOWNLINK_MHZ))))
     except Exception as exc: return jsonify(error=str(exc)),502
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Satellite Tracker</title>
 <style>body{font-family:Arial;background:#08111d;color:#eef5ff;margin:0}main{max-width:1100px;margin:auto;padding:20px}.card{background:#102038;border:1px solid #28466e;border-radius:14px;padding:16px;margin:14px 0}
@@ -181,9 +224,9 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km']]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

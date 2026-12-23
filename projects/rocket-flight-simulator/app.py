@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 rail exit speed'
+VERSION = '2026-12-23 ejection timing'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -41,12 +41,38 @@ def rail_exit(p, rail_length_m=1.0):
     return {'rail_length_m': rail_length_m, 'rail_exit_speed_ms': round(speed, 1),
             'rail_exit_verdict': verdict}
 
+def ejection_assessment(deploy_speed_ms, timing_s):
+    """Verdict for when the parachute opens.
+
+    timing_s is deploy time minus apogee time, so negative means the
+    chute opened while still climbing and positive means it opened on
+    the way down. What tears a canopy or snaps a shock cord is speed at
+    deployment, not timing by itself, so speed sets the verdict and the
+    timing only explains why. Near apogee the rocket is nearly stopped,
+    which is why real ejection delays are chosen to fire close to it.
+    """
+    if deploy_speed_ms is None:
+        return 'parachute never deployed before touchdown'
+    when = ('before apogee, while still climbing' if timing_s < -0.5 else
+            'after apogee, on the way down' if timing_s > 0.5 else 'right at apogee')
+    if deploy_speed_ms <= 8:
+        return f'gentle deployment {when}'
+    if deploy_speed_ms <= 15:
+        return f'firm deployment {when}, canopy and shock cord will feel it'
+    return f'violent deployment {when}, high risk of a torn canopy or zippered body tube, change the ejection delay'
+
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
     # used to accelerate the rocket to billions of metres).
-    p={**p,'wind_speed_ms':p.get('wind_speed_ms',0),'rail_length_m':p.get('rail_length_m',1.0)}
-    for key in ('dry_mass','prop_mass','thrust','burn_time','diameter','cd','angle','parachute_cd','parachute_area','wind_speed_ms'):
+    # ejection_delay_s is the motor delay after burnout, like the number
+    # printed on a model rocket motor. Minus 1 means electronic deployment
+    # right at apogee, the old behaviour and the default.
+    p={**p,'wind_speed_ms':p.get('wind_speed_ms',0),'rail_length_m':p.get('rail_length_m',1.0),
+       'ejection_delay_s':p.get('ejection_delay_s',-1)}
+    for key in ('dry_mass','prop_mass','thrust','burn_time','diameter','cd','angle','parachute_cd','parachute_area','wind_speed_ms','ejection_delay_s'):
         if not math.isfinite(p[key]): raise ValueError(f'{key} must be a finite number.')
+    if not (p['ejection_delay_s']==-1 or 0<=p['ejection_delay_s']<=30):
+        raise ValueError('Ejection delay must be -1 for apogee deployment, or 0 to 30 seconds after burnout.')
     if not -20<=p['wind_speed_ms']<=20: raise ValueError('Wind speed must be between -20 and 20 m/s (negative blows back toward the pad).')
     if p['dry_mass']<=0: raise ValueError('Dry mass must be above zero.')
     if p['prop_mass']<0 or p['thrust']<0 or p['cd']<0 or p['parachute_cd']<0 or p['parachute_area']<0:
@@ -57,13 +83,20 @@ def simulate(p):
     if p['thrust']>5000 or p['dry_mass']+p['prop_mass']>100 or p['diameter']>2: raise ValueError('That is outside model rocket scale for this simulator.')
     dt=0.02; t=x=y=vx=vy=0.0; angle=math.radians(p['angle']); mass=p['dry_mass']+p['prop_mass']
     rows=[]; apogee=max_speed=0; phase='powered'; landing_speed=None; landing_vertical=None; descent_start_x=None
+    apogee_time=None; deploy_time=None; deploy_speed=None; deploy_altitude=None
     while t < 300:
         # No propellant means no thrust, however long the burn time says.
         thrust=p['thrust'] if (t < p['burn_time'] and p['prop_mass']>0) else 0
         if thrust==0 and phase=='powered': phase='coast'
-        if vy<0 and y>1:
-            if phase!='descent': descent_start_x=x
-            phase='descent'
+        # Deployment switches drag to the parachute. With a motor delay it
+        # fires at burnout plus delay even if the rocket is still climbing
+        # or already falling fast. With apogee deployment it fires as the
+        # rocket tips over, which is the gentlest moment of the flight.
+        if deploy_time is None and apogee>1:
+            due = (vy<0 and y>1) if p['ejection_delay_s']==-1 else t>=p['burn_time']+p['ejection_delay_s']
+            if due:
+                deploy_time=t; deploy_speed=math.hypot(vx,vy); deploy_altitude=y
+                descent_start_x=x; phase='descent'
         # Drag acts on velocity relative to the moving air, so a steady
         # horizontal wind pushes the rocket downwind, most visibly during
         # the slow parachute descent. Positive wind blows toward +x.
@@ -79,7 +112,8 @@ def simulate(p):
         ax=(thrust*tx-drag*ux)/mass; ay=(thrust*ty-drag*uy)/mass-9.81
         vx+=ax*dt; vy+=ay*dt; x+=vx*dt; y=max(0,y+vy*dt); t+=dt
         if t<p['burn_time'] and p['prop_mass']>0: mass=max(p['dry_mass'],mass-p['prop_mass']/p['burn_time']*dt)
-        apogee=max(apogee,y); max_speed=max(max_speed,math.hypot(vx,vy))
+        if y>apogee: apogee=y; apogee_time=t
+        max_speed=max(max_speed,math.hypot(vx,vy))
         # Never lifted off and the motor is done: stop instead of letting
         # gravity build up fake speed while the rocket sits on the pad.
         if apogee==0 and y==0 and (thrust==0 or t>=p['burn_time']):
@@ -110,10 +144,20 @@ def simulate(p):
       # touchdown. With wind this is the recovery walk downwind.
       'descent_drift_m':round(x-descent_start_x,1) if descent_start_x is not None and landing_speed is not None else None,
       'thrust_to_weight':round(p['thrust']/((p['dry_mass']+p['prop_mass'])*9.81),2),
+      'ejection_delay_s':p['ejection_delay_s'],
+      'apogee_time_s':round(apogee_time,1) if apogee_time is not None else None,
+      'deploy_time_s':round(deploy_time,1) if deploy_time is not None else None,
+      'deploy_speed_ms':round(deploy_speed,1) if deploy_speed is not None else None,
+      'deploy_altitude_m':round(deploy_altitude,1) if deploy_altitude is not None else None,
+      # Negative means the chute opened before apogee, positive after it.
+      'ejection_timing_s':round(deploy_time-apogee_time,1) if deploy_time is not None and apogee_time is not None else None,
+      'ejection_verdict':ejection_assessment(deploy_speed,
+          (deploy_time-apogee_time) if deploy_time is not None and apogee_time is not None else 0),
       **rail_exit(p,p['rail_length_m'])}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
-          'angle':88,'parachute_cd':1.4,'parachute_area':0.12,'wind_speed_ms':0,'rail_length_m':1.0}
+          'angle':88,'parachute_cd':1.4,'parachute_area':0.12,'wind_speed_ms':0,'rail_length_m':1.0,
+          'ejection_delay_s':-1}
 @app.get('/')
 def index(): return HTML
 @app.post('/api/simulate')
@@ -142,12 +186,12 @@ button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weig
 <div class="grid"><section class="card"><h2>Rocket settings</h2><div id="fields"></div><button onclick="run()">Launch simulation</button> <button onclick="exportCsv()">Export CSV</button><p id="err"></p></section>
 <section class="card"><h2>Flight path</h2><canvas id="chart" width="900" height="560"></canvas><div class="cards" id="stats"></div></section></div></main>
 <script>
-const defaults={dry_mass:['Dry mass kg',0.45],prop_mass:['Propellant mass kg',0.08],thrust:['Average thrust N',28],burn_time:['Burn time s',1.6],diameter:['Body diameter m',0.066],cd:['Drag coefficient',0.55],angle:['Launch angle degrees',88],parachute_cd:['Parachute drag coefficient',1.4],parachute_area:['Parachute area m2',0.12],wind_speed_ms:['Wind speed m/s (negative blows back)',0]};
+const defaults={dry_mass:['Dry mass kg',0.45],prop_mass:['Propellant mass kg',0.08],thrust:['Average thrust N',28],burn_time:['Burn time s',1.6],diameter:['Body diameter m',0.066],cd:['Drag coefficient',0.55],angle:['Launch angle degrees',88],parachute_cd:['Parachute drag coefficient',1.4],parachute_area:['Parachute area m2',0.12],wind_speed_ms:['Wind speed m/s (negative blows back)',0],ejection_delay_s:['Ejection delay s after burnout (-1 deploys at apogee)',-1]};
 let result=null;document.getElementById('fields').innerHTML=Object.entries(defaults).map(([k,[label,v]])=>`<label>${label}<input id="${k}" type="number" step="any" value="${v}"></label>`).join('');
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

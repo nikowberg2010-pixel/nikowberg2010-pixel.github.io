@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 15
+VERSION = 16
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -366,6 +366,70 @@ def pass_thirds(events):
             "reached_high_x_third": reached_high,
             "note": "Thirds are pitch x bands. Attacking direction is not "
                     "known, so no band is labelled defensive or final."}
+
+
+def progressive_passes(events, min_x_gain_m=15.0, attacking_sign_by_team=None):
+    """Completed passes that move the ball a long way along pitch x (v16).
+
+    A pass counts when the ball gains at least min_x_gain_m metres of
+    pitch x. When the caller knows which way each team attacks, pass
+    attacking_sign_by_team like {0: 1, 1: -1} and only gains toward
+    that team's attacking end count, which is the usual progressive
+    pass idea. Attacking direction is not known from a clip by
+    default, so without signs the gain is absolute x movement and a
+    long backward pass counts too. The note field says which mode
+    was used, so the number is never dressed up as attacking
+    progression when direction was guessed. Only completed passes
+    count. Share is progressive passes over completed passes with
+    positions, overall and per team.
+    """
+    signs = attacking_sign_by_team or {}
+    direction_known = all(signs.get(t) in (1, -1) for t in (0, 1))
+    teams = {t: {"team": t, "completed": 0, "progressive": 0, "gains": []}
+             for t in (0, 1)}
+    completed = 0
+    progressive = 0
+    gains = []
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2:
+            continue
+        team = ev.get("from_team")
+        dx = balls[-1][0] - balls[0][0]
+        gain = dx * signs[team] if direction_known and team in signs else abs(dx)
+        completed += 1
+        is_progressive = gain >= min_x_gain_m
+        if is_progressive:
+            progressive += 1
+            gains.append(gain)
+        if team in teams:
+            teams[team]["completed"] += 1
+            if is_progressive:
+                teams[team]["progressive"] += 1
+                teams[team]["gains"].append(gain)
+    def share(part, whole):
+        return round(100 * part / whole, 1) if whole else None
+    def avg_gain(rows):
+        return round(sum(rows) / len(rows), 1) if rows else None
+    return {"min_x_gain_m": min_x_gain_m,
+            "direction_known": direction_known,
+            "completed_with_positions": completed,
+            "progressive": progressive,
+            "progressive_share_pct": share(progressive, completed),
+            "avg_x_gain_m": avg_gain(gains),
+            "teams": [{"team": t, "completed": teams[t]["completed"],
+                       "progressive": teams[t]["progressive"],
+                       "progressive_share_pct": share(teams[t]["progressive"],
+                                                      teams[t]["completed"]),
+                       "avg_x_gain_m": avg_gain(teams[t]["gains"])}
+                      for t in (0, 1)],
+            "note": ("Gains are toward each team attacking end."
+                     if direction_known else
+                     "Attacking direction is not known, so gain is "
+                     "absolute pitch x movement and a long backward "
+                     "pass counts too.")}
 
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
@@ -1290,7 +1354,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "jump_metrics_2d": _track_jump_metrics(frames_2d), "events": [],
             "passes": passes["events"], "pass_metrics": {k: v for k, v in passes.items() if k != "events"},
             "possession_sequences": possession_sequences(passes["events"]),
-            "pass_thirds": pass_thirds(passes["events"])}
+            "pass_thirds": pass_thirds(passes["events"]),
+            "progressive_passes": progressive_passes(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -1546,6 +1611,14 @@ def export():
         writer.writerow(["possession_sequence", q.get("team", ""), q.get("passes", ""),
                          " ".join(str(x) for x in q.get("players", [])), q.get("net_x_change_m", ""),
                          q.get("t_start", ""), q.get("t_end", "")])
+    prog = result.get("progressive_passes") or {}
+    if prog:
+        writer.writerow([]); writer.writerow(["progressive_passes", "team", "completed", "progressive", "progressive_share_pct", "avg_x_gain_m_est", "min_x_gain_m", "direction_known"])
+        for q in prog.get("teams", []):
+            writer.writerow(["progressive_passes", q.get("team", ""), q.get("completed", ""),
+                             q.get("progressive", ""), q.get("progressive_share_pct", ""),
+                             q.get("avg_x_gain_m", ""), prog.get("min_x_gain_m", ""),
+                             prog.get("direction_known", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

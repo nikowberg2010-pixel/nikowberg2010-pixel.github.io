@@ -227,6 +227,27 @@ check('interpolate', AW.interpolate({ x: 0, y: 0 }, { x: 70, y: 0 }, 7).length =
 check('ambiguity clear', AW.letterAmbiguity([{letter:'A',confidence:0.9},{letter:'H',confidence:0.05}]).label === 'clear');
 check('ambiguity coin flip', /coin flip/.test(AW.letterAmbiguity([{letter:'O',confidence:0.51},{letter:'Q',confidence:0.49}]).label));
 check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
-check('version bumped', AW.version === 5);
+// Prefix completions while a word is still being written.
+(function () {
+  const hel = AW.suggestCompletions('HEL').map(c => c.word);
+  check('completions HEL', hel.includes('HELLO') && hel.includes('HELP'), hel.join(','));
+  const roc = AW.suggestCompletions('ROC');
+  check('completions ROC', roc.length && roc[0].word === 'ROCKET' && roc[0].remaining === 'KET',
+        JSON.stringify(roc));
+  // Ambiguous second letter keeps both branches: E gives HELLO and
+  // HELP, A gives HAND and HAPPY, in one ranked list.
+  const amb = AW.suggestCompletions([
+    [{ letter: 'H', confidence: 0.95 }],
+    [{ letter: 'E', confidence: 0.52 }, { letter: 'A', confidence: 0.48 }],
+    [{ letter: 'L', confidence: 0.9 }, { letter: 'N', confidence: 0.1 }]], 6)
+    .map(c => c.word);
+  check('completions ambiguous letter', amb.includes('HELLO') && amb.includes('HAND'),
+        amb.join(','));
+  check('completions too short safe', AW.suggestCompletions('H').length === 0 &&
+        AW.suggestCompletions('').length === 0 && AW.suggestCompletions(null).length === 0);
+  check('completions no match safe', AW.suggestCompletions('ZZZ').length === 0);
+  check('completions limit respected', AW.suggestCompletions('HE', 2).length === 2);
+})();
+check('version bumped', AW.version === 6);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

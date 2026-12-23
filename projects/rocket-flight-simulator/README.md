@@ -29,3 +29,4 @@ Changelog:
   landing speed still includes wind driven ground speed. At 8 m/s wind
   the default rocket drifts about 263 m downwind under canopy.
 Dec 23 update: rail exit speed for a chosen rail length, with a weathercock risk verdict when the exit is slow.
+Dec 23 update: ejection timing check. Set a motor ejection delay in seconds after burnout, or minus 1 to deploy at apogee. The summary reports deploy time, speed and altitude, timing versus apogee, and a verdict, because opening a parachute at high speed can tear the canopy. For the default rocket a 5 second delay deploys gently near apogee, while 0 or 8 seconds deploy violently.

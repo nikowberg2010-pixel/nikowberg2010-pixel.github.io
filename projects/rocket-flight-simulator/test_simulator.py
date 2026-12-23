@@ -66,3 +66,33 @@ def test_rail_exit_speed():
     import pytest
     with pytest.raises(ValueError):
         rail_exit(DEFAULTS,0.1)
+
+def test_ejection_timing_check():
+    from app import ejection_assessment
+    # Default electronic deployment fires at apogee, nearly stopped.
+    s=simulate(DEFAULTS)['summary']
+    assert s['apogee_m']==215.5
+    assert abs(s['ejection_timing_s'])<0.5 and s['deploy_speed_ms']<8
+    assert s['ejection_verdict'].startswith('gentle')
+    # A 5 second motor delay after the 1.6 second burn also lands near
+    # apogee for the default rocket, so it stays gentle.
+    good=simulate({**DEFAULTS,'ejection_delay_s':5})['summary']
+    assert good['deploy_speed_ms']<8 and good['ejection_verdict'].startswith('gentle')
+    # Zero delay pops the chute at burnout while still climbing fast.
+    early=simulate({**DEFAULTS,'ejection_delay_s':0})['summary']
+    assert early['ejection_timing_s']<0 and early['deploy_speed_ms']>15
+    assert 'violent' in early['ejection_verdict'] and 'before apogee' in early['ejection_verdict']
+    assert early['apogee_m']<s['apogee_m']
+    # Too long a delay lets it fall fast before the chute opens.
+    late=simulate({**DEFAULTS,'ejection_delay_s':8})['summary']
+    assert late['ejection_timing_s']>0.5 and late['deploy_speed_ms']>15
+    assert 'violent' in late['ejection_verdict'] and 'after apogee' in late['ejection_verdict']
+    # Way too long and it hits the ground before deploying at all.
+    never=simulate({**DEFAULTS,'ejection_delay_s':20})['summary']
+    assert never['deploy_speed_ms'] is None
+    assert 'never deployed' in never['ejection_verdict']
+    assert never['landing_speed_ms']>30
+    assert ejection_assessment(10,0).startswith('firm')
+    import pytest
+    with pytest.raises(ValueError):
+        simulate({**DEFAULTS,'ejection_delay_s':-2})

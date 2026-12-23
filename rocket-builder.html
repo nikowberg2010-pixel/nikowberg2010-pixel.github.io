@@ -6,7 +6,9 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (delta-v budget): flight computer now tracks
+<!-- Changelog 2026-12-23 (propellant fraction): flight computer now shows
+     propellant mass fraction and wet to dry mass ratio with a verdict.
+     Changelog 2026-12-23 (delta-v budget): flight computer now tracks
      gravity loss and drag loss during the ascent estimate and warns when
      they eat a large share of the delta-v budget.
      Changelog 2026-12-23 (max-Q): flight computer now predicts peak
@@ -365,12 +367,13 @@
           <div class="stat">
             <div class="top"><span class="lb">Delta-v budget</span><span class="vl" id="stDv">0</span></div>
             <div class="meter"><i id="mDv"></i></div>
-            <div class="note">Total speed change your fuel can buy.</div>
+            <div class="note" id="nDv">Total speed change your fuel can buy.</div>
           </div>
         </div>
         <div class="bigNums" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">
           <div class="bigNum"><small>TOTAL MASS</small><b id="stMass">0 kg</b></div>
           <div class="bigNum"><small>BURN TIME</small><b id="stBurn">0 s</b></div>
+          <div class="bigNum"><small>PROPELLANT</small><b id="stPropFrac">0%</b></div>
           <div class="bigNum"><small>EST. LANDING</small><b id="stLanding">0 m/s</b></div>
           <div class="bigNum"><small>EST. MAX-Q</small><b id="stMaxQ">0 kPa</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
@@ -460,6 +463,17 @@ function recoveryVerdict(landingMs, hasChute){
 var bestAlt = 0;
 var soundOn = true;
 
+function propellantFractionVerdict(frac){
+  /* Bands are for this game scale, where tanks hold far less than a real
+     orbital rocket. A real Falcon 9 first stage is roughly 90 percent
+     propellant by mass at liftoff, which is why the rocket equation is
+     so unforgiving about structure mass. Here the useful question is
+     whether the build carries enough fuel to matter without drowning
+     thrust to weight in tank mass. */
+  if (frac < 0.15) return "fuel light, structure dominates and delta-v will disappoint";
+  if (frac <= 0.45) return "balanced for this game scale";
+  return "fuel heavy, check thrust to weight still clears the pad";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -479,8 +493,16 @@ function derive(c){
   var burnRate = eng.thrust / (eng.isp * G);
   var burnTime = fuelKg / burnRate;
   var landingMs = chuteLandingSpeed(dry);
+  /* Propellant mass fraction and wet to dry mass ratio are the two
+     numbers the rocket equation actually cares about. Delta-v grows
+     with the log of the mass ratio, so doubling fuel never doubles
+     delta-v, and heavy structure hurts twice. */
+  var propellantFraction = wet > 0 ? fuelKg / wet : 0;
+  var massRatio = dry > 0 ? wet / dry : 0;
   return {nose:nose,body:body,mat:mat,eng:eng,fins:fins,ctl:ctl,dry:dry,fuelKg:fuelKg,wet:wet,
           cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime,
+          propellantFraction:propellantFraction,massRatio:massRatio,
+          propellantVerdict:propellantFractionVerdict(propellantFraction),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
 function estimateFlight(c){
@@ -513,7 +535,9 @@ function estimateFlight(c){
     if (v < 0 && fuel <= 0) break;
     if (y < 0) break;
   }
-  return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss};
+  return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss,
+          propellantFraction:d.propellantFraction, massRatio:d.massRatio,
+          propellantVerdict:d.propellantVerdict};
 }
 function estimateApogee(c){ return estimateFlight(c).apogee; }
 function fmtAlt(m){
@@ -585,6 +609,10 @@ function refreshStats(){
   meter("mDv", d.dv/4200*100, d.dv<1400 ? "warn" : "good");
   document.getElementById("stMass").textContent = fmtNum(d.wet) + " kg";
   document.getElementById("stBurn").textContent = d.burnTime.toFixed(0) + " s";
+  document.getElementById("stPropFrac").textContent = Math.round(d.propellantFraction * 100) + "%";
+  document.getElementById("nDv").textContent = "Propellant is " + Math.round(d.propellantFraction * 100) +
+    "% of liftoff mass, mass ratio " + d.massRatio.toFixed(2) + ", " + d.propellantVerdict +
+    ". Real orbital rockets are mostly propellant, often near 90%.";
   document.getElementById("stLanding").textContent = cfg.chute ? d.landingMs.toFixed(1) + " m/s" : "no chute";
   document.getElementById("stApogee").textContent = fmtAlt(est);
   document.getElementById("stMaxQ").textContent = (flightEst.maxQ/1000).toFixed(0) + " kPa";
@@ -603,6 +631,7 @@ function refreshStats(){
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
   if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});
+  else if (d.propellantFraction < 0.15) w.push({cls:"", txt:"<b>Fuel light:</b> propellant is only " + Math.round(d.propellantFraction * 100) + "% of liftoff mass, so structure dominates and delta-v will disappoint. A bigger tank or lighter material helps more than a bigger engine."});
   if (d.stab < 42) w.push({cls:"", txt:"<b>Estimate assumes tumbling drag:</b> an unstable rocket will not fly the straight line the estimate wants."});
   if (d.twr >= 1 && d.stab >= 55 && est > 100000) w.push({cls:"ok", txt:"<b>Space shot:</b> this build can cross the Karman line at 100 km. Fly it clean."});
   else if (d.twr >= 1.35 && d.stab >= 58 && w.length === 0) w.push({cls:"ok", txt:"<b>Flight ready:</b> good thrust, steady fins, chute packed. Hit LAUNCH."});

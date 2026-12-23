@@ -11,6 +11,9 @@ Features:
 - Choose who paid the whole check, or enter what each person already put
   down when payment was split across two cards or cash plus card. Settle up
   then uses the fewest payments it can, based on each net balance.
+- Receipt sanity check: type in the printed receipt subtotal or total
+  and the app flags any mismatch in exact cents, including a total taken
+  before tip, zero priced items, and people sharing nothing.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -26,9 +29,13 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.2.0
+Version: 1.3.0
 
 Changelog:
+- 2026-12-23 (1.3.0): Added a receipt sanity check. Optional receipt
+  subtotal and total are compared with the entered items in exact cents,
+  a pre tip receipt total is named as such, and zero priced items and
+  people sharing nothing are flagged. Shares never change to force a match.
 - 2026-12-23 (1.2.0): Added split payment support. Enter what each person
   already paid and the app checks it adds up to the check total, shows each
   net balance, and settles up with a small number of payments instead of
@@ -37,3 +44,4 @@ Changelog:
   shows the tip before rounding and the extra amount, and per person shares
   still add up exactly.
 Dec 23 update: even split comparison showing what each person would pay split evenly and the difference itemizing makes.
+Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip.

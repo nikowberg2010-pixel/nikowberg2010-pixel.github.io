@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=4
+VERSION=5
 # pos, played, W,D,L, GF, GA, points after Matchweek 15
 TEAMS={
 "Arsenal":(1,15,10,4,1,25,12,34),"Manchester City":(2,15,8,4,3,30,20,28),"Brighton":(3,15,8,3,4,28,11,27),
@@ -63,8 +63,22 @@ def goal_markets(matrix):
  home_by2=sum(matrix[i][j] for i in range(n) for j in range(n) if i-j>=2)
  away_by2=sum(matrix[i][j] for i in range(n) for j in range(n) if j-i>=2)
  one_goal=sum(matrix[i][j] for i in range(n) for j in range(n) if abs(i-j)==1)
+ # Draw no bet: win chances conditional on the match not being a
+ # draw, so the two sides add to 100. Scoreline spread: entropy of
+ # the whole matrix in bits, and the effective number of scorelines
+ # it behaves like, so an open match reads wider than a tight one.
+ # Both are read off the same matrix, with no accuracy claim.
+ dnb_home=ph/(ph+pa) if ph+pa>0 else None
+ entropy=-sum(v*math.log2(v) for row in matrix for v in row if v>0)
+ top3=sum(sorted((v for row in matrix for v in row),reverse=True)[:3])
  return {"home_win_by_2_plus_pct":pct(home_by2),"away_win_by_2_plus_pct":pct(away_by2),
   "one_goal_game_pct":pct(one_goal),
+  "draw_no_bet_home_pct":pct(dnb_home) if dnb_home is not None else None,
+  "draw_no_bet_away_pct":round(100-pct(dnb_home),1) if dnb_home is not None else None,
+  "scoreline_entropy_bits":round(entropy,2),
+  "effective_scorelines":round(2**entropy,1),
+  "top_3_scorelines_pct":pct(top3),
+  "spread_label":"Wide open, many scorelines in play" if entropy>=4.2 else "Fairly open" if entropy>=3.6 else "Tight, few scorelines carry most of the chance",
   "both_teams_to_score_pct":pct(btts),"over_2_5_goals_pct":pct(over25),
   "under_2_5_goals_pct":round(100-pct(over25),1),
   "home_clean_sheet_pct":pct(home_cs),"away_clean_sheet_pct":pct(away_cs),
@@ -135,6 +149,7 @@ def home():
   <h2>{p['home']} <span>vs</span> {p['away']}</h2><div class=score>Predicted score {p['most_likely_score']} ({p['most_likely_score_pct']}%)</div>
   <div class=xg>xG {p['home_xg']:.2f} to {p['away_xg']:.2f}</div>
   <div class=xg>Both teams to score {p['markets']['both_teams_to_score_pct']}%, over 2.5 goals {p['markets']['over_2_5_goals_pct']}%, expected points {p['markets']['home_expected_points']:.2f} to {p['markets']['away_expected_points']:.2f}</div>
+  <div class=xg>Draw no bet {p['markets']['draw_no_bet_home_pct']}% to {p['markets']['draw_no_bet_away_pct']}%, scoreline spread {p['markets']['effective_scorelines']} effective scorelines, {p['markets']['spread_label'].lower()}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

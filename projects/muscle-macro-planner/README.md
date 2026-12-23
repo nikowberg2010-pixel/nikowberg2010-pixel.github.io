@@ -7,7 +7,8 @@ Optional weigh in entries let it compare your real weekly trend with the
 planned rate and suggest a capped calorie adjustment. Set your training
 days per week and it also gives training day and rest day targets that keep
 the same weekly average, with protein and fat steady and carbs carrying the
-difference.
+difference. It also gives a fiber target and a water intake range,
+with extra water on training days.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -21,9 +22,13 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.2.0
+Version: 1.3.0
 
 Changelog:
+- 2026-12-23 (1.3.0): Added fiber and water targets. Fiber is about
+  14 grams per 1000 calories with a per meal split, and water is the
+  middle of a 30 to 40 ml per kg range plus about 500 ml on training
+  days. General guidance only, not medical advice.
 - 2026-12-23 (1.2.0): Added training day and rest day targets based on
   training days per week. The two days sit 400 calories apart around the
   daily target so the weekly average stays the same, protein and fat do not
@@ -34,3 +39,4 @@ Changelog:
   planned rate, and suggests a calorie change capped at 300 a day. Planning
   estimate only, not medical advice.
 Dec 23 update: protein spread check per meal against the roughly 0.4 grams per kilogram target.
+Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice.

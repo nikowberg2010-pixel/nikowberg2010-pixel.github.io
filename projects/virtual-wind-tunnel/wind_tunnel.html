@@ -54,6 +54,16 @@ function bestGlide(obj,spKmh){
  return best;
 }
 if(typeof window!=='undefined')window.__wtBestGlide=bestGlide;
+// Stall margin: degrees remaining before the 15 degree stall angle this
+// page uses for lifting shapes. Negative means already stalled by that
+// much. Bluff shapes make no lift here, so they report no margin.
+function stallMargin(obj,angDeg){
+ if(obj!=='airfoil'&&obj!=='jet')return null;
+ const margin=Math.round((15-Math.abs(angDeg))*10)/10;
+ const verdict=margin<0?'stalled, lift falling and drag rising':margin<=2?'near stall, ease the nose down':margin<=5?'approaching stall, margin getting thin':'comfortable stall margin';
+ return {stallAngle:15,margin:margin,verdict:verdict};
+}
+if(typeof window!=='undefined')window.__wtStallMargin=stallMargin;
 function feq(i,u,v){const eu=ex[i]*u+ey[i]*v;return w[i]*(1+3*eu+4.5*eu*eu-1.5*(u*u+v*v));}
 function tearHalf(lx){ // rounded nose, long tapered tail
  if(lx<-110||lx>155)return -1;
@@ -206,7 +216,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }

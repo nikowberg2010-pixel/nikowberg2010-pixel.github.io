@@ -31,3 +31,4 @@ Changelog:
   altitude; near the horizon it is several times larger, which is why low
   passes look dimmer.
 Dec 23 update: each predicted pass gets a quality rating and duration from its peak elevation. Geometry only, clouds and sunlight still decide visibility.
+Dec 23 update: Doppler shift estimate for a chosen downlink frequency, defaulting to the ISS amateur voice downlink at 145.8 MHz. Current position shows the shift in kHz and whether the satellite is approaching or receding, and each pass shows the swing from rise to set, positive while approaching and negative while receding. Range rate comes from a 60 second central difference of slant range.

@@ -49,3 +49,4 @@ become a habit claim. Under 8 degrees either way reads as even.
 Synthetic skeleton and synthetic metric tests only, no real webcam
 accuracy claim.
 Dec 23 update: v5 set consistency, tempo and score variation across reps, so repeatable sets read steadier than one good rep carrying the rest.
+Dec 23 update: v6 next set recommendation. Clean repeatable sets earn a small rep increase, partial heavy sets back off, and sets that faded late or leaned on one side hold steady first. A plain heuristic, not coaching or medical advice.

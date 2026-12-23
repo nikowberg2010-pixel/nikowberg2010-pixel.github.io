@@ -190,7 +190,8 @@ function summarizeSet(reps, partials) {
     consistency: { tempoCvPct: null, scoreCvPct: null,
       label: "Too few reps to judge consistency" },
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
-      label: "No clear left or right bias recorded" } };
+      label: "No clear left or right bias recorded" },
+    nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
       .filter(function (v) { return typeof v === "number"; });
@@ -240,7 +241,7 @@ function summarizeSet(reps, partials) {
       : tempoCv <= 10 ? "Very repeatable tempo, every rep looks the same"
       : tempoCv <= 20 ? "Fairly repeatable tempo"
       : "Tempo varies a lot rep to rep, slow down and own each rep" };
-  return { reps: reps.length, partials: partials || 0, asymmetry: asymmetry,
+  var summary = { reps: reps.length, partials: partials || 0, asymmetry: asymmetry,
     consistency: consistency,
     partialRatePct: Math.round((partials || 0) / (reps.length + (partials || 0)) * 100),
     avgScore: avg(reps, "score"),
@@ -248,6 +249,52 @@ function summarizeSet(reps, partials) {
     avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
     fatigue: fatigue };
+  summary.nextSet = recommendNextSet(summary);
+  return summary;
+}
+
+
+// Next set recommendation from the set summary. A plain heuristic,
+// not coaching or medical advice: clean, repeatable sets earn a
+// small rep increase, messy or partial heavy sets back off, and a
+// set that faded late or leaned on one side holds steady first.
+// Suggested change is in reps against this set count, so the caller
+// can show a target without inventing a program.
+function recommendNextSet(summary) {
+  summary = summary || {};
+  var reps = summary.reps || 0;
+  if (!reps)
+    return { action: "start", suggestedRepChange: 0, targetReps: null,
+      label: "No reps yet, build a clean baseline set first" };
+  var avg = summary.avgScore, partialRate = summary.partialRatePct || 0;
+  var fading = summary.fatigue && summary.fatigue.scoreDrop >= 10;
+  var dominant = summary.asymmetry && summary.asymmetry.dominantSide;
+  var tempoCv = summary.consistency ? summary.consistency.tempoCvPct : null;
+  function out(action, change, label) {
+    return { action: action, suggestedRepChange: change,
+      targetReps: Math.max(1, reps + change), label: label };
+  }
+  if (partialRate >= 30 || (typeof avg === "number" && avg < 65))
+    return out("back-off", -2,
+      "Back off next set, fewer reps or an easier variation until " +
+      "full depth reps are clean");
+  if (fading)
+    return out("hold", 0,
+      "Hold the same reps next set and rest longer, form faded " +
+      "late in this set");
+  if (dominant)
+    return out("hold", 0,
+      "Hold the same reps next set and even out both sides, your " +
+      dominant + " side is taking over");
+  if (reps >= 5 && typeof avg === "number" && avg >= 85 &&
+      partialRate <= 10 && (tempoCv === null || tempoCv <= 20))
+    return out("progress", avg >= 90 && partialRate === 0 ? 2 : 1,
+      "Clean and repeatable set, add a rep or two next set");
+  if (typeof avg === "number" && avg >= 75)
+    return out("repeat", 0,
+      "Repeat the same reps next set and clean up the weakest reps");
+  return out("repeat", 0,
+    "Repeat the same reps next set, quality before more reps");
 }
 
 // Synthetic side-view skeleton for demo mode and tests.
@@ -370,10 +417,11 @@ function cameraErrorMessage(err) {
 }
 
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
-            scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet, syntheticPose: syntheticPose,
+            scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
+            recommendNextSet: recommendNextSet, syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 5 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 6 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

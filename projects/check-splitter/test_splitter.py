@@ -79,3 +79,32 @@ def test_even_split_comparison():
     assert comp['A']['even_share']==25.0 and comp['A']['itemized_minus_even']==15.0
     assert comp['B']['itemized_minus_even']==-15.0
     assert round(sum(c['itemized_minus_even'] for c in comp.values()),2)==0
+
+def test_receipt_sanity_check_match_and_pre_tip_hint():
+    base={'people':['A','B'],'payer':'A','tax':4,'tip_percent':20,
+          'items':[{'name':'x','price':50,'shared_by':['A','B']}]}
+    # Items 50, tax 4, tip 10, grand total 64.
+    ok=split_bill({**base,'receipt_subtotal':50,'receipt_total':64})
+    sc=ok['receipt_sanity_check']
+    assert sc['ok'] is True
+    assert sc['receipt_total']['difference']==0 and sc['receipt_total']['matches']
+    # Receipt total taken before tip is named as such, not just flagged.
+    pre=split_bill({**base,'receipt_total':54})['receipt_sanity_check']
+    assert pre['ok'] is False and 'before tip' in pre['receipt_total']['note']
+    assert pre['receipt_total']['difference']==-10.0
+
+def test_receipt_sanity_check_mismatch_and_warnings():
+    import pytest
+    base={'people':['A','B','C'],'payer':'A','tax':0,'tip_percent':0,
+          'items':[{'name':'x','price':50,'shared_by':['A','B']},
+                   {'name':'mystery','price':0,'shared_by':['A']}]}
+    sc=split_bill({**base,'receipt_subtotal':58})['receipt_sanity_check']
+    assert sc['receipt_subtotal']['difference']==8.0
+    assert 'missed item' in sc['receipt_subtotal']['note']
+    assert any('zero price' in w for w in sc['warnings'])
+    assert any('C is not sharing' in w for w in sc['warnings'])
+    # The flag never changes shares: totals still sum to the entered items.
+    result=split_bill({**base,'receipt_total':999})
+    assert round(sum(p['total'] for p in result['people']),2)==50.0
+    with pytest.raises(ValueError):
+        split_bill({**base,'receipt_total':-5})

@@ -11,8 +11,9 @@ const html = fs.readFileSync(path.join(__dirname, "rocket-builder.html"), "utf8"
 const start = html.indexOf("var NOSES");
 const end = html.indexOf("function fmtAlt");
 assert(start >= 0 && end > start, "could not find builder math in rocket-builder.html");
-const { PRESETS, estimateFlight, estimateApogee } =
-  eval(html.slice(start, end) + "\n;({ PRESETS, estimateFlight, estimateApogee })");
+const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict } =
+  eval(html.slice(start, end) +
+    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict })");
 
 function preset(name) {
   const p = PRESETS.find((x) => x.name === name);
@@ -52,3 +53,42 @@ console.log("rocket-builder max-Q and delta-v budget tests passed",
   { balancedKPa: Math.round(balanced.maxQ / 1000),
     speedKPa: Math.round(speed.maxQ / 1000),
     heavyKPa: Math.round(heavy.maxQ / 1000) });
+
+// Propellant mass fraction and mass ratio: the rocket equation inputs.
+for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+  const d = derive(preset(name));
+  assert(d.propellantFraction > 0.25 && d.propellantFraction < 0.45,
+    name + " propellant fraction in the balanced game band, got " + d.propellantFraction);
+  assert(d.propellantVerdict.startsWith("balanced"), name + " verdict balanced");
+  // Mass ratio and fraction are two views of the same masses.
+  assert(Math.abs(d.massRatio - 1 / (1 - d.propellantFraction)) < 1e-9,
+    name + " mass ratio matches fraction");
+  assert(Math.abs(d.propellantFraction - d.fuelKg / d.wet) < 1e-12,
+    name + " fraction is fuel over wet mass");
+  // estimateFlight carries the same numbers for the flight computer.
+  const est = estimateFlight(preset(name));
+  assert.strictEqual(est.propellantFraction, d.propellantFraction);
+  assert.strictEqual(est.massRatio, d.massRatio);
+}
+// More fuel in the same build raises fraction, mass ratio and delta-v,
+// but delta-v grows slower than fuel because it follows the log.
+const lowFuel = preset("Balanced"); lowFuel.fuel = 20;
+const highFuel = preset("Balanced"); highFuel.fuel = 100;
+const dLow = derive(lowFuel), dHigh = derive(highFuel);
+assert(dHigh.propellantFraction > dLow.propellantFraction, "more fuel, higher fraction");
+assert(dHigh.massRatio > dLow.massRatio && dHigh.dv > dLow.dv, "more fuel, more delta-v");
+assert(dLow.propellantVerdict.startsWith("fuel light"),
+  "20 percent fuel in Balanced is fuel light, got " + dLow.propellantFraction);
+// A wide solid build can go fuel heavy.
+const tanker = preset("Balanced");
+tanker.body = "wide"; tanker.material = "carbon"; tanker.engine = "solid"; tanker.fuel = 100;
+assert(derive(tanker).propellantVerdict.startsWith("fuel heavy"),
+  "wide solid tanker is fuel heavy, got " + derive(tanker).propellantFraction);
+// Verdict bands at their edges.
+assert(propellantFractionVerdict(0.1).startsWith("fuel light"));
+assert(propellantFractionVerdict(0.3).startsWith("balanced"));
+assert(propellantFractionVerdict(0.6).startsWith("fuel heavy"));
+
+console.log("rocket-builder propellant fraction tests passed",
+  { balancedPct: Math.round(balanced.propellantFraction * 100),
+    balancedMassRatio: Number(balanced.massRatio.toFixed(2)) });

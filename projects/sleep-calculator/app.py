@@ -97,6 +97,72 @@ def _weekday_weekend(recent):
             'avg_weekday_hours':avg_wd,'avg_weekend_hours':avg_we,
             'weekend_minus_weekday_hours':gap,'note':note}
 
+
+def _clock_minutes(value):
+    """Minutes after midnight for an HH:MM clock time, validated."""
+    dt=datetime.strptime(value,'%H:%M')  # raises on a bad time
+    return dt.hour*60+dt.minute
+def _midpoint_minutes(bedtime,wake_time):
+    """Middle of the sleep period, in minutes after midnight.
+
+    Bedtime is usually before midnight and wake time after it, so the
+    duration is taken modulo a day. A 11 PM to 7 AM night has its
+    midpoint at 3 AM, not at 3 PM.
+    """
+    bed=_clock_minutes(bedtime); wake=_clock_minutes(wake_time)
+    duration=(wake-bed)%1440
+    if duration==0: raise ValueError('Bedtime and wake time cannot be the same.')
+    return (bed+duration/2)%1440,duration/60
+def _circular_mean_minutes(values):
+    """Average clock times correctly across midnight.
+
+    A plain average of 11:50 PM and 12:10 AM lands near noon. Averaging
+    the angles on a 24 hour circle lands near midnight, as it should.
+    """
+    angles=[2*math.pi*v/1440 for v in values]
+    x=sum(math.cos(a) for a in angles)/len(angles)
+    y=sum(math.sin(a) for a in angles)/len(angles)
+    return (math.atan2(y,x)%(2*math.pi))*1440/(2*math.pi)
+def _fmt_minutes(minutes):
+    total=int(round(minutes))%1440
+    return fmt(datetime(2000,1,1,total//60,total%60))
+def _social_jetlag(recent):
+    """Weekend sleep midpoint minus weekday sleep midpoint.
+
+    Social jetlag is how far your body clock shifts on weekends. It
+    needs bed and wake times, which older log rows do not have, so rows
+    without both times are skipped and counted. Needs at least two
+    timed nights on each side before it compares. This is a planning
+    summary from your own log, not a medical measure.
+    """
+    weekday=[]; weekend=[]; untimed=0
+    for r in recent:
+        if not r.get('bedtime') or not r.get('wake_time'):
+            untimed+=1; continue
+        midpoint,_hours=_midpoint_minutes(r['bedtime'],r['wake_time'])
+        group=weekend if datetime.strptime(r['date'],'%Y-%m-%d').weekday()>=4 else weekday
+        group.append(midpoint)
+    base={'weekday_timed_nights':len(weekday),'weekend_timed_nights':len(weekend),
+          'nights_without_times':untimed}
+    if len(weekday)<2 or len(weekend)<2:
+        return {**base,'weekday_midpoint':None,'weekend_midpoint':None,
+                'social_jetlag_hours':None,
+                'note':'Log bed and wake times for at least two weekday and two '
+                       'weekend nights to estimate social jetlag.'}
+    wd=_circular_mean_minutes(weekday); we=_circular_mean_minutes(weekend)
+    diff=((we-wd+720)%1440)-720  # signed shift, weekend later is positive
+    hours=round(diff/60,2)
+    if abs(hours)<0.5:
+        note='Your sleep midpoint barely moves on weekends, so your body clock stays steady.'
+    elif hours>0:
+        note=(f'Your sleep midpoint shifts {hours} hours later on weekends. '
+              'That is the social jetlag pattern: a later weekend clock makes '
+              'Monday wake ups feel earlier than they are.')
+    else:
+        note=f'Your sleep midpoint shifts {abs(hours)} hours earlier on weekends.'
+    return {**base,'weekday_midpoint':_fmt_minutes(wd),'weekend_midpoint':_fmt_minutes(we),
+            'social_jetlag_hours':hours,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -112,7 +178,12 @@ def analyze_log(rows,target_hours=9,window=7):
         datetime.strptime(row['date'],'%Y-%m-%d')  # raises on a bad date
         hours=float(row['hours'])
         if not 0<hours<=24: raise ValueError('Hours slept must be between 0 and 24.')
-        by_date[row['date']]={'date':row['date'],'hours':hours,'rested':row.get('rested')}
+        bedtime,wake_time=row.get('bedtime'),row.get('wake_time')
+        if bool(bedtime)!=bool(wake_time):
+            raise ValueError('Log bedtime and wake time together, or neither.')
+        if bedtime: _midpoint_minutes(bedtime,wake_time)  # validates both times
+        by_date[row['date']]={'date':row['date'],'hours':hours,'rested':row.get('rested'),
+                              'bedtime':bedtime,'wake_time':wake_time}
     ordered=[by_date[d] for d in sorted(by_date)]
     recent=ordered[-int(window):]
     if not recent:
@@ -121,6 +192,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'shortest_hours':None,'longest_hours':None,'consistency':'No nights logged yet',
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
                 'rested':_rested_summary([]),'weekday_weekend':_weekday_weekend([]),
+                'social_jetlag':_social_jetlag([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -138,6 +210,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'shortest_hours':min(hours),'longest_hours':max(hours),'consistency':consistency,
       'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
       'rested':_rested_summary(recent),'weekday_weekend':_weekday_weekend(recent),
+      'social_jetlag':_social_jetlag(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -162,9 +235,14 @@ def add_log():
         hours=float(data['hours']); rested=int(data.get('rested',3))
         if not 0<hours<=24: raise ValueError('Hours slept must be between 0 and 24.')
         if not 1<=rested<=5: raise ValueError('Rested score must be 1 to 5.')
+        bedtime,wake_time=data.get('bedtime') or None,data.get('wake_time') or None
+        if bool(bedtime)!=bool(wake_time):
+            raise ValueError('Log bedtime and wake time together, or neither.')
+        if bedtime: _midpoint_minutes(bedtime,wake_time)
     except (KeyError,TypeError,ValueError) as exc:
         return jsonify(error=str(exc)),400
-    rows.append({'date':data['date'],'hours':hours,'rested':rested})
+    rows.append({'date':data['date'],'hours':hours,'rested':rested,
+                 'bedtime':bedtime,'wake_time':wake_time})
     LOG.write_text(json.dumps(rows)); return get_log()
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sleep Calculator</title>
 <style>body{font-family:Arial;background:#0c1220;color:#eef2ff;margin:0}main{max-width:1000px;margin:auto;padding:20px}.card{background:#16203a;border:1px solid #2c3d66;border-radius:14px;padding:16px;margin:14px 0}
@@ -182,6 +260,8 @@ input,select{padding:10px;border-radius:8px;border:1px solid #46609b;background:
 <section class="card"><h2>Sleep log</h2><label>Date <input id="logDate" type="date"></label>
 <label>Hours slept <input id="logHours" type="number" step="0.1" value="8.5"></label>
 <label>Rested 1 to 5 <input id="logRested" type="number" min="1" max="5" value="4"></label>
+<label>Bedtime (optional) <input id="logBed" type="time"></label>
+<label>Wake time (optional) <input id="logWake" type="time"></label>
 <button onclick="addLog()">Save night</button><div id="log"></div></section></main>
 <script>const $=id=>document.getElementById(id);$('logDate').value=new Date().toISOString().slice(0,10);
 async function calculate(){const body={mode:$('mode').value,wake_time:$('wake').value,bedtime:$('bed').value,age:+$('age').value,latency:+$('latency').value};
@@ -198,7 +278,8 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  <p>Duration consistency: <b>${a.consistency}</b> (typical swing ${a.duration_stdev_hours} hours, shortest ${a.shortest_hours}, longest ${a.longest_hours}).${a.trend_vs_previous_window!==null?` Trend vs the window before: ${a.trend_vs_previous_window>=0?'+':''}${a.trend_vs_previous_window} hours a night.`:''}</p>
  ${a.suggested_extra_per_night?`<p>To catch up gently, add about <b>${a.suggested_extra_per_night} hours a night</b> for the next 3 nights.</p>`:''}
  ${a.rested&&a.rested.rated_nights?`<p>Rested scores: average <b>${a.rested.average_rested} of 5</b> over ${a.rested.rated_nights} rated nights.${a.rested.hours_difference!==null?` Nights rated 4 or 5 averaged <b>${a.rested.avg_hours_rested_well} hours</b>, nights rated 1 or 2 averaged <b>${a.rested.avg_hours_rested_poorly} hours</b>.`:''}</p><p class="muted">${a.rested.note}</p>`:''}
- <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
-async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value})});loadLog();}
+ ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b>.</p><p class="muted">${a.social_jetlag.note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
+ <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
+async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''
 if __name__=='__main__': app.run(host='127.0.0.1',port=5004)

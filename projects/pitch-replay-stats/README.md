@@ -44,3 +44,4 @@ export includes possession sequence rows. Net x change is signed pitch
 x only, because attacking direction is not known. Synthetic tests
 only, no real footage result is claimed for v14. See README_V14.txt.
 Dec 23 update: v15 pass thirds, completed passes by starting pitch third and reaching the high x third. See README_V15.txt. Synthetic tested only.
+Dec 23 update: v16 progressive passes, completed passes moving the ball at least 15 metres along pitch x, count and share per team, with attacking direction only claimed when it is supplied. See README_V16.txt. Synthetic tested only.

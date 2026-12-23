@@ -81,3 +81,32 @@ def test_win_margin_markets():
     r=predict('Arsenal','Manchester United')['markets']
     assert 0<=r['home_win_by_2_plus_pct']<=100
     assert r['one_goal_game_pct']>0
+
+
+def test_draw_no_bet_and_scoreline_spread():
+    from app import VERSION, goal_markets
+    assert VERSION == 5
+    m = predict('Arsenal', 'Manchester United')['markets']
+    # Draw no bet is conditional on no draw, so the sides add to 100
+    # and the strong home side is favoured once draws are removed.
+    assert round(m['draw_no_bet_home_pct'] + m['draw_no_bet_away_pct'], 1) == 100.0
+    assert m['draw_no_bet_home_pct'] > m['draw_no_bet_away_pct']
+    assert 0 <= m['draw_no_bet_home_pct'] <= 100
+    assert m['scoreline_entropy_bits'] > 0 and m['effective_scorelines'] > 1
+    assert 0 < m['top_3_scorelines_pct'] <= 100 and m['spread_label']
+
+def test_spread_certain_and_uniform_matrices():
+    from app import goal_markets
+    certain = [[0.0] * 8 for _ in range(8)]; certain[2][1] = 1.0
+    m = goal_markets(certain)
+    assert m['draw_no_bet_home_pct'] == 100.0 and m['draw_no_bet_away_pct'] == 0.0
+    assert m['scoreline_entropy_bits'] == 0.0 and m['effective_scorelines'] == 1.0
+    assert m['top_3_scorelines_pct'] == 100.0
+    uniform = [[1.0 / 64] * 8 for _ in range(8)]
+    u = goal_markets(uniform)
+    # 64 equally likely scorelines is exactly 6 bits of entropy.
+    assert u['scoreline_entropy_bits'] == 6.0 and u['effective_scorelines'] == 64.0
+    assert round(u['draw_no_bet_home_pct'] + u['draw_no_bet_away_pct'], 1) == 100.0
+    draw_only = [[0.0] * 8 for _ in range(8)]; draw_only[1][1] = 1.0
+    d = goal_markets(draw_only)
+    assert d['draw_no_bet_home_pct'] is None and d['draw_no_bet_away_pct'] is None

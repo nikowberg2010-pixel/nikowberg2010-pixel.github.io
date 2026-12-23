@@ -5,7 +5,9 @@ Plan bedtime from a wake up time, or wake up time from a bedtime, using
 option for teens, wind down and caffeine cutoff times, and a sleep log with
 sleep debt and duration consistency analysis against your target. The log
 also compares hours slept on nights you rated rested against nights you
-rated poor, once enough nights are rated.
+rated poor, once enough nights are rated. Log optional bed and wake times and
+it also estimates social jetlag from the sleep midpoint shift between
+weekday and weekend nights.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -13,9 +15,13 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.2.0
+Version: 1.3.0
 
 Changelog:
+- 2026-12-23 (1.3.0): Sleep log now accepts optional bed and wake times
+  and estimates social jetlag, the shift in sleep midpoint between
+  weekday and weekend nights, averaging clock times correctly across
+  midnight. Planning summary only, not a medical measure.
 - 2026-12-23 (1.2.0): Sleep log now reports a rested score pattern: average
   rested rating, and average hours on nights rated 4 or 5 versus nights
   rated 1 or 2. It needs at least 5 rated nights before it says much, and
@@ -25,3 +31,4 @@ Changelog:
   window, and a capped catch up suggestion. Planning summary only, not a
   medical measure.
 Dec 23 update: weekday against weekend night comparison in the sleep log. Planning summary only, not a medical measure.
+Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure.

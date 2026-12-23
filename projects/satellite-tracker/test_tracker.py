@@ -91,3 +91,40 @@ def test_pass_quality_rating():
     assert pass_quality(15,2).startswith('low')
     # A high but very short pass is good, not excellent.
     assert pass_quality(70,3).startswith('good')
+
+def test_doppler_shift_sign_and_size():
+    import app, pytest
+    # Approaching at 7 km/s range rate raises a 145.8 MHz downlink by
+    # about 3.4 kHz. Receding lowers it by the same amount.
+    assert 3.3 < app.doppler_shift_khz(145.8,-7) < 3.5
+    assert -3.5 < app.doppler_shift_khz(145.8,7) < -3.3
+    assert app.doppler_shift_khz(145.8,0)==0
+    # Higher frequency means proportionally bigger shift.
+    assert app.doppler_shift_khz(437,-7) > 2.9*app.doppler_shift_khz(145.8,-7)
+    est=app.doppler_estimate(145.8,-7)
+    assert est['received_mhz']>145.8 and 'approaching' in est['doppler_direction']
+    assert 'receding' in app.doppler_estimate(145.8,7)['doppler_direction']
+    assert 'closest approach' in app.doppler_estimate(145.8,0)['doppler_direction']
+    with pytest.raises(ValueError):
+        app.doppler_shift_khz(0,-7)
+
+def test_track_carries_doppler(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    def fake_position(sat,dt):
+        # Time based sweep west to east, repeating every 3 hours, so the
+        # Doppler samples 30 seconds either side see real approach and
+        # recession instead of call count artefacts.
+        phase=(dt.timestamp()/60)%180
+        return {'lat':38.8943,'lon':-140+phase*0.7,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['downlink_mhz']==145.8
+    assert 'doppler_shift_khz' in result['current']
+    assert result['passes']
+    p=result['passes'][0]
+    # Synthetic sweep runs west to east, so it approaches then recedes
+    # and the Doppler sign flips across the pass.
+    assert p['doppler_start']['doppler_shift_khz']>0
+    assert p['doppler_end']['doppler_shift_khz']<0
+    assert abs(p['doppler_peak']['doppler_shift_khz'])<=abs(p['doppler_start']['doppler_shift_khz'])

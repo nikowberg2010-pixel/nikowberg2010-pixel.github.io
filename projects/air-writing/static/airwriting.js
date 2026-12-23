@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 5.
+// Air Writing recognizer and pen tracking, version 6.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -509,6 +509,55 @@
     return suggestWord(plain);
   }
 
+
+  // Prefix completions while a word is still being written. Input is
+  // either a plain string of letters so far, or the per letter top 3
+  // lists from recognizeWord. With top 3 lists, an ambiguous letter
+  // keeps both branches alive, so a close call between E and A after
+  // H can still complete to HELLO or HAND instead of forcing the
+  // first guess. Only dictionary words longer than the prefix are
+  // returned, ranked by letter rank penalty, then shorter word.
+  // This is a suggestion list from a small built in dictionary, not
+  // a claim about what the user meant.
+  function suggestCompletions(lettersSoFar, limit) {
+    var max = limit || 3;
+    var positions;
+    if (typeof lettersSoFar === "string") {
+      positions = lettersSoFar.toUpperCase().split("").map(function (ch) {
+        return [{ letter: ch, confidence: 1 }];
+      });
+    } else if (Array.isArray(lettersSoFar)) {
+      positions = lettersSoFar.map(function (top) {
+        return Array.isArray(top) ? top : [{ letter: top, confidence: 1 }];
+      });
+    } else {
+      return [];
+    }
+    positions = positions.filter(function (top) { return top && top.length; });
+    if (positions.length < 2) return [];
+    var ranked = [];
+    DICTIONARY.forEach(function (word) {
+      if (word.length <= positions.length) return;
+      var score = 0;
+      for (var i = 0; i < positions.length; i++) {
+        var rank = -1, conf = 0;
+        positions[i].forEach(function (t, r) {
+          if (t.letter === word[i]) { rank = r; conf = t.confidence || 0; }
+        });
+        if (rank < 0) return;
+        score += rank === 0 ? 0 : rank === 1 ? 0.7 : 1.1;
+        score += (1 - Math.min(1, conf)) * 0.2;
+      }
+      ranked.push({ word: word, remaining: word.slice(positions.length),
+                    score: Math.round(score * 100) / 100 });
+    });
+    ranked.sort(function (a, b) {
+      return a.score - b.score || a.word.length - b.word.length ||
+        (a.word < b.word ? -1 : 1);
+    });
+    return ranked.slice(0, max);
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -830,11 +879,12 @@
     recognizeLetter: recognizeLetter, recognizeWord: recognizeWord,
     letterAmbiguity: letterAmbiguity,
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
-    suggestFromLetters: suggestFromLetters, templates: T,
+    suggestFromLetters: suggestFromLetters,
+    suggestCompletions: suggestCompletions, templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 5
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 6
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

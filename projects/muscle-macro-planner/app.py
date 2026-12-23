@@ -98,6 +98,29 @@ def plan(data):
         return {'calories':day_calories,'protein_g':protein_g,'fat_g':fat_g,
                 'carbs_g':int(round(max(0,day_calories-protein_g*4-fat_g*9)/4))}
     weekly_average=round((training_calories*training_days+rest_calories*(7-training_days))/7)
+    # Fiber and water, the two targets a macro plan usually forgets.
+    # Fiber uses the common general guidance of about 14 grams per 1000
+    # calories, so it scales with the plan instead of being one fixed
+    # number for everyone. Water uses a 30 to 40 ml per kg body weight
+    # range with the middle as a starting point, plus about 500 ml on
+    # training days. Food also contains water, and thirst, heat and
+    # sweat rate move the real need a lot, so this is general guidance
+    # to start from, not medical advice and not an amount to force down.
+    fiber_g=int(round(actual_calories*14/1000))
+    water_ml=int(round(kg*35/50)*50)
+    fiber_water={
+        'fiber_g':fiber_g,
+        'fiber_per_meal_g':round(fiber_g/meals,1),
+        'water_ml':water_ml,
+        'water_liters':round(water_ml/1000,2),
+        'water_cups':round(water_ml/237,1),
+        'water_range_ml':[int(round(kg*30/50)*50),int(round(kg*40/50)*50)],
+        'training_day_water_ml':water_ml+500,
+        'note':('General guidance only, not medical advice. Fiber is about '
+                '14 grams per 1000 calories. Water is the middle of a 30 to '
+                '40 ml per kg range, plus about 500 ml on training days. '
+                'Food contains water too, so drink to thirst and adjust '
+                'for heat and how much you sweat.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -124,6 +147,7 @@ def plan(data):
                 'Per meal protein is under the roughly 0.4 g per kg target. '
                 'Fewer, bigger protein meals or a protein snack would '
                 'spread the same daily total better.')},
+      'fiber_water':fiber_water,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -144,6 +168,10 @@ def export():
     w.writerow(['metric','value'])
     for key in ('maintenance_calories','surplus_calories','calories','protein_g','carbs_g','fat_g','weeks_to_target'):
         w.writerow([key,r[key]])
+    if r.get('fiber_water'):
+        w.writerow(['fiber_g',r['fiber_water']['fiber_g']])
+        w.writerow(['water_ml',r['fiber_water']['water_ml']])
+        w.writerow(['training_day_water_ml',r['fiber_water']['training_day_water_ml']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -188,6 +216,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
+ <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='muscle-macro-plan.csv';a.click();}
