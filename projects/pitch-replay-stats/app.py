@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 26
+VERSION = 27
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1414,6 +1414,142 @@ def pass_completion_by_channel(events):
     return result
 
 
+
+def pass_completion_by_phase(events, clip_duration_s=None):
+    """Completion rate by clip phase (v27).
+
+    Completion by length, direction, third and channel split
+    passes by where and how they were played. This splits them
+    by when: attempted passes, completed plus intercepted,
+    bucketed into the first, middle and final third of the
+    clip by pass start time, with the final minus first
+    completion gap as the headline. A team can look steady
+    overall while its passing falls apart late in the clip, or
+    the other way round, and two teams trending opposite ways
+    can cancel out in the overall line. Clip phase is clip
+    time only: a clip can start mid match, so no phase is
+    labelled a half, a minute mark, or fatigue, and nothing
+    here claims why a trend happened. When the clip duration
+    is known the thirds are thirds of the clip, otherwise they
+    are thirds of the span from the first to the last timed
+    attempted pass, and the boundaries used are reported either
+    way. Each phase reports attempted, completed, intercepted,
+    share of attempted passes, and completion rate, overall
+    and per team, on the same boundaries for both teams.
+    Unknown outcome transfers are excluded and counted
+    separately, never guessed into either column, and passes
+    without a usable start time are excluded and counted as
+    untimed. Phases with fewer than five attempts are flagged
+    small sample, because one interception in three attempts
+    is not a 33 percent truth.
+    """
+    phase_defs = [("first", "first third of the clip"),
+                  ("middle", "middle third of the clip"),
+                  ("final", "final third of the clip")]
+    known = []
+    unknown_excluded = 0
+    untimed_excluded = 0
+    for ev in events or []:
+        if ev.get("outcome") not in ("completed", "intercepted"):
+            if ev.get("outcome") == "unknown":
+                unknown_excluded += 1
+            continue
+        t = ev.get("t_start")
+        if not isinstance(t, (int, float)) or not math.isfinite(t):
+            untimed_excluded += 1
+            continue
+        known.append(ev)
+    # Boundaries: thirds of the clip when its duration is known
+    # and usable, else thirds of the observed pass span. A zero
+    # span puts every pass in the first phase and the gap stays
+    # None, rather than inventing a trend from one moment.
+    if isinstance(clip_duration_s, (int, float)) and \
+            math.isfinite(clip_duration_s) and clip_duration_s > 0:
+        start_s, end_s = 0.0, float(clip_duration_s)
+        basis = "clip duration"
+    elif known:
+        times = [ev["t_start"] for ev in known]
+        start_s, end_s = min(times), max(times)
+        basis = "first to last timed attempted pass"
+    else:
+        start_s, end_s = 0.0, 0.0
+        basis = "no timed attempted passes"
+    width = (end_s - start_s) / 3.0
+    bounds = [start_s, start_s + width, start_s + 2 * width, end_s]
+
+    def phase_of(t):
+        if width <= 0 or t < bounds[1]:
+            return "first"
+        if t < bounds[2]:
+            return "middle"
+        return "final"
+
+    def blank(team=None):
+        row = {"attempted": 0, "completed": 0, "intercepted": 0,
+               "phases": {name: {"phase": name, "label": label,
+                                 "start_s": round(bounds[i], 1),
+                                 "end_s": round(bounds[i + 1], 1),
+                                 "attempted": 0, "completed": 0,
+                                 "intercepted": 0}
+                          for i, (name, label) in enumerate(phase_defs)}}
+        if team is not None:
+            row = {"team": team, **row}
+        return row
+
+    total = blank()
+    teams = {t: blank(t) for t in (0, 1)}
+    for ev in known:
+        phase = phase_of(ev["t_start"])
+        for row in [total] + ([teams[ev["from_team"]]]
+                              if ev.get("from_team") in teams else []):
+            row["attempted"] += 1
+            row[ev["outcome"]] += 1
+            prow = row["phases"][phase]
+            prow["attempted"] += 1
+            prow[ev["outcome"]] += 1
+
+    def pct(done, tried):
+        return round(100 * done / tried, 1) if tried else None
+
+    def finish(row):
+        phases = []
+        for name, _label in phase_defs:
+            prow = row["phases"][name]
+            prow["share_pct"] = pct(prow["attempted"], row["attempted"])
+            prow["completion_pct"] = pct(prow["completed"],
+                                         prow["attempted"])
+            prow["small_sample"] = prow["attempted"] < 5
+            phases.append(prow)
+            row[name + "_attempted"] = prow["attempted"]
+            row[name + "_share_pct"] = prow["share_pct"]
+            row[name + "_completion_pct"] = prow["completion_pct"]
+        row["phases"] = phases
+        row["completion_pct"] = pct(row["completed"], row["attempted"])
+        row["final_minus_first_completion_pct_points"] = (
+            round(row["final_completion_pct"]
+                  - row["first_completion_pct"], 1)
+            if row["final_completion_pct"] is not None
+            and row["first_completion_pct"] is not None else None)
+        return row
+
+    result = finish(total)
+    result["unknown_excluded"] = unknown_excluded
+    result["untimed_excluded"] = untimed_excluded
+    result["phase_basis"] = basis
+    result["clip_start_s"] = round(start_s, 1)
+    result["clip_end_s"] = round(end_s, 1)
+    result["teams"] = [finish(teams[t]) for t in (0, 1)]
+    result["note"] = ("Attempted is completed plus intercepted passes "
+                      "with a usable start time, bucketed into the "
+                      "first, middle and final third of the clip by "
+                      "pass start time. Clip phase is clip time only, "
+                      "never a half, a minute mark, or fatigue, "
+                      "because a clip can start mid match. Unknown "
+                      "outcome and untimed passes are excluded and "
+                      "counted, not guessed. Phases under five "
+                      "attempts are flagged small sample.")
+    return result
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -2353,7 +2489,11 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_completion_by_third":
                 pass_completion_by_third(passes["events"]),
             "pass_completion_by_channel":
-                pass_completion_by_channel(passes["events"])}
+                pass_completion_by_channel(passes["events"]),
+            "pass_completion_by_phase":
+                pass_completion_by_phase(
+                    passes["events"],
+                    clip_duration_s=(info or {}).get("duration"))}
 
 
 def demo_result() -> dict:
@@ -2743,6 +2883,25 @@ def export():
                                  q.get("wide_completion_pct", ""),
                                  q.get("central_minus_wide_completion_pct_points", ""),
                                  by_channel.get("unknown_excluded", "")])
+    by_phase = result.get("pass_completion_by_phase") or {}
+    if by_phase:
+        writer.writerow([]); writer.writerow(["pass_completion_by_phase", "team", "phase", "phase_start_s", "phase_end_s", "attempted", "completed", "intercepted", "completion_pct", "share_pct", "small_sample", "first_completion_pct", "final_completion_pct", "final_minus_first_completion_pct_points", "unknown_excluded", "untimed_excluded", "phase_basis"])
+        for q in [dict(by_phase, team="overall")] + list(by_phase.get("teams", [])):
+            for prow in q.get("phases", []):
+                writer.writerow(["pass_completion_by_phase", q.get("team", ""),
+                                 prow.get("phase", ""), prow.get("start_s", ""),
+                                 prow.get("end_s", ""), prow.get("attempted", ""),
+                                 prow.get("completed", ""),
+                                 prow.get("intercepted", ""),
+                                 prow.get("completion_pct", ""),
+                                 prow.get("share_pct", ""),
+                                 prow.get("small_sample", ""),
+                                 q.get("first_completion_pct", ""),
+                                 q.get("final_completion_pct", ""),
+                                 q.get("final_minus_first_completion_pct_points", ""),
+                                 by_phase.get("unknown_excluded", ""),
+                                 by_phase.get("untimed_excluded", ""),
+                                 by_phase.get("phase_basis", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -3163,12 +3322,13 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
 function thirdLine(team){const q=result.pass_completion_by_third&&result.pass_completion_by_third.teams?result.pass_completion_by_third.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low x third',q.low_x_attempted,q.low_x_completion_pct),part('middle third',q.middle_attempted,q.middle_completion_pct),part('high x third',q.high_x_attempted,q.high_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting third: '+bits.join(', '):'';}
 function channelLine(team){const q=result.pass_completion_by_channel&&result.pass_completion_by_channel.teams?result.pass_completion_by_channel.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low y wide',q.low_y_wide_attempted,q.low_y_wide_completion_pct),part('central',q.central_attempted,q.central_completion_pct),part('high y wide',q.high_y_wide_attempted,q.high_y_wide_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting channel: '+bits.join(', '):'';}
+function phaseLine(team){const q=result.pass_completion_by_phase&&result.pass_completion_by_phase.teams?result.pass_completion_by_phase.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('first third',q.first_attempted,q.first_completion_pct),part('middle third',q.middle_attempted,q.middle_completion_pct),part('final third',q.final_attempted,q.final_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by clip phase: '+bits.join(', '):'';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

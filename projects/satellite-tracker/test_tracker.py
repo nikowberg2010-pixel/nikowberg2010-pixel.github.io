@@ -637,3 +637,107 @@ def test_track_carries_orbit_shape(monkeypatch):
     assert current['perigee_altitude_km']==413.5
     assert current['altitude_swing_km']==9.1
     assert 'near circular' in current['orbit_shape_verdict']
+
+def test_orbit_phase_sample_tle_at_epoch():
+    import app
+    from datetime import datetime, timezone, timedelta
+    # Synthetic check at the sample TLE epoch itself, 2024 day 1.5,
+    # which is Jan 1 at 12:00 UTC. Mean anomaly there is the 25.2906
+    # degrees printed in the TLE, and with eccentricity near zero the
+    # true anomaly matches it. Period from mean motion is about
+    # 92.9 minutes, so it is about 6.5 minutes past perigee, with
+    # apogee in about 39.9 minutes and the next perigee in 86.4.
+    epoch=datetime(2024,1,1,12,tzinfo=timezone.utc)
+    r=app.orbit_phase_estimate(*app.SAMPLE_TLE,epoch)
+    assert r['tle_age_days']==0.0
+    assert r['mean_anomaly_deg']==25.3
+    assert r['true_anomaly_deg']==25.3
+    assert r['argument_of_perigee_deg']==70.0
+    assert r['minutes_since_perigee']==6.5
+    assert r['minutes_to_next_apogee']==39.9
+    assert r['minutes_to_next_perigee']==86.4
+    assert 'near circular' in r['orbit_phase_verdict']
+    # Thirty minutes later the mean anomaly clock has advanced by
+    # 360 degrees times 15.4956 rev per day times half an hour, about
+    # 116 degrees, putting apogee about 9.9 minutes away. That steady
+    # clock rate is the whole propagation model, labeled as such.
+    later=app.orbit_phase_estimate(*app.SAMPLE_TLE,epoch+timedelta(minutes=30))
+    assert later['mean_anomaly_deg']==141.5
+    assert later['minutes_to_next_apogee']==9.9
+    assert later['tle_age_days']==0.02
+    # One full day later it has done 15 full orbits plus a fraction,
+    # so the phase is 25.3 plus 0.4956 of a turn, about 203.7 degrees.
+    day=app.orbit_phase_estimate(*app.SAMPLE_TLE,epoch+timedelta(days=1))
+    assert day['mean_anomaly_deg']==203.7
+    assert day['tle_age_days']==1.0
+    # Since perigee plus to next perigee is always one period.
+    assert abs(r['minutes_since_perigee']
+               +r['minutes_to_next_perigee']-92.9)<0.2
+
+def test_orbit_phase_molniya_true_anomaly_races_near_perigee():
+    import app, pytest
+    from datetime import datetime, timezone
+    # Synthetic lines carrying only the columns read here. A Molniya
+    # style orbit, eccentricity 0.72 and about 2 rev per day, period
+    # about 717.8 minutes. Mean anomaly is a steady clock, but true
+    # anomaly is the real angle from perigee, and Kepler equation
+    # makes it race near perigee and crawl near apogee.
+    def line1(yy,day):
+        return f"1 00000U 98067A   {yy:02d}{day:012.8f}  .00016717  00000-0  10270-3 0  9000"
+    def line2(ecc,argp,ma,mm):
+        return f"2 00000  63.4000   0.0000 {ecc:07.0f} {argp:8.4f} {ma:8.4f} {mm:11.8f}    10"
+    at_epoch=datetime(2024,1,1,tzinfo=timezone.utc)
+    perigee=app.orbit_phase_estimate(line1(24,1.0),line2(7200000,270,0,2.006),at_epoch)
+    assert perigee['true_anomaly_deg']==0.0
+    assert perigee['minutes_since_perigee']==0.0
+    # At the exact event, the next perigee is a full period away.
+    assert perigee['minutes_to_next_perigee']==717.8
+    assert perigee['minutes_to_next_apogee']==358.9
+    assert 'near perigee' in perigee['orbit_phase_verdict']
+    # Only 10 degrees of mean anomaly, about 19.9 minutes of clock,
+    # and the real angle from perigee is already about 70.2 degrees.
+    # That angular sprint is why perigee passes are so brief.
+    sprint=app.orbit_phase_estimate(line1(24,1.0),line2(7200000,270,10,2.006),at_epoch)
+    assert sprint['minutes_since_perigee']==19.9
+    assert sprint['true_anomaly_deg']==70.2
+    # Half a period of clock reaches apogee exactly, and the verdict
+    # flips to the slow end of the orbit.
+    apogee=app.orbit_phase_estimate(line1(24,1.0),line2(7200000,270,180,2.006),at_epoch)
+    assert apogee['true_anomaly_deg']==180.0
+    assert apogee['minutes_to_next_perigee']==358.9
+    assert 'near apogee' in apogee['orbit_phase_verdict']
+    # Three quarters around the clock, true anomaly lags at about
+    # 204.1 degrees: most of the remaining angle is covered in the
+    # fast dive to perigee.
+    falling=app.orbit_phase_estimate(line1(24,1.0),line2(7200000,270,270,2.006),at_epoch)
+    assert falling['true_anomaly_deg']==204.1
+    assert 'falling toward perigee' in falling['orbit_phase_verdict']
+    climbing=app.orbit_phase_estimate(line1(24,1.0),line2(7200000,270,90,2.006),at_epoch)
+    assert climbing['true_anomaly_deg']==155.9
+    assert 'climbing toward apogee' in climbing['orbit_phase_verdict']
+    # Two digit epoch year pivot: 99 is 1999, not 2099.
+    old=app.orbit_phase_estimate(line1(99,1.0),line2(0,0,0,15.0),
+                                 datetime(1999,1,1,tzinfo=timezone.utc))
+    assert old['tle_age_days']==0.0
+    assert old['minutes_to_next_apogee']==48.0
+    with pytest.raises(ValueError):
+        app.orbit_phase_estimate('not a tle','also not',at_epoch)
+    with pytest.raises(ValueError):
+        app.orbit_phase_estimate(line1(24,400.0),line2(0,0,0,15.0),at_epoch)
+
+def test_track_carries_orbit_phase(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    # The sample TLE is from 2024, so its age at run time is honestly
+    # large, and the phase is a propagated estimate, not a fresh fix.
+    assert current['tle_age_days']>365
+    assert 0<=current['mean_anomaly_deg']<360
+    assert 0<=current['true_anomaly_deg']<360
+    assert current['argument_of_perigee_deg']==70.0
+    assert current['minutes_since_perigee']>=0
+    assert current['minutes_to_next_apogee']>0
+    assert current['minutes_to_next_perigee']>0
+    assert 'near circular' in current['orbit_phase_verdict']

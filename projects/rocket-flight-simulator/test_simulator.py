@@ -422,3 +422,53 @@ def test_peak_g_load_before_deployment():
     assert grounded['peak_g'] is None
     assert grounded['peak_g_verdict'] is None
     assert peak_g_summary(None,None,None)['peak_g'] is None
+
+def test_delta_v_loss_split_gravity_vs_drag():
+    from app import delta_v_loss_split
+    s=simulate(DEFAULTS)['summary']
+    # Default 1.6 s burn: gravity along the near vertical flight path
+    # takes about 15.7 m/s and drag about 6.3 m/s. Together they
+    # account for the 22.1 m/s budget loss to within rounding and the
+    # small thrust alignment residual, and gravity is the bigger thief.
+    assert s['gravity_loss_ms']==15.7
+    assert s['drag_loss_ms']==6.3
+    assert s['gravity_loss_share_pct']==71.3
+    assert s['drag_loss_share_pct']==28.7
+    assert abs(s['gravity_loss_ms']+s['drag_loss_ms']
+               -s['delta_v_loss_ms'])<0.3
+    assert s['delta_v_loss_verdict'].startswith('gravity is the bigger')
+    # A draggier body leaves gravity loss alone, because burn time and
+    # flight path barely change, and more than doubles drag loss.
+    draggy=simulate({**DEFAULTS,'cd':1.5})['summary']
+    assert draggy['gravity_loss_ms']==s['gravity_loss_ms']
+    assert draggy['drag_loss_ms']==14.7
+    assert draggy['delta_v_loss_verdict'].startswith('gravity and drag split')
+    assert abs(draggy['gravity_loss_ms']+draggy['drag_loss_ms']
+               -draggy['delta_v_loss_ms'])<0.3
+    # A gentler, longer burn flips the lesson the other way: nearly
+    # twice the gravity loss because the motor spends 3 seconds
+    # fighting gravity, and gravity takes 88.2 percent of the loss.
+    gentle=simulate({**DEFAULTS,'thrust':12,'burn_time':3.0})['summary']
+    assert gentle['gravity_loss_ms']==29.4
+    assert gentle['gravity_loss_share_pct']==88.2
+    # A much stronger motor shortens nothing here, same burn time, but
+    # speed squared makes drag the dominant thief instead.
+    strong=simulate({**DEFAULTS,'thrust':80})['summary']
+    assert strong['drag_loss_ms']==54.3
+    assert strong['drag_loss_share_pct']==77.6
+    assert strong['delta_v_loss_verdict'].startswith('drag is the bigger')
+    # Launching at 45 degrees pays less gravity loss, because only the
+    # component along the flight path counts, at the cost of apogee.
+    angled=simulate({**DEFAULTS,'angle':45})['summary']
+    assert angled['gravity_loss_ms']<s['gravity_loss_ms']/1.5
+    assert angled['apogee_m']<s['apogee_m']
+    # No propellant means no burn and no split to report, not zeros.
+    grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert grounded['gravity_loss_ms'] is None
+    assert grounded['drag_loss_share_pct'] is None
+    assert grounded['delta_v_loss_verdict'] is None
+    # Helper bands on round numbers.
+    assert delta_v_loss_split(15,5)['gravity_loss_share_pct']==75.0
+    assert delta_v_loss_split(5,15)['delta_v_loss_verdict'].startswith('drag')
+    assert delta_v_loss_split(10,10)['delta_v_loss_verdict'].startswith('gravity and drag')
+    assert delta_v_loss_split(None,None)['gravity_loss_ms'] is None

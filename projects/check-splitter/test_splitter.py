@@ -609,3 +609,57 @@ def test_rounding_cent_audit_odd_cents_and_discount_sign():
     assert [p['discount_rounding_cents'] for p in audit['per_person']]==[-0.5,0.5]
     assert [p['charged_total'] for p in audit['per_person']]==[9.99,10.0]
     assert audit['total_net_cents']==0.0 and audit['reconciles'] is True
+
+def test_all_in_item_costs_default_check():
+    # Default check: 67.00 of food, 4.80 tax, 18 percent tip, grand
+    # total 83.86. The markup over menu prices is 25.2 percent, so
+    # the 9 dollar fries really cost the table 11.27 all in and the
+    # 18 dollar pasta 22.53. All in item costs add back up to the
+    # grand total in exact cents.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko',
+      'tax':4.80,'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries to share','price':9,
+                'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    aic=result['all_in_item_costs']
+    assert aic['overall_markup_percent']==25.2
+    assert aic['markup_per_food_dollar']==0.2516
+    assert [r['all_in_total'] for r in aic['items']]==[
+        20.65,22.53,16.27,11.27,13.14]
+    assert round(sum(r['all_in_total'] for r in aic['items']),2)==83.86
+    assert aic['reconciles'] is True
+    assert aic['priciest_item_name']=='Pasta'
+    assert aic['priciest_item_all_in_total']==22.53
+    fries=aic['items'][3]
+    assert fries['markup_amount']==2.27 and fries['markup_percent']==25.2
+    assert [s['all_in_share'] for s in fries['per_sharer']]==[3.76,3.76,3.75]
+    assert all(r['reconciles'] for r in aic['items'])
+    # Shares owed never change because of the readout.
+    assert [p['total'] for p in result['people']]==[28.79,30.66,24.41]
+
+def test_all_in_item_costs_discount_odd_cents_and_zero_item():
+    # A discount bigger than tax, tip and surcharge combined pulls
+    # the markup negative: 25.55 of food settles at 25.38 all in.
+    # Odd cents still reconcile exactly, and a zero priced item
+    # gets no all in cost and no markup percent.
+    result=split_bill({'people':['A','B','C'],'tax':1.01,'tip_percent':15,
+      'discount':5,'card_surcharge_percent':3,
+      'items':[{'name':'x','price':10.01,'shared_by':['A','B','C']},
+               {'name':'y','price':0,'shared_by':['A']},
+               {'name':'z','price':7.77,'quantity':2,
+                'shared_by':['B','C']}]})
+    aic=result['all_in_item_costs']
+    assert result['summary']['grand_total']==25.38
+    assert aic['overall_markup_percent']==-0.7
+    assert [r['all_in_total'] for r in aic['items']]==[9.94,0.0,15.44]
+    assert round(sum(r['all_in_total'] for r in aic['items']),2)==25.38
+    assert aic['reconciles'] is True
+    assert aic['items'][1]['markup_percent'] is None
+    assert [s['all_in_share'] for s in aic['items'][0]['per_sharer']]==[
+        3.32,3.31,3.31]
+    assert aic['priciest_item_name']=='z'
+    assert 'never changes what anyone owes' in aic['note']

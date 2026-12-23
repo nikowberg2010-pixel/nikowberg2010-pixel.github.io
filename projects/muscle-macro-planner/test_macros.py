@@ -556,3 +556,56 @@ def test_macro_swaps_flag_infeasible_trades():
     assert by_key['fat_to_carbs']['carbs_g']==45
     assert swaps['feasible_options']==4
     assert swaps['all_reconcile'] is True
+
+def test_maintenance_uncertainty_band_default_plan():
+    # Default plan: maintenance estimated at 3172 calories, plan at
+    # 3349 calories for a planned 0.35 lb a week gain. A plus or
+    # minus 10 percent band on maintenance runs 2854 to 3489, so
+    # keeping the same surplus across the band takes 3030 to 3660
+    # calories, and today's calories imply anything from about
+    # 0.99 lb a week gained to 0.28 lb a week lost.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete',
+                 'gain_rate_lb_week':0.35,'meals':4,
+                 'training_days_per_week':5})
+    band=result['maintenance_uncertainty']
+    assert result['calories']==3349 and result['carbs_g']==470
+    assert band['assumed_percent']==10
+    assert band['maintenance_calories']==3172
+    assert band['maintenance_low_calories']==2854
+    assert band['maintenance_high_calories']==3489
+    assert band['calories_at_low_maintenance']==3030
+    assert band['calories_at_high_maintenance']==3660
+    assert band['carbs_at_low_maintenance_g']==390
+    assert band['carbs_at_high_maintenance_g']==548
+    assert band['planned_rate_lb_week']==0.35
+    assert band['implied_surplus_at_low_maintenance']==495
+    assert band['implied_surplus_at_high_maintenance']==-140
+    assert band['implied_rate_at_low_maintenance_lb_week']==0.99
+    assert band['implied_rate_at_high_maintenance_lb_week']==-0.28
+    assert 'not a confidence interval' in band['note']
+    assert 'not medical advice' in band['note']
+
+def test_maintenance_uncertainty_band_cut_and_maintenance():
+    base={'sex':'male','age':16,'weight_lb':160,'height_in':70,
+          'activity':'athlete','gain_rate_lb_week':0.35,'meals':4,
+          'training_days_per_week':5}
+    # Cut plan at 2921 calories: if maintenance is really at the
+    # low end of the band the cut is actually a small surplus, and
+    # at the high end it is a much faster loss than planned.
+    cut=plan({**base,'target_lb':150})['maintenance_uncertainty']
+    assert cut['planned_rate_lb_week']==-0.5
+    assert cut['calories_at_low_maintenance']==2600
+    assert cut['calories_at_high_maintenance']==3240
+    assert cut['implied_rate_at_low_maintenance_lb_week']==0.13
+    assert cut['implied_rate_at_high_maintenance_lb_week']==-1.14
+    # Maintenance plan: the band is symmetric around the estimate,
+    # so the implied rates straddle zero.
+    holding=plan({**base,'target_lb':160})['maintenance_uncertainty']
+    assert holding['planned_rate_lb_week']==0
+    assert holding['calories_at_low_maintenance']==2850
+    assert holding['calories_at_high_maintenance']==3490
+    assert holding['implied_rate_at_low_maintenance_lb_week']==0.63
+    assert holding['implied_rate_at_high_maintenance_lb_week']==-0.64
+    assert holding['maintenance_low_calories']<holding[
+        'maintenance_calories']<holding['maintenance_high_calories']

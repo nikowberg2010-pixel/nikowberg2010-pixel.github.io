@@ -617,3 +617,88 @@ console.log("rocket-builder aerodynamic heating tests passed",
       heavyMs: Number(dHeavyTower.towerClearSpeed.toFixed(1)),
       speedS: Number(derive(preset("Speed demon")).towerClearTime.toFixed(2)) });
 }
+
+// Ballistic fall speed if the parachute never opens: terminal velocity
+// of the dry rocket nose first at sea level density, sqrt(2 m g /
+// (rho Cd A)). Landing speed under canopy alone does not say what the
+// canopy is saving the rocket from. Upper bound estimate, because
+// tumbling raises drag and the constant drag coefficient is rough
+// near Mach 1.
+{
+  const api = eval(html.slice(start, end) +
+    "\n;({ ballisticFallVerdict })");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+    const d = derive(preset(name));
+    // The fall speed is the terminal velocity formula on the dry
+    // mass, drag coefficient and frontal area the estimate already uses.
+    const expected = Math.sqrt(2 * d.dry * 9.81 / (1.225 * d.cd * d.area));
+    assert(Math.abs(d.ballisticFallMs - expected) < 1e-9,
+      name + " ballistic fall matches terminal velocity formula");
+    assert(Math.abs(d.ballisticFallKmh - d.ballisticFallMs * 3.6) < 1e-9,
+      name + " km/h conversion");
+    assert(Math.abs(d.ballisticFallMultiple -
+      d.ballisticFallMs / d.landingMs) < 1e-9,
+      name + " multiple matches fall over landing speed");
+    // Every preset arrives at least ten times faster with no canopy.
+    assert(d.ballisticFallMultiple > 10,
+      name + " canopy cuts fall speed by more than ten times");
+    const est = estimateFlight(preset(name));
+    assert.strictEqual(est.ballisticFallMs, d.ballisticFallMs);
+    assert.strictEqual(est.ballisticFallMultiple, d.ballisticFallMultiple);
+  }
+  // Balanced: about 272 m/s nose first against 10.6 m/s under canopy,
+  // roughly 26 times faster, a near sonic crash.
+  const dBalFall = derive(preset("Balanced"));
+  assert(Math.abs(dBalFall.ballisticFallMs - 272) < 2,
+    "balanced ballistic fall near 272 m/s, got " + dBalFall.ballisticFallMs);
+  assert(Math.abs(dBalFall.ballisticFallMultiple - 25.6) < 0.3);
+  assert(dBalFall.ballisticFallVerdict.startsWith("near sonic"));
+  // Speed demon is the lesson in the other direction: the slim, sleek
+  // build that shrugs off drag on the way up also shrugs it off on the
+  // way down, near 447 m/s, about 46 times its landing speed. That is
+  // past Mach 1 at sea level, where the constant drag coefficient
+  // estimate is only an upper bound, and the verdict says so.
+  const dSpeedFall = derive(preset("Speed demon"));
+  assert(Math.abs(dSpeedFall.ballisticFallMs - 447) < 3,
+    "speed demon ballistic fall near 447 m/s, got " + dSpeedFall.ballisticFallMs);
+  assert(dSpeedFall.ballisticFallMultiple > 40);
+  assert(dSpeedFall.ballisticFallVerdict.startsWith("supersonic scale"));
+  // Heavy lifter is the heaviest preset yet falls slowest, near
+  // 160 m/s, because its wide draggy body pushes so much air. Mass
+  // alone does not set fall speed, mass against drag area does.
+  const dHeavyFall = derive(preset("Heavy lifter"));
+  assert(dHeavyFall.dry > dBalFall.dry &&
+    dHeavyFall.ballisticFallMs < dBalFall.ballisticFallMs,
+    "heaviest preset falls slowest");
+  assert(Math.abs(dHeavyFall.ballisticFallMs - 160) < 2);
+  assert(dHeavyFall.ballisticFallVerdict.startsWith("high speed"));
+  // Solid chaos flies with no parachute at all, so this is not a
+  // hypothetical for it: about 275 m/s at touchdown.
+  const dChaosFall = derive(preset("Solid chaos"));
+  assert(Math.abs(dChaosFall.ballisticFallMs - 275) < 2);
+  // A draggier nose on the same build slows the fall, and a heavier
+  // material speeds it up, both through the same formula.
+  const bluntCfg = preset("Balanced"); bluntCfg.nose = "capsule";
+  assert(derive(bluntCfg).ballisticFallMs < dBalFall.ballisticFallMs,
+    "blunter nose falls slower");
+  const steelCfg2 = preset("Balanced"); steelCfg2.material = "steel";
+  assert(derive(steelCfg2).ballisticFallMs > dBalFall.ballisticFallMs,
+    "heavier material falls faster");
+  // Fuel load does not change it: the fall happens on dry mass, after
+  // the fuel is gone, whatever the tank started with.
+  const lowCfg = preset("Balanced"); lowCfg.fuel = 10;
+  const highCfg = preset("Balanced"); highCfg.fuel = 100;
+  assert(Math.abs(derive(lowCfg).ballisticFallMs -
+    derive(highCfg).ballisticFallMs) < 1e-9,
+    "fuel load does not change ballistic fall speed");
+  assert(api.ballisticFallVerdict(40).startsWith("drag limited"));
+  assert(api.ballisticFallVerdict(120).startsWith("high speed"));
+  assert(api.ballisticFallVerdict(300).startsWith("near sonic"));
+  assert(api.ballisticFallVerdict(450).startsWith("supersonic scale"));
+  console.log("rocket-builder ballistic fall tests passed",
+    { balancedMs: Math.round(dBalFall.ballisticFallMs),
+      balancedMultiple: Number(dBalFall.ballisticFallMultiple.toFixed(1)),
+      speedMs: Math.round(dSpeedFall.ballisticFallMs),
+      heavyMs: Math.round(dHeavyFall.ballisticFallMs),
+      chaosMs: Math.round(dChaosFall.ballisticFallMs) });
+}

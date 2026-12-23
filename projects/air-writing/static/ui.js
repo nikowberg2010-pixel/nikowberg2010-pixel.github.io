@@ -207,6 +207,13 @@
       spacingTrendEl.textContent = spacingTrend.label;
       suggestEl.appendChild(spacingTrendEl);
     }
+    var confidenceTrend = AirWriting.letterConfidenceTrend(preview.letters);
+    if (confidenceTrend.verdict === "confidence falling") {
+      var confidenceEl = document.createElement("div");
+      confidenceEl.className = "aw2-muted";
+      confidenceEl.textContent = confidenceTrend.label;
+      suggestEl.appendChild(confidenceEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 26
+    assert result["version"] == 27
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 26
+    assert VERSION == 27
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 26
+    assert VERSION == 27
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 26
+    assert VERSION == 27
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 26
+    assert demo["version"] == 27
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 26
+    assert VERSION == 27
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,14 +644,14 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 26
+    assert demo["version"] == 27
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
 
 
 def test_pass_completion_by_third_synthetic():
     from app import pass_completion_by_third, VERSION
-    assert VERSION == 26
+    assert VERSION == 27
     def ev(team, start_x, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [start_x, 34]},
@@ -728,14 +728,14 @@ def test_pass_completion_by_third_edges():
     assert all(t["completion_pct"] is None for t in empty["thirds"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 26
+    assert demo["version"] == 27
     assert "pass_completion_by_third" in demo
     assert demo["pass_completion_by_third"]["attempted"] >= 0
 
 
 def test_pass_completion_by_channel_synthetic():
     from app import pass_completion_by_channel, VERSION
-    assert VERSION == 26
+    assert VERSION == 27
     def ev(team, start_y, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, start_y]},
@@ -818,6 +818,98 @@ def test_pass_completion_by_channel_edges():
     assert all(c["completion_pct"] is None for c in empty["channels"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 26
+    assert demo["version"] == 27
     assert "pass_completion_by_channel" in demo
     assert demo["pass_completion_by_channel"]["attempted"] >= 0
+
+
+def test_pass_completion_by_phase_synthetic():
+    from app import pass_completion_by_phase, VERSION
+    assert VERSION == 27
+    def ev(team, t, outcome="completed"):
+        return {"outcome": outcome, "from_team": team, "t_start": t}
+    events = []
+    # 90 second clip, ten attempts per team per phase. Team 0
+    # fades 90.0 to 70.0 to 40.0 percent, team 1 improves 50.0
+    # to 70.0 to 80.0, and both finish at 66.7 percent overall,
+    # so the overall line hides both trends completely.
+    for team, counts in [(0, [9, 7, 4]), (1, [5, 7, 8])]:
+        for phase, done in enumerate(counts):
+            base = phase * 30 + 5
+            events += [ev(team, base + i) for i in range(done)]
+            events += [ev(team, base + done + i, "intercepted")
+                       for i in range(10 - done)]
+    events += [ev(0, 10, "unknown"),
+               {"outcome": "completed", "from_team": 1}]
+    out = pass_completion_by_phase(events, clip_duration_s=90)
+    # Unknown outcome and untimed passes are excluded and
+    # counted, never guessed, so attempted is 60, not 62.
+    assert out["attempted"] == 60
+    assert out["unknown_excluded"] == 1
+    assert out["untimed_excluded"] == 1
+    assert out["completed"] == 40 and out["intercepted"] == 20
+    assert out["completion_pct"] == 66.7
+    assert out["phase_basis"] == "clip duration"
+    assert out["clip_start_s"] == 0.0 and out["clip_end_s"] == 90.0
+    # Overall only dips 70.0 to 60.0, a minus 10.0 point gap,
+    # because the two teams trend in opposite directions.
+    assert out["first_completion_pct"] == 70.0
+    assert out["middle_completion_pct"] == 70.0
+    assert out["final_completion_pct"] == 60.0
+    assert out["final_minus_first_completion_pct_points"] == -10.0
+    team0, team1 = out["teams"]
+    assert team0["completion_pct"] == 66.7
+    assert team0["first_completion_pct"] == 90.0
+    assert team0["final_completion_pct"] == 40.0
+    assert team0["final_minus_first_completion_pct_points"] == -50.0
+    assert team1["completion_pct"] == 66.7
+    assert team1["first_completion_pct"] == 50.0
+    assert team1["final_completion_pct"] == 80.0
+    assert team1["final_minus_first_completion_pct_points"] == 30.0
+    # Clip phase is clip time only, never a half or fatigue.
+    assert "never a half" in out["note"]
+    assert "small sample" in out["note"]
+
+
+def test_pass_completion_by_phase_edges():
+    from app import pass_completion_by_phase, demo_result
+    def ev(team, t, outcome="completed"):
+        return {"outcome": outcome, "from_team": team, "t_start": t}
+    # Phase edges on a 90 second clip: exactly 30 s starts the
+    # middle third, exactly 60 s starts the final third.
+    # Unknown team counts overall only.
+    out = pass_completion_by_phase(
+        [ev(0, 29.9), ev(0, 30.0), ev(0, 60.0), ev(None, 10.0),
+         ev(0, float("nan")), ev(0, 10.0, "unknown")],
+        clip_duration_s=90)
+    phases = {p["phase"]: p for p in out["phases"]}
+    assert out["attempted"] == 4 and out["untimed_excluded"] == 1
+    assert out["unknown_excluded"] == 1
+    assert phases["first"]["attempted"] == 2
+    assert phases["middle"]["attempted"] == 1
+    assert phases["final"]["attempted"] == 1
+    assert out["teams"][0]["attempted"] == 3
+    # Small phases say so.
+    assert phases["middle"]["small_sample"] is True
+    # No clip duration: thirds of the first to last timed pass
+    # span, and the basis says which was used.
+    span = pass_completion_by_phase([ev(0, 10.0), ev(0, 40.0),
+                                     ev(1, 70.0, "intercepted")])
+    assert span["phase_basis"] == "first to last timed attempted pass"
+    assert span["clip_start_s"] == 10.0 and span["clip_end_s"] == 70.0
+    assert span["first_attempted"] == 1
+    assert span["middle_attempted"] == 1
+    assert span["final_attempted"] == 1
+    # One moment in time invents no trend.
+    single = pass_completion_by_phase([ev(0, 12.0)])
+    assert single["first_attempted"] == 1
+    assert single["final_minus_first_completion_pct_points"] is None
+    empty = pass_completion_by_phase([])
+    assert empty["attempted"] == 0 and empty["completion_pct"] is None
+    assert empty["final_minus_first_completion_pct_points"] is None
+    assert all(p["completion_pct"] is None for p in empty["phases"])
+    # The demo result carries the new stat end to end.
+    demo = demo_result()
+    assert demo["version"] == 27
+    assert "pass_completion_by_phase" in demo
+    assert demo["pass_completion_by_phase"]["attempted"] >= 0

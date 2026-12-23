@@ -642,6 +642,69 @@ check("phase balance too few safe",
       F.phaseBalanceTrend(null).firstHalfDescentSharePct === null &&
       F.summarizeSet([], 0).phaseBalanceTrend.verdict ===
         "too-few-reps");
-check("form version bumped", F.version === 16);
+// Score variability trend: score variation first half against
+// second. Average score can hold while quality gets erratic,
+// which consistency (v5) and the fatigue average miss.
+function scoreReps(scores) {
+  return scores.map(function (score, i) {
+    return { n: i + 1, score: score, depthAngle: 85,
+             tempoSec: 2, descentSec: 0.8, ascentSec: 1.2 }; });
+}
+var erratic = F.scoreVariabilityTrend(
+  scoreReps([90, 90, 90, 70, 100, 85]));
+check("score variability more variable named",
+      erratic.verdict === "more-variable" &&
+      erratic.firstHalfAvgScore === 90 &&
+      erratic.secondHalfAvgScore === 85 &&
+      erratic.firstHalfCvPct === 0 &&
+      erratic.secondHalfCvPct === 14.4 &&
+      erratic.cvChangePp === 14.4 &&
+      erratic.lowestRep === 4 && erratic.lowestScore === 70 &&
+      /more variable/.test(erratic.label), erratic.label);
+check("score variability erratic hides from fatigue average",
+      F.summarizeSet(scoreReps([90, 90, 90, 70, 100, 85]), 0,
+        "pushup").fatigue.label ===
+        "Form holding steady through the set");
+var steadierScores = F.summarizeSet(
+  scoreReps([70, 100, 85, 90, 90, 90]), 0,
+  "pushup").scoreVariabilityTrend;
+check("score variability steadier named",
+      steadierScores.verdict === "steadier" &&
+      steadierScores.cvChangePp === -14.4, steadierScores.label);
+var holdingScores = F.scoreVariabilityTrend(
+  scoreReps([88, 90, 92, 89, 90, 91]));
+check("score variability holding",
+      holdingScores.verdict === "holding" &&
+      holdingScores.cvChangePp === -0.9, holdingScores.label);
+// Boundaries: exactly 10 percentage points of variation change
+// earns the call, just under does not. Scores of 70.2, 80, and
+// 89.8 vary exactly 10 percent around their 80 average.
+check("score variability boundaries",
+      F.scoreVariabilityTrend(scoreReps(
+        [100, 100, 100, 70.2, 80, 89.8])).verdict ===
+        "more-variable" &&
+      F.scoreVariabilityTrend(scoreReps(
+        [70.2, 80, 89.8, 100, 100, 100])).verdict ===
+        "steadier" &&
+      F.scoreVariabilityTrend(scoreReps(
+        [100, 100, 100, 70.3, 80, 89.7])).verdict ===
+        "holding");
+// Reps missing a score are skipped, lowest rep still points at
+// the right rep in the full set.
+var gappyScores = F.scoreVariabilityTrend([
+  { n: 1, depthAngle: 85 },
+  { n: 2, score: 90 }, { n: 3, score: 90 }, { n: 4, score: 90 },
+  { n: 5, score: 70 }, { n: 6, score: 100 }, { n: 7, score: 85 }]);
+check("score variability skips missing score",
+      gappyScores.reps === 6 && gappyScores.lowestRep === 5 &&
+      gappyScores.lowestScore === 70 &&
+      gappyScores.verdict === "more-variable", gappyScores.label);
+check("score variability too few safe",
+      F.scoreVariabilityTrend(scoreReps(
+        [90, 90, 90, 70, 100])).verdict === "too-few-reps" &&
+      F.scoreVariabilityTrend(null).firstHalfCvPct === null &&
+      F.summarizeSet([], 0).scoreVariabilityTrend.verdict ===
+        "too-few-reps");
+check("form version bumped", F.version === 17);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

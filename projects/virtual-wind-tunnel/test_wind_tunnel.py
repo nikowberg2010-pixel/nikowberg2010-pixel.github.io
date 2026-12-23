@@ -549,3 +549,63 @@ def test_gust_response():
     html=Path(__file__).with_name('wind_tunnel.html').read_text()
     assert 'function gustResponse(obj,angDeg,v,q,A,cl)' in html
     assert 'Vertical gust response:' in html and '__wtGust' in html
+
+def test_compressibility_correction():
+    import pytest
+    from app import compressibility_correction
+    # Prandtl-Glauert: factor 1 over sqrt(1 minus Mach squared).
+    # Airfoil at 180 km/h is Mach 0.147, so the correction is
+    # only 1.1 percent: cl 0.658 to 0.665, lift 604.5 to 611.1 N.
+    r=simulate('airfoil',180,6)
+    assert r['compressibility_factor']==1.011
+    assert r['cl_compressibility_corrected']==0.665
+    assert r['lift_compressibility_corrected_n']==611.1
+    assert r['lift_compressibility_increase_pct']==1.1
+    assert 'negligible' in r['compressibility_verdict']
+    # Jet at 500 km/h and 8 degrees is Mach 0.408, factor 1.095,
+    # so cl 0.64 really behaves like 0.701, 9.5 percent more lift
+    # than the incompressible number.
+    jet=simulate('jet',500,8)
+    assert jet['mach']==0.408 and jet['compressibility_factor']==1.095
+    assert jet['cl_compressibility_corrected']==0.701
+    assert jet['lift_compressibility_increase_pct']==9.5
+    # Same jet, same speed, at 10,000 m: colder air raises Mach
+    # to 0.464 and the correction to 12.9 percent.
+    high=simulate('jet',500,8,1,10000)
+    assert high['mach']==0.464 and high['compressibility_factor']==1.129
+    assert high['lift_compressibility_increase_pct']==12.9
+    # At 800 km/h the factor is 1.32, a 32.0 percent lift bonus
+    # the incompressible coefficients hide.
+    fast=simulate('jet',800,8)
+    assert fast['compressibility_factor']==1.32
+    assert fast['lift_compressibility_increase_pct']==32.0
+    assert 'strong compressibility' in fast['compressibility_verdict']
+    # Past stall, and at Mach 0.8 and above (900 km/h at
+    # altitude), no corrected lift is reported instead of a
+    # factor the physics no longer supports.
+    stalled=simulate('airfoil',180,20)
+    assert stalled['compressibility_factor'] is None
+    assert 'stalled' in stalled['compressibility_verdict']
+    transonic=simulate('jet',900,8,1,10000)
+    assert transonic['mach']>=0.8
+    assert transonic['lift_compressibility_corrected_n'] is None
+    assert 'transonic' in transonic['compressibility_verdict']
+    # Non lifting shapes report none instead of a fake correction.
+    for shape in ('sphere','cylinder','box','car'):
+        out=simulate(shape,180,10)
+        assert out['compressibility_factor'] is None
+        assert out['cl_compressibility_corrected'] is None
+    with pytest.raises(ValueError):
+        compressibility_correction('airfoil',6,-0.1,0.658,604.5)
+    with pytest.raises(ValueError):
+        compressibility_correction('airfoil',6,float('nan'),0.658,604.5)
+    # API carries it, and the standalone page has the JS version.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'jet','speed_kmh':500,'angle':8}).get_json()
+    assert api['compressibility_factor']==1.095
+    assert 'compressibility' in api['note'].lower()
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function compressibilityCorrection(obj,angDeg,v,cl,lift)' in html
+    assert 'Compressibility corrected lift:' in html
+    assert '__wtCompressibility' in html

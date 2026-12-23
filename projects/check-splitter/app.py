@@ -517,6 +517,64 @@ def split_bill(data):
               'negative means rounding saved them a little, and the '
               'nets add up to zero. It never changes what anyone '
               'owes.')}
+    # All in item costs. A menu price is not what an item really
+    # costs the table once tax and tip land on it: a 9 dollar shared
+    # appetizer at 18 percent tip with tax is well over 11 dollars
+    # all in. This spreads the grand total across the items in
+    # proportion to each item total, which matches how tax, tip,
+    # discount and card surcharge are allocated to people here, and
+    # hands out the leftover cents by largest remainder so the all
+    # in item costs add back up to the grand total exactly. Each
+    # item is then split among its sharers with the same exact cent
+    # divmod as the subtotal. It is an allocation, not a claim the
+    # restaurant charged tax or tip item by item, and it never
+    # changes what anyone owes.
+    item_totals_cents=[cents(row['total']) for row in item_rows]
+    raw_all_in=[total*c/items_total for c in item_totals_cents]
+    all_in_cents=[int(v) for v in raw_all_in]
+    leftover_cents=total-sum(all_in_cents)
+    for i in sorted(range(len(item_rows)),
+                    key=lambda i:raw_all_in[i]-all_in_cents[i],
+                    reverse=True)[:leftover_cents]:
+        all_in_cents[i]+=1
+    all_in_rows=[]
+    for row,item_cents,all_in in zip(item_rows,item_totals_cents,
+                                     all_in_cents):
+        sharer_share,sharer_extra=divmod(all_in,len(row['shared_by']))
+        per_sharer=[{'name':person,
+                     'all_in_share':money(
+                         sharer_share+(1 if i<sharer_extra else 0))}
+                    for i,person in enumerate(row['shared_by'])]
+        all_in_rows.append({
+            'name':row['name'],'quantity':row['quantity'],
+            'menu_total':money(item_cents),'all_in_total':money(all_in),
+            'markup_amount':money(all_in-item_cents),
+            'markup_percent':(round(100*(all_in-item_cents)/item_cents,1)
+                              if item_cents>0 else None),
+            'shared_by':list(row['shared_by']),
+            'per_sharer':per_sharer,
+            'reconciles':sum(cents(s['all_in_share'])
+                             for s in per_sharer)==all_in})
+    priciest_all_in=max(all_in_rows,key=lambda r:cents(r['all_in_total']))
+    all_in_item_costs={
+      'items':all_in_rows,
+      'items_total':money(items_total),'grand_total':money(total),
+      'overall_markup_percent':round(100*(total-items_total)/items_total,1),
+      'markup_per_food_dollar':round((total-items_total)/items_total,4),
+      'priciest_item_name':priciest_all_in['name'],
+      'priciest_item_all_in_total':priciest_all_in['all_in_total'],
+      'reconciles':sum(all_in_cents)==total,
+      'note':('All in cost spreads the grand total across items in '
+              'proportion to each item total, the same way tax, tip, '
+              'discount and card surcharge are allocated here, in '
+              'exact cents, though rounding each item separately can '
+              'put a person a cent from their exact share when the '
+              'item splits are added back up. A discount pulls the '
+              'markup down and can '
+              'make it negative. It shows what each item really cost '
+              'the table after tax and tip, not a per item charge '
+              'from the restaurant, and it never changes what anyone '
+              'owes.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -546,6 +604,7 @@ def split_bill(data):
       'effective_tip_rate':effective_tip_rate,
       'largest_item_burden':largest_item_burden,
       'rounding_cent_audit':rounding_cent_audit,
+      'all_in_item_costs':all_in_item_costs,
       'payments':payments}
 
 @app.get('/')
@@ -668,6 +727,24 @@ def export():
                         p['surcharge_rounding_cents'],
                         p['net_rounding_cents'],p['exact_total'],
                         p['charged_total'],p['position']])
+    if result.get('all_in_item_costs'):
+        aic=result['all_in_item_costs']
+        w.writerow([]); w.writerow(['all_in_overall_markup_percent',
+                                    aic['overall_markup_percent']])
+        w.writerow(['all_in_priciest_item',aic['priciest_item_name']])
+        w.writerow(['all_in_priciest_item_total',
+                    aic['priciest_item_all_in_total']])
+        w.writerow(['all_in_reconciles',aic['reconciles']])
+        w.writerow(['all_in_item','quantity','menu_total','all_in_total',
+                    'markup_amount','markup_percent'])
+        for row in aic['items']:
+            w.writerow([row['name'],row['quantity'],row['menu_total'],
+                        row['all_in_total'],row['markup_amount'],
+                        row['markup_percent']])
+        w.writerow(['all_in_item_sharer','item','all_in_share'])
+        for row in aic['items']:
+            for s in row['per_sharer']:
+                w.writerow([s['name'],row['name'],s['all_in_share']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -694,7 +771,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><div id="roundingCentAudit"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><div id="roundingCentAudit"></div><div id="allInItemCosts"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -749,6 +826,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('largestItemBurden').innerHTML=lib?`<h3>Largest item burden</h3><p>The largest item is <b>${lib.item_name}</b> at $${lib.item_total.toFixed(2)}${lib.quantity>1?` (quantity ${lib.quantity})`:''}, ${lib.percent_of_items_total}% of the $${result.summary.items_total.toFixed(2)} food total, ${lib.is_solo?'ordered solo':'shared by '+lib.sharer_count+' people'}. Heaviest burden: <b>${lib.heaviest_burden_person}</b> at $${lib.heaviest_burden.toFixed(2)}${lib.heaviest_relative_person?`, and relative to their own order <b>${lib.heaviest_relative_person}</b> carries the most at ${lib.heaviest_relative_percent}% of their subtotal`:''}.</p>`+lib.per_person.filter(p=>p.shares_item).map(p=>`<p>${p.name}: $${p.burden.toFixed(2)} of this item (${p.percent_of_item}% of the item${p.percent_of_own_subtotal===null?'':`, ${p.percent_of_own_subtotal}% of their own subtotal`}).</p>`).join('')+`<p class="muted">${lib.note}</p>`:'';
  const rca=result.rounding_cent_audit;
  $('roundingCentAudit').innerHTML=rca?`<h3>Rounding cent audit</h3><p>Rounding to whole cents moved at most <b>${Math.max(Math.abs(rca.most_extra_cents),Math.abs(rca.most_saved_cents))} cents</b> for anyone: <b>${rca.most_extra_person}</b> pays ${rca.most_extra_cents} cents extra against the exact fractional share, <b>${rca.most_saved_person}</b> saves ${Math.abs(rca.most_saved_cents)} cents, a spread of ${rca.spread_cents} cents, and the nets add up to ${rca.total_net_cents} cents.</p>`+rca.per_person.map(p=>`<p>${p.name}: exact $${p.exact_total.toFixed(4)}, charged $${p.charged_total.toFixed(2)} (${p.net_rounding_cents>=0?'+':''}${p.net_rounding_cents} cents from rounding: items ${p.item_rounding_cents}, tax ${p.tax_rounding_cents}, tip ${p.tip_rounding_cents}, discount ${p.discount_rounding_cents}, card surcharge ${p.surcharge_rounding_cents}).</p>`).join('')+`<p class="muted">${rca.note}</p>`:'';
+ const aic=result.all_in_item_costs;
+ $('allInItemCosts').innerHTML=aic?`<h3>All in item costs</h3><p>Tax, tip${result.summary.discount?', discount':''}${result.summary.card_surcharge?' and card surcharge':''} put the real markup at <b>${aic.overall_markup_percent}%</b> over menu prices, about <b>$${aic.markup_per_food_dollar.toFixed(2)} extra per food dollar</b>. Priciest item all in: <b>${aic.priciest_item_name}</b> at $${aic.priciest_item_all_in_total.toFixed(2)}.</p>`+aic.items.map(row=>`<p>${row.name}${row.quantity>1?` (quantity ${row.quantity})`:''}: $${row.menu_total.toFixed(2)} on the menu, <b>$${row.all_in_total.toFixed(2)} all in</b> (${row.markup_amount>=0?'+':''}$${row.markup_amount.toFixed(2)}${row.markup_percent===null?'':`, ${row.markup_percent}%`}), split as ${row.per_sharer.map(s=>`${s.name} $${s.all_in_share.toFixed(2)}`).join(', ')}.</p>`).join('')+`<p class="muted">${aic.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

@@ -37,8 +37,13 @@ bed. It also reports target streaks: the longest run of consecutive
 nights meeting the target, the longest run under it, and the streak
 ending on the latest logged night, with a missing date breaking a
 run, so short nights in a block read differently from short nights
-scattered between full ones. Descriptive only. Planning summary
-only, not medical advice.
+scattered between full ones. It also reports night to night
+variability from successive differences between back to back
+nights: average and median absolute change, the biggest jump up
+and down with dates, and how often duration changes by an hour
+or more against staying within half an hour, with missing dates
+breaking pairs. Descriptive only. Planning summary only, not
+medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -46,9 +51,34 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.12.0
+Version: 1.14.0
 
 Changelog:
+- 2026-12-23 (1.14.0): Sleep log now reports night to night
+  variability from successive differences between consecutive
+  calendar nights, because duration stdev ignores order and a
+  steady slide can score like a nightly zigzag. It gives the
+  mean and median absolute change, the largest increase and
+  decrease with their dates, and the percent of pairs changing
+  by an hour or more against staying within half an hour, with
+  a plain verdict. A missing date breaks a pair and it needs
+  at least 3 consecutive pairs. On a synthetic zigzag week
+  (7, 10, 9, 7, 10, 9, 9 hours) the mean absolute change is
+  1.67 hours, the median 1.5 hours, 83.3 percent of pairs
+  change by an hour or more, and the verdict is big night to
+  night swings, while a steady synthetic week averages 0.15
+  hours of change. A big jump up after a short night can be
+  ordinary catch up. Descriptive only, planning summary only,
+  not a medical measure. Tests: 31 passed.
+- 2026-12-23 (1.13.0): Sleep log recovery pattern (recorded
+  here after the fact, it shipped in the previous run). The
+  night after a short night is compared with the night after
+  a night meeting the target, with missing dates breaking
+  pairs. In the synthetic example the night after a short
+  night averaged 10.0 hours and met the target 100 percent of
+  the time, against 8.5 hours after a night meeting the
+  target. Descriptive only, planning summary only, not a
+  medical measure.
 - 2026-12-23 (1.12.0): Sleep log now reports target streaks: the
   longest run of consecutive calendar nights meeting the target,
   the longest run under it, each with start and end dates, and the
@@ -143,3 +173,4 @@ Dec 23 update: sleep duration distribution in the sleep log, with median night, 
 Dec 23 update: social jetlag breakdown splitting the weekend midpoint shift into bedtime and wake time halves across midnight, naming what drives the shift. Descriptive only, planning summary only, not a medical measure.
 Dec 23 update: target streaks in the sleep log, longest runs of nights meeting and missing the target plus the current streak, with missing dates breaking a run. Descriptive only, planning summary only, not a medical measure.
 Dec 23 update: recovery pattern in the sleep log comparing the night after a short night with the night after a night meeting the target, with missing dates breaking pairs. Descriptive only, planning summary only, not a medical measure.
+Dec 23 update: night to night variability in the sleep log from successive differences between back to back nights, with average and median absolute change, biggest jump up and down, and missing dates breaking pairs. Descriptive only, planning summary only, not a medical measure.

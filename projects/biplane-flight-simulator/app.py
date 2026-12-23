@@ -50,7 +50,13 @@ then braking with the landing brake friction plus aerodynamic
 drag, added to the takeoff roll, so the field length that keeps
 an abort on the grass is visible before committing. Estimate
 only: flat grass, brake friction is a guess, and an earlier
-abort needs less room.</p>
+abort needs less room. One motor out estimate assumes the
+stronger motor quits, the weaker motor is firewalled to full
+throttle, and reports one motor climb rate, climb gradient
+over the ground, and takeoff roll from the same excess power
+climb and roll model. Estimate only: no dead propeller drag
+and no rudder drag for holding the yaw straight, so a real
+one motor climb will be a bit worse.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

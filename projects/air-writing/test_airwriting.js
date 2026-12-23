@@ -691,6 +691,60 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterAspectVariability(['x', NaN, null, { minX: 0 }])
           .medianAspect === null);
 })();
-check('version bumped', AW.version === 16);
+// Letter confidence trend across a word. Top guess confidence
+// per letter in drawing order, fitted change across the word.
+(function () {
+  // Careful start, scribbled tail: confidence slides every
+  // letter, weakest is the last one.
+  const falling = AW.letterConfidenceTrend([0.95, 0.9, 0.8, 0.65, 0.5]);
+  check('confidence trend falling named',
+        falling.verdict === 'confidence falling' &&
+        falling.letters === 5 &&
+        falling.meanConfidencePct === 76 &&
+        falling.fittedChangePp === -46 &&
+        falling.weakestLetter === 5 &&
+        falling.weakestConfidencePct === 50 &&
+        /less sure/.test(falling.label) &&
+        /Heuristic/.test(falling.label), JSON.stringify(falling));
+  // The recognizeWord letters shape (top guesses per letter)
+  // gives the same reading as plain numbers.
+  const fromLetters = AW.letterConfidenceTrend(
+    [[{ letter: 'H', confidence: 0.95 }],
+     [{ letter: 'E', confidence: 0.9 }],
+     [{ letter: 'L', confidence: 0.8 }],
+     [{ letter: 'L', confidence: 0.65 }],
+     [{ letter: 'O', confidence: 0.5 }]]);
+  check('confidence trend from recognizeWord letters',
+        fromLetters.verdict === 'confidence falling' &&
+        fromLetters.fittedChangePp === -46 &&
+        fromLetters.weakestLetter === 5,
+        JSON.stringify(fromLetters));
+  const steady = AW.letterConfidenceTrend([0.9, 0.88, 0.91, 0.89, 0.9]);
+  check('confidence trend steady',
+        steady.verdict === 'confidence steady' &&
+        steady.meanConfidencePct === 89.6 &&
+        steady.fittedChangePp === 0.4 &&
+        steady.weakestLetter === 2, JSON.stringify(steady));
+  const rising = AW.letterConfidenceTrend([0.5, 0.65, 0.8, 0.9, 0.95]);
+  check('confidence trend rising named',
+        rising.verdict === 'confidence rising' &&
+        rising.fittedChangePp === 46 &&
+        rising.weakestLetter === 1, JSON.stringify(rising));
+  // Boundary: a fitted drop of exactly 20 points counts as
+  // falling, just under does not. A straight slide from 1.0 to
+  // 0.8 over 4 letters fits exactly minus 20 points.
+  check('confidence trend boundaries',
+        AW.letterConfidenceTrend([1, 14 / 15, 13 / 15, 0.8])
+          .verdict === 'confidence falling' &&
+        AW.letterConfidenceTrend([1, 0.94, 0.87, 0.81])
+          .verdict === 'confidence steady');
+  check('confidence trend too few safe',
+        AW.letterConfidenceTrend([0.95, 0.9, 0.8]).verdict ===
+          'too few letters' &&
+        AW.letterConfidenceTrend(null).letters === 0 &&
+        AW.letterConfidenceTrend(['x', NaN, null, {}])
+          .meanConfidencePct === null);
+})();
+check('version bumped', AW.version === 17);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

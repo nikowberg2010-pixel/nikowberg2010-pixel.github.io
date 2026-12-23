@@ -571,3 +571,65 @@ def test_rejected_takeoff_wind_weight_and_edges():
         rejected_takeoff_estimate(3.05, takeoff_roll_m=-1)
     with pytest.raises(ValueError):
         rejected_takeoff_estimate(float("nan"))
+
+
+def test_one_motor_out_default_and_payload():
+    from physics import one_motor_out_estimate
+    # Default 3.05 kg, twin 14 N motors: worst case the stronger
+    # motor quits and the remaining 14 N is firewalled. Thrust
+    # to weight halves to 0.47, climb at 1.3 x stall is 2.37 m/s
+    # against 5.16 m/s on both motors at 0.85 throttle, gradient
+    # 25.2 percent into the 2 m/s headwind, and a one motor
+    # takeoff roll of 10.3 m against 5.7 m on both.
+    r = analyse()
+    assert r["one_motor_remaining_thrust_n"] == 14.0
+    assert r["one_motor_thrust_to_weight"] == 0.47
+    assert r["one_motor_climb_ms"] == 2.37
+    assert r["one_motor_climb_gradient_pct"] == 25.2
+    assert r["one_motor_takeoff_roll_m"] == 10.3
+    assert "climbs well on one motor" in r["one_motor_verdict"]
+    # Eight bottles at 6.05 kg nearly erases it: 0.16 m/s climb
+    # and a 1.2 percent gradient, with a warning, even though
+    # both motors together still climb.
+    heavy = analyse(bottles=8)
+    assert heavy["one_motor_climb_ms"] == 0.16
+    assert heavy["one_motor_climb_gradient_pct"] == 1.2
+    assert heavy["one_motor_takeoff_roll_m"] == 57.2
+    assert "barely climbs on one motor" in heavy["one_motor_verdict"]
+    assert any("One motor out climb gradient" in w
+               for w in heavy["warnings"])
+    # Worst case means the weaker motor remains: 10 N and 14 N
+    # motors leave 10 N, not the average and not the stronger.
+    asym = one_motor_out_estimate(3.05, 10.0, 14.0, headwind_ms=2.0)
+    assert asym["one_motor_remaining_thrust_n"] == 10.0
+    assert asym["one_motor_climb_ms"] == 1.23
+    assert asym["one_motor_climb_gradient_pct"] == 13.1
+    assert asym["one_motor_takeoff_roll_m"] == 15.6
+    # Tailwind does not change climb rate, it flattens the
+    # gradient over the ground and stretches the roll.
+    tail = one_motor_out_estimate(3.05, 14.0, 14.0, headwind_ms=-3.0)
+    assert tail["one_motor_climb_ms"] == 2.37
+    assert tail["one_motor_climb_gradient_pct"] == 16.5
+    assert tail["one_motor_takeoff_roll_m"] == 27.0
+
+
+def test_one_motor_out_edge_cases():
+    from physics import one_motor_out_estimate
+    # Heavy enough and one motor cannot hold height: negative
+    # climb, no gradient, verdict says land ahead.
+    sinking = one_motor_out_estimate(8.0, 14.0, 14.0, headwind_ms=2.0)
+    assert sinking["one_motor_climb_ms"] == -0.67
+    assert sinking["one_motor_climb_gradient_pct"] is None
+    assert "cannot hold height" in sinking["one_motor_verdict"]
+    # No remaining thrust is a glider, no roll invented.
+    dead = one_motor_out_estimate(3.05, 0.0, 14.0, headwind_ms=2.0)
+    assert dead["one_motor_remaining_thrust_n"] == 0.0
+    assert dead["one_motor_climb_ms"] == -1.62
+    assert dead["one_motor_takeoff_roll_m"] is None
+    assert "glider" in dead["one_motor_verdict"]
+    with pytest.raises(ValueError):
+        one_motor_out_estimate(0, 14.0, 14.0)
+    with pytest.raises(ValueError):
+        one_motor_out_estimate(3.05, -1.0, 14.0)
+    with pytest.raises(ValueError):
+        one_motor_out_estimate(3.05, float("nan"), 14.0)

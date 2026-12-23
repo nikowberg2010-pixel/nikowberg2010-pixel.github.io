@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=15
+VERSION=16
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -572,6 +572,79 @@ def two_goal_lead(matrix):
   "home_rescue_from_two_down_pct":pct(home_rescue),
   "away_rescue_from_two_down_pct":pct(away_rescue),
   "label":label}
+def late_swing(xg_h,xg_a):
+ """How much the last 15 minutes can still change the result.
+
+ Half time to full time (v9) splits the match at the break and
+ goal timing (v8) covers the first goal, but neither answers the
+ late question: with 15 minutes left, how often is the match
+ still level, how often does the result category change after
+ minute 75, and how often is that a late equalizer, a late
+ winner from level, or a lead overturned outright. Expected
+ goals are split by time, five sixths before minute 75 and one
+ sixth after, and the two periods are treated as independent
+ Poisson counts, the same constant rate simplification as goal
+ timing. Real matches score more late than early and a leading
+ side often sits back while the trailing side pushes, so this
+ likely understates late swings. No Dixon-Coles or logistic
+ blend here, so its full time split can differ slightly from
+ the headline percentages. No accuracy claim, not betting advice.
+ """
+ if not (math.isfinite(xg_h) and math.isfinite(xg_a)) or xg_h<0 or xg_a<0:
+  raise ValueError('Expected goals must be finite and at or above zero.')
+ def period_matrix(share,cap):
+  m=[[poisson(i,xg_h*share)*poisson(j,xg_a*share)
+      for j in range(cap)] for i in range(cap)]
+  total=sum(sum(r) for r in m)
+  return [[v/total for v in r] for r in m]
+ early=period_matrix(75/90,8)
+ late=period_matrix(15/90,6)
+ state=lambda i,j: 0 if i>j else 1 if i==j else 2
+ at75=[0.0,0.0,0.0]
+ change=equalizer=late_winner=overturned=0.0
+ leader_holds=[0.0,0.0]  # home lead at 75 won, away lead at 75 won
+ goal_after=1.0-late[0][0]
+ for i in range(8):
+  for j in range(8):
+   before=state(i,j); at75[before]+=early[i][j]
+   for k in range(6):
+    for l in range(6):
+     prob=early[i][j]*late[k][l]
+     after=state(i+k,j+l)
+     if after==before:
+      if before==0: leader_holds[0]+=prob
+      elif before==2: leader_holds[1]+=prob
+      continue
+     change+=prob
+     if before!=1 and after==1: equalizer+=prob
+     elif before==1: late_winner+=prob
+     else: overturned+=prob
+ pct=lambda v: round(v*100,1)
+ def hold_pct(side):
+  return pct(leader_holds[side]/at75[side*2]) if at75[side*2]>0 else None
+ home_hold=hold_pct(0); away_hold=hold_pct(1)
+ label=(f"Late swing: at minute 75 the home side leads "
+  f"{pct(at75[0])} percent of the time, it is level "
+  f"{pct(at75[1])} percent, and the away side leads "
+  f"{round(100-pct(at75[0])-pct(at75[1]),1)} percent. The result "
+  f"still changes after minute 75 in {pct(change)} percent of "
+  f"matches: a late equalizer {pct(equalizer)} percent, a late "
+  f"winner from level {pct(late_winner)} percent, and a lead "
+  f"overturned outright {pct(overturned)} percent, with a goal "
+  f"in the last 15 minutes {pct(goal_after)} percent of the "
+  f"time, assuming a constant scoring rate.")
+ return {"home_lead_at_75_pct":pct(at75[0]),
+  "level_at_75_pct":pct(at75[1]),
+  "away_lead_at_75_pct":round(100-pct(at75[0])-pct(at75[1]),1),
+  "goal_after_75_pct":pct(goal_after),
+  "result_changes_after_75_pct":pct(change),
+  "late_equalizer_pct":pct(equalizer),
+  "late_winner_from_level_pct":pct(late_winner),
+  "lead_overturned_after_75_pct":pct(overturned),
+  "leader_at_75_fails_to_win_pct":pct(equalizer+overturned),
+  "home_lead_at_75_holds_pct":home_hold,
+  "away_lead_at_75_holds_pct":away_hold,
+  "label":label}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -615,6 +688,7 @@ def predict(home,away):
  "lead_path":lead_path(matrix),
  "first_goal_conversion":first_goal_conversion(matrix),
  "two_goal_lead":two_goal_lead(matrix),
+ "late_swing":late_swing(xg_h,xg_a),
  "home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
@@ -668,6 +742,7 @@ def home():
   <div class=xg>{p['lead_path']['label']}</div>
   <div class=xg>{p['first_goal_conversion']['label']}</div>
   <div class=xg>{p['two_goal_lead']['label']}</div>
+  <div class=xg>{p['late_swing']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

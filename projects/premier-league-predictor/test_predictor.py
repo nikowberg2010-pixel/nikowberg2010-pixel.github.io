@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 15
+    assert VERSION == 16
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -327,7 +327,7 @@ def test_total_goals_distribution():
 
 def test_result_type_breakdown():
     from app import result_type_breakdown, VERSION
-    assert VERSION == 15
+    assert VERSION == 16
     # Hand built matrix: 2-0 half, 1-1 a quarter, 0-1 a quarter.
     m = [[0.0] * 8 for _ in range(8)]
     m[2][0] = 0.5; m[1][1] = 0.25; m[0][1] = 0.25
@@ -371,7 +371,7 @@ def test_result_type_breakdown():
 
 def test_lead_path():
     from app import lead_path, VERSION
-    assert VERSION == 15
+    assert VERSION == 16
     # Certain 2-1: three goal orders, home home away, home away
     # home, away home home. Only the last has the home side
     # trailing, only the first is wire to wire, and the away side
@@ -420,7 +420,7 @@ def test_lead_path():
 
 def test_first_goal_conversion():
     from app import first_goal_conversion, VERSION
-    assert VERSION == 15
+    assert VERSION == 16
     # Certain 2-1: home scores first in 2 of the 3 goal orders and
     # always wins from there. Away scores first in 1 of 3 and still
     # loses, so the first scorer wins 66.7 percent of the time.
@@ -500,7 +500,7 @@ def test_first_goal_conversion():
 
 def test_two_goal_lead():
     from app import two_goal_lead, VERSION
-    assert VERSION == 15
+    assert VERSION == 16
     # Certain 2-2: six goal orders, and only HHAA ever puts the
     # home side two clear, only AAHH the away side, so each gets
     # two clear 16.7 percent of the time and from there always
@@ -571,3 +571,60 @@ def test_two_goal_lead():
             > weak['if_home_leads_by_two']['win_pct'])
     with pytest.raises(ValueError):
         two_goal_lead([])
+
+
+def test_late_swing():
+    from app import late_swing, VERSION
+    assert VERSION == 16
+    # No expected goals: level at 75 for certain, nothing changes,
+    # and the hold conditionals are None, not invented.
+    zero = late_swing(0, 0)
+    assert zero['level_at_75_pct'] == 100.0
+    assert zero['result_changes_after_75_pct'] == 0.0
+    assert zero['goal_after_75_pct'] == 0.0
+    assert zero['home_lead_at_75_holds_pct'] is None
+    # Equal sides mirror each other, and the three ways the result
+    # can change after 75 partition the total change, with leader
+    # fails to win covering equalizer plus overturned.
+    sym = late_swing(1.4, 1.4)
+    assert abs(sym['home_lead_at_75_pct']
+               - sym['away_lead_at_75_pct']) <= 0.2
+    assert abs(sym['home_lead_at_75_holds_pct']
+               - sym['away_lead_at_75_holds_pct']) <= 0.2
+    parts = (sym['late_equalizer_pct']
+             + sym['late_winner_from_level_pct']
+             + sym['lead_overturned_after_75_pct'])
+    assert abs(parts - sym['result_changes_after_75_pct']) <= 0.2
+    assert abs(sym['leader_at_75_fails_to_win_pct']
+               - sym['late_equalizer_pct']
+               - sym['lead_overturned_after_75_pct']) <= 0.2
+    # A goal in the last 15 minutes under a constant rate is
+    # 1 - exp(-total / 6), here total 2.8 expected goals.
+    import math
+    assert abs(sym['goal_after_75_pct']
+               - (1 - math.exp(-2.8 / 6)) * 100) <= 0.2
+    # Real prediction: the strong home side usually leads at 75
+    # and almost always holds it, the rare away lead at 75 is far
+    # less safe, and a level match at 75 is uncommon. The state
+    # at 75 adds to 100.
+    r = predict('Arsenal', 'Manchester United')
+    g = r['late_swing']
+    total75 = (g['home_lead_at_75_pct'] + g['level_at_75_pct']
+               + g['away_lead_at_75_pct'])
+    assert round(total75, 1) == 100.0
+    assert g['home_lead_at_75_pct'] > g['level_at_75_pct'] \
+        > g['away_lead_at_75_pct']
+    assert (g['home_lead_at_75_holds_pct']
+            > g['away_lead_at_75_holds_pct'])
+    assert g['result_changes_after_75_pct'] < g['goal_after_75_pct']
+    assert 'Late swing' in g['label']
+    assert 'constant scoring rate' in g['label']
+    # A weak home side flips who leads at 75 and who holds it.
+    weak = predict('Crystal Palace', 'Arsenal')['late_swing']
+    assert weak['away_lead_at_75_pct'] > weak['home_lead_at_75_pct']
+    assert (weak['away_lead_at_75_holds_pct']
+            > weak['home_lead_at_75_holds_pct'])
+    with pytest.raises(ValueError):
+        late_swing(-1, 1)
+    with pytest.raises(ValueError):
+        late_swing(float('nan'), 1)

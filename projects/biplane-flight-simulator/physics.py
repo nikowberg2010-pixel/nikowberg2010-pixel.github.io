@@ -701,6 +701,84 @@ def rejected_takeoff_estimate(mass_kg, headwind_ms=0.0, brake_mu=0.20,
     }
 
 
+def one_motor_out_estimate(mass_kg, thrust_left_n, thrust_right_n,
+                           headwind_ms=0.0):
+    """Can it still climb if one motor quits, worst case.
+
+    A twin that loses a motor loses half its thrust and gains a
+    yaw problem, and whether it climbs, holds height, or
+    descends is the question that decides the emergency plan.
+    This assumes the stronger motor is the one that quits, so
+    the weaker motor is what remains, firewalled to full
+    throttle, and runs the same excess power climb at 1.3 x
+    stall and the same takeoff roll average acceleration the
+    main analysis uses, so the numbers agree. Climb gradient
+    is over the ground on the current heading. Estimate only:
+    sea level air, fixed drag polar, simple thrust falloff, no
+    extra drag from the dead propeller, no rudder drag for
+    holding the yaw straight, and no trim change, so a real
+    one motor climb will be a bit worse. If the remaining motor
+    makes no thrust, or cannot overcome rolling friction, no
+    takeoff roll is reported instead of a fake one, and a
+    setup that descends reports no climb gradient.
+    """
+    for name, v in [("mass_kg", mass_kg),
+                    ("thrust_left_n", thrust_left_n),
+                    ("thrust_right_n", thrust_right_n),
+                    ("headwind_ms", headwind_ms)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if thrust_left_n < 0 or thrust_right_n < 0:
+        raise ValueError("motor thrust must be >= 0")
+    weight_n = mass_kg * G
+    remaining_n = min(thrust_left_n, thrust_right_n)
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    v_climb = 1.3 * stall_ms
+    cl = 2 * weight_n / (RHO * v_climb ** 2 * WING_AREA)
+    cd = CD0 + cl ** 2 / (math.pi * ASPECT_RATIO * OSWALD_E)
+    drag_n = 0.5 * RHO * v_climb ** 2 * WING_AREA * cd
+    thrust_at_climb = remaining_n * max(0.0, 1.0 - v_climb / 45.0)
+    climb_ms = (thrust_at_climb - drag_n) * v_climb / weight_n
+    climb_ground_ms = v_climb - headwind_ms
+    if climb_ms <= 0 or climb_ground_ms <= 0.5:
+        gradient_pct = None
+    else:
+        gradient_pct = round(100 * climb_ms / climb_ground_ms, 1)
+    ground_liftoff = max(0.0, 1.15 * stall_ms - headwind_ms)
+    a_avg = (0.82 * remaining_n - MU_ROLL * weight_n) / mass_kg
+    roll_m = ground_liftoff ** 2 / (2 * a_avg) if a_avg > 0 else None
+    if remaining_n <= 0:
+        verdict = ("no motor left in the worst case, it is a glider, "
+                   "land ahead into wind")
+    elif climb_ms <= 0:
+        verdict = ("one motor cannot hold height at this weight, it "
+                   "descends on one motor, plan a landing spot ahead "
+                   "instead of trying to climb away")
+    elif gradient_pct is not None and gradient_pct < 5:
+        verdict = ("barely climbs on one motor, shallow gradient, "
+                   "obstacles are a real risk, lighten the payload "
+                   "or accept a forced landing plan")
+    elif gradient_pct is not None and gradient_pct < 15:
+        verdict = ("climbs on one motor with a modest gradient, "
+                   "fly the climb speed and keep the yaw straight")
+    else:
+        verdict = ("climbs well on one motor at this weight, the "
+                   "yaw toward the dead motor is the main problem, "
+                   "not height")
+    return {
+        "one_motor_remaining_thrust_n": round(remaining_n, 1),
+        "one_motor_thrust_to_weight": round(remaining_n / weight_n, 2),
+        "one_motor_climb_ms": round(climb_ms, 2),
+        "one_motor_climb_gradient_pct": gradient_pct,
+        "one_motor_takeoff_roll_m": (None if roll_m is None
+                                     else round(roll_m, 1)),
+        "one_motor_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
@@ -828,6 +906,11 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     abort = rejected_takeoff_estimate(
         mass, headwind_ms=headwind, brake_mu=landing_brake_mu,
         takeoff_roll_m=roll_m, liftoff_ms=liftoff_ms)
+    # One motor out, worst case: the stronger motor quits and the
+    # weaker one is firewalled, so whether the twin climbs,
+    # holds height, or descends is visible before it happens.
+    one_motor = one_motor_out_estimate(
+        mass, thrust_left_n, thrust_right_n, headwind_ms=headwind)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -879,6 +962,12 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     elif abort["abort_total_distance_m"] is not None and \
             abort["abort_total_distance_m"] >= 80:
         warnings.append(f"Rejected takeoff from liftoff speed needs about {abort['abort_total_distance_m']:.1f} m of field including reaction and braking. Check field length before committing.")
+    if one_motor["one_motor_climb_ms"] <= 0 and \
+            one_motor["one_motor_remaining_thrust_n"] > 0:
+        warnings.append("One motor out at full throttle cannot hold height at this weight. It descends on one motor, plan a landing spot ahead.")
+    elif one_motor["one_motor_climb_gradient_pct"] is not None and \
+            one_motor["one_motor_climb_gradient_pct"] < 5:
+        warnings.append(f"One motor out climb gradient is only about {one_motor['one_motor_climb_gradient_pct']:.1f} percent. Obstacles after a motor failure are a real risk at this weight.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -955,6 +1044,12 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "abort_braking_distance_m": abort["abort_braking_distance_m"],
         "abort_total_distance_m": abort["abort_total_distance_m"],
         "abort_verdict": abort["abort_verdict"],
+        "one_motor_remaining_thrust_n": one_motor["one_motor_remaining_thrust_n"],
+        "one_motor_thrust_to_weight": one_motor["one_motor_thrust_to_weight"],
+        "one_motor_climb_ms": one_motor["one_motor_climb_ms"],
+        "one_motor_climb_gradient_pct": one_motor["one_motor_climb_gradient_pct"],
+        "one_motor_takeoff_roll_m": one_motor["one_motor_takeoff_roll_m"],
+        "one_motor_verdict": one_motor["one_motor_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

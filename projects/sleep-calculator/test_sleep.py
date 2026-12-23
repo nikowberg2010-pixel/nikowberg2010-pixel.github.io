@@ -527,3 +527,54 @@ def test_recovery_pattern_gap_breaks_pair_and_too_few():
     assert recovery['next_night_difference_hours'] is None
     empty=analyze_log([],target_hours=9)['recovery_pattern']
     assert empty['nights']==0 and empty['verdict'] is None
+
+def test_night_to_night_variability_zigzag_week():
+    from app import analyze_log
+    # Changes are +3, -1, -2, +3, -1 and 0 hours. The average
+    # absolute change is 10/6 = 1.67 hours and the median absolute
+    # change is 1.5 hours, even though the week averages fine.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':h}
+          for i,h in enumerate([7,10,9,7,10,9,9])]
+    variability=analyze_log(rows,target_hours=9)[
+        'night_to_night_variability']
+    assert variability['consecutive_pairs']==6
+    assert variability['pairs_skipped_for_missing_dates']==0
+    assert variability['mean_absolute_change_hours']==1.67
+    assert variability['median_absolute_change_hours']==1.5
+    assert variability['largest_increase']=={
+        'from_date':'2026-12-14','to_date':'2026-12-15',
+        'from_hours':7.0,'to_hours':10.0,'change_hours':3.0}
+    assert variability['largest_decrease']=={
+        'from_date':'2026-12-16','to_date':'2026-12-17',
+        'from_hours':9.0,'to_hours':7.0,'change_hours':-2.0}
+    assert variability['percent_changing_an_hour_or_more']==83.3
+    assert variability['percent_within_half_hour']==16.7
+    assert variability['verdict']=='Big night to night swings'
+    assert 'not a medical measure' in variability['note']
+
+def test_night_to_night_variability_steady_gap_and_too_few():
+    from app import analyze_log
+    # Small wiggles around 8.6 hours: changes of 0.2, 0.1, 0.2 and
+    # 0.1 hours average 0.15, so the verdict is steady and every
+    # pair stays within half an hour.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':h}
+          for i,h in enumerate([8.5,8.7,8.6,8.8,8.7])]
+    variability=analyze_log(rows,target_hours=9)[
+        'night_to_night_variability']
+    assert variability['mean_absolute_change_hours']==0.15
+    assert variability['percent_changing_an_hour_or_more']==0.0
+    assert variability['percent_within_half_hour']==100.0
+    assert variability['verdict']=='Steady from night to night'
+    # Dec 15 is missing, so the 7 to 10 hour jump is not a pair.
+    # That leaves only two pairs, under the minimum of three.
+    gapped=[{'date':d,'hours':h} for d,h in
+            [('2026-12-14',7),('2026-12-16',10),
+             ('2026-12-17',9),('2026-12-18',9)]]
+    variability=analyze_log(gapped,target_hours=9)[
+        'night_to_night_variability']
+    assert variability['consecutive_pairs']==2
+    assert variability['pairs_skipped_for_missing_dates']==1
+    assert variability['mean_absolute_change_hours'] is None
+    assert variability['verdict'] is None
+    empty=analyze_log([],target_hours=9)['night_to_night_variability']
+    assert empty['nights']==0 and empty['verdict'] is None

@@ -750,6 +750,78 @@ def _recovery_pattern(recent,target_hours=9):
     return {**base,'next_night_difference_hours':difference,
             'verdict':verdict,'note':note}
 
+def _night_to_night_variability(recent):
+    """How much duration jumps between back to back nights.
+
+    Duration stdev treats the log as a pile of nights and ignores
+    order, so a steady slide and a nightly zigzag can score the
+    same. This looks at successive differences instead: only pairs
+    of consecutive calendar nights count, a missing date breaks the
+    pair, and it reports the average absolute change, the biggest
+    jump up and down with their dates, and how often the change is
+    an hour or more against how often it stays within half an hour.
+    Needs at least 3 consecutive pairs. Descriptive only, a pattern
+    in this log, planning summary only, not a medical measure, and
+    a big swing after a short night can be ordinary catch up.
+    """
+    pairs=[]; skipped_pairs=0
+    for previous,following in zip(recent,recent[1:]):
+        gap=(datetime.strptime(following['date'],'%Y-%m-%d')
+             -datetime.strptime(previous['date'],'%Y-%m-%d')).days
+        if gap!=1:
+            skipped_pairs+=1; continue
+        pairs.append({'from_date':previous['date'],
+                      'to_date':following['date'],
+                      'from_hours':previous['hours'],
+                      'to_hours':following['hours'],
+                      'change_hours':round(
+                          following['hours']-previous['hours'],2)})
+    base={'nights':len(recent),'consecutive_pairs':len(pairs),
+          'pairs_skipped_for_missing_dates':skipped_pairs}
+    if len(pairs)<3:
+        return {**base,'mean_absolute_change_hours':None,
+                'median_absolute_change_hours':None,
+                'largest_increase':None,'largest_decrease':None,
+                'percent_changing_an_hour_or_more':None,
+                'percent_within_half_hour':None,'verdict':None,
+                'note':'Log at least 4 back to back nights to see how '
+                       'much duration jumps from night to night. A '
+                       'missing date breaks a pair. Descriptive only, '
+                       'planning summary only, not a medical measure.'}
+    absolute=sorted(abs(p['change_hours']) for p in pairs)
+    mean_absolute=sum(absolute)/len(absolute)
+    median_absolute=_percentile(absolute,0.5)
+    largest_increase=max(pairs,key=lambda p:p['change_hours'])
+    largest_decrease=min(pairs,key=lambda p:p['change_hours'])
+    hour_or_more=sum(1 for v in absolute if v>=1)
+    within_half=sum(1 for v in absolute if v<=0.5)
+    if mean_absolute<=0.5:
+        verdict='Steady from night to night'
+    elif mean_absolute<=1:
+        verdict='Moderate night to night swings'
+    else:
+        verdict='Big night to night swings'
+    note=(f'Duration changes by {round(mean_absolute,2)} hours on '
+          f'average between back to back nights (median change '
+          f'{round(median_absolute,2)} hours), with '
+          f'{round(100*hour_or_more/len(pairs),1)}% of pairs changing '
+          f'by an hour or more and '
+          f'{round(100*within_half/len(pairs),1)}% staying within '
+          'half an hour. Order matters here, unlike the overall '
+          'duration swing, and a big jump up after a short night can '
+          'be ordinary catch up. Descriptive only, planning summary '
+          'only, not a medical measure.')
+    return {**base,
+            'mean_absolute_change_hours':round(mean_absolute,2),
+            'median_absolute_change_hours':round(median_absolute,2),
+            'largest_increase':largest_increase,
+            'largest_decrease':largest_decrease,
+            'percent_changing_an_hour_or_more':round(
+                100*hour_or_more/len(pairs),1),
+            'percent_within_half_hour':round(
+                100*within_half/len(pairs),1),
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -787,6 +859,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'duration_distribution':_duration_distribution([],target_hours),
                 'target_streaks':_target_streaks([],target_hours),
                 'recovery_pattern':_recovery_pattern([],target_hours),
+                'night_to_night_variability':_night_to_night_variability([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -812,6 +885,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'duration_distribution':_duration_distribution(recent,target_hours),
       'target_streaks':_target_streaks(recent,target_hours),
       'recovery_pattern':_recovery_pattern(recent,target_hours),
+      'night_to_night_variability':_night_to_night_variability(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -890,6 +964,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.duration_distribution&&a.duration_distribution.median_hours!==null?`<p>Sleep duration distribution: <b>${a.duration_distribution.verdict}</b>. Median night <b>${a.duration_distribution.median_hours} hours</b>, middle half from <b>${a.duration_distribution.q1_hours} to ${a.duration_distribution.q3_hours} hours</b> over ${a.duration_distribution.nights} nights. ${a.duration_distribution.bands.map(b=>`${b.label}: ${b.nights} (${b.percent}%)`).join(', ')}.</p><p class="muted">${a.duration_distribution.note}</p>`:`<p class="muted">${a.duration_distribution?a.duration_distribution.note:''}</p>`}
  ${a.target_streaks&&a.target_streaks.longest_meeting_streak!==null?`<p>Target streaks: <b>${a.target_streaks.verdict}</b>. Longest run meeting the ${a.target_streaks.target_hours} hour target is <b>${a.target_streaks.longest_meeting_streak} night(s)</b>${a.target_streaks.longest_meeting_start?` (${a.target_streaks.longest_meeting_start} to ${a.target_streaks.longest_meeting_end})`:''}, longest run under it is <b>${a.target_streaks.longest_under_streak} night(s)</b>${a.target_streaks.longest_under_start?` (${a.target_streaks.longest_under_start} to ${a.target_streaks.longest_under_end})`:''}, and the latest night ends a <b>${a.target_streaks.current_streak_nights} night ${a.target_streaks.current_streak_type} streak</b> from ${a.target_streaks.current_streak_start}.</p><p class="muted">${a.target_streaks.note}</p>`:`<p class="muted">${a.target_streaks?a.target_streaks.note:''}</p>`}
  ${a.recovery_pattern&&a.recovery_pattern.verdict?`<p>Recovery pattern: <b>${a.recovery_pattern.verdict}</b>. After a night under the ${a.recovery_pattern.target_hours} hour target (${a.recovery_pattern.after_under.pairs} pairs), the next night averaged <b>${a.recovery_pattern.after_under.avg_next_hours} hours</b> (${a.recovery_pattern.after_under.avg_change_hours>=0?'+':''}${a.recovery_pattern.after_under.avg_change_hours} hours against the short night, meeting the target ${a.recovery_pattern.after_under.next_meeting_percent}% of the time). After a night meeting the target (${a.recovery_pattern.after_meeting.pairs} pairs), the next night averaged <b>${a.recovery_pattern.after_meeting.avg_next_hours} hours</b>, a difference of ${a.recovery_pattern.next_night_difference_hours} hours.</p><p class="muted">${a.recovery_pattern.note}</p>`:`<p class="muted">${a.recovery_pattern?a.recovery_pattern.note:''}</p>`}
+ ${a.night_to_night_variability&&a.night_to_night_variability.verdict?`<p>Night to night variability: <b>${a.night_to_night_variability.verdict}</b>. Duration changes by <b>${a.night_to_night_variability.mean_absolute_change_hours} hours on average</b> between back to back nights (median ${a.night_to_night_variability.median_absolute_change_hours} hours, ${a.night_to_night_variability.consecutive_pairs} pairs), changing by an hour or more ${a.night_to_night_variability.percent_changing_an_hour_or_more}% of the time and staying within half an hour ${a.night_to_night_variability.percent_within_half_hour}% of the time. Biggest jump up: <b>${a.night_to_night_variability.largest_increase.from_hours} to ${a.night_to_night_variability.largest_increase.to_hours} hours</b> (${a.night_to_night_variability.largest_increase.from_date} to ${a.night_to_night_variability.largest_increase.to_date}). Biggest drop: <b>${a.night_to_night_variability.largest_decrease.from_hours} to ${a.night_to_night_variability.largest_decrease.to_hours} hours</b> (${a.night_to_night_variability.largest_decrease.from_date} to ${a.night_to_night_variability.largest_decrease.to_date}).</p><p class="muted">${a.night_to_night_variability.note}</p>`:`<p class="muted">${a.night_to_night_variability?a.night_to_night_variability.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

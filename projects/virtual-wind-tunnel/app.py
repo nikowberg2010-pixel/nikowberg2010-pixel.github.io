@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 vertical gust response estimate"
+VERSION = "2026-12-23 compressibility correction estimate"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -521,6 +521,63 @@ def gust_response(shape, angle, speed_ms, dynamic_pressure_pa, area_m2, cl):
             "gust_stall_margin_after_deg": round(margin_after, 1),
             "gust_verdict": verdict}
 
+def compressibility_correction(shape, angle, mach, cl, lift_n):
+    """Prandtl-Glauert correction to the incompressible lift.
+
+    The coefficients in this model are incompressible, which is
+    fine at model airplane speeds and quietly wrong as Mach
+    climbs: air piles up and thins over the wing, so pressure
+    differences, and lift at the same angle, grow by about
+    1 over sqrt(1 minus Mach squared). That is the
+    Prandtl-Glauert rule. At Mach 0.15 it adds about 1 percent,
+    at Mach 0.41 about 9.5 percent, at Mach 0.65 about 32
+    percent, so the same jet at the same angle makes notably
+    more lift than the incompressible number claims, and more
+    again at altitude where colder air raises Mach at the same
+    true airspeed. The rule is subsonic only: past Mach 0.8
+    shock waves form, drag rises sharply, and no correction
+    factor rescues incompressible coefficients, so no corrected
+    lift is reported there. Past stall separation breaks the
+    attached flow the rule assumes, so no correction is
+    reported there either. Shapes that make no lift, including
+    the car with its downforce slope, report None instead of a
+    fake correction. Educational estimate, lift only, the drag
+    rise near Mach 1 is not modelled.
+    """
+    for value in (angle, mach, cl, lift_n):
+        if not math.isfinite(value):
+            raise ValueError("Compressibility inputs must be finite.")
+    if mach < 0:
+        raise ValueError("Mach must be at or above zero.")
+    empty = {"compressibility_factor": None,
+             "cl_compressibility_corrected": None,
+             "lift_compressibility_corrected_n": None,
+             "lift_compressibility_increase_pct": None}
+    if shape not in STALL_ANGLES:
+        return {**empty,
+                "compressibility_verdict": "no compressibility readout, this shape makes no lift in this model"}
+    if abs(angle) > STALL_ANGLES[shape]:
+        return {**empty,
+                "compressibility_verdict": "stalled, separated flow breaks the attached flow correction, so no corrected lift is reported"}
+    if mach >= 0.8:
+        return {**empty,
+                "compressibility_verdict": "transonic, shock waves form and the Prandtl-Glauert rule no longer applies, so no corrected lift is reported"}
+    factor = 1.0 / math.sqrt(1.0 - mach * mach)
+    increase_pct = 100 * (factor - 1.0)
+    if increase_pct < 2:
+        verdict = "compressibility is negligible at this Mach, the incompressible lift is fine"
+    elif increase_pct < 10:
+        verdict = "compressibility is starting to matter, real lift runs a few percent above the incompressible number"
+    elif increase_pct < 25:
+        verdict = "compressibility matters, lift at this angle is well above the incompressible number"
+    else:
+        verdict = "strong compressibility effect, approaching the transonic range where this correction stops working"
+    return {"compressibility_factor": round(factor, 3),
+            "cl_compressibility_corrected": round(cl * factor, 3),
+            "lift_compressibility_corrected_n": round(lift_n * factor, 1),
+            "lift_compressibility_increase_pct": round(increase_pct, 1),
+            "compressibility_verdict": verdict}
+
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
@@ -593,7 +650,8 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         **equivalent_flat_plate(drag, q),
         **center_of_pressure(shape, angle, cl),
         **gust_response(shape, angle, speed, q, area, cl),
-        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall. Stall speed margin is sqrt(cl max over cl), the speed ratio above stall at the same weight if current lift equals weight, and it is not reported past stall where cl falls. Equivalent flat plate area is drag divided by dynamic pressure, cd times reference area, the area of a plate with drag coefficient 1.0 held square to the wind that would make the same drag, so it compares whole shapes where cd alone hides size. Center of pressure is 0.25 minus cm_ac over cl as percent of chord, with assumed camber pitching moment coefficients of minus 0.10 for the airfoil and minus 0.05 for the jet about the quarter chord aerodynamic center, so it walks forward as lift rises and is not reported past stall. Gust response assumes a sudden 5 m/s upward gust hitting the whole wing at once, adding atan(gust over speed) degrees of angle and slope times that angle of lift coefficient, so slow flight near stall can be gust stalled with no pilot input.",
+        **compressibility_correction(shape, angle, mach, cl, lift),
+        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall. Stall speed margin is sqrt(cl max over cl), the speed ratio above stall at the same weight if current lift equals weight, and it is not reported past stall where cl falls. Equivalent flat plate area is drag divided by dynamic pressure, cd times reference area, the area of a plate with drag coefficient 1.0 held square to the wind that would make the same drag, so it compares whole shapes where cd alone hides size. Center of pressure is 0.25 minus cm_ac over cl as percent of chord, with assumed camber pitching moment coefficients of minus 0.10 for the airfoil and minus 0.05 for the jet about the quarter chord aerodynamic center, so it walks forward as lift rises and is not reported past stall. Gust response assumes a sudden 5 m/s upward gust hitting the whole wing at once, adding atan(gust over speed) degrees of angle and slope times that angle of lift coefficient, so slow flight near stall can be gust stalled with no pilot input. Compressibility correction is the Prandtl-Glauert factor 1 over sqrt(1 minus Mach squared) applied to lift only, negligible at low Mach and about 32 percent at Mach 0.65, and it is not reported past stall or at Mach 0.8 and above where shock waves break the rule.",
     }
 
 def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
@@ -712,7 +770,7 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Stall speed margin',(result.speed_ratio_vs_stall===null?'n/a':result.speed_ratio_vs_stall+'x stall speed ('+result.speed_margin_pct+'% margin, using '+result.cl_used_pct_of_max+'% of cl max '+result.cl_max+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['Center of pressure',(result.center_of_pressure_pct_chord===null?'n/a':result.center_of_pressure_pct_chord+'% of chord (aerodynamic center 25%, '+result.cp_aft_of_ac_pct_chord+' points aft)')],['5 m/s gust response',(result.gust_delta_angle_deg===null?'n/a':'+'+result.gust_delta_angle_deg+' degrees, +'+result.gust_delta_lift_n+' N lift, stall margin after '+result.gust_stall_margin_after_deg+' degrees')],['Equivalent flat plate area',(result.flat_plate_area_m2===null?'n/a':result.flat_plate_area_m2+' m2 ('+result.flat_plate_area_cm2+' cm2, square about '+result.flat_plate_square_side_cm+' cm a side)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Stall speed margin',(result.speed_ratio_vs_stall===null?'n/a':result.speed_ratio_vs_stall+'x stall speed ('+result.speed_margin_pct+'% margin, using '+result.cl_used_pct_of_max+'% of cl max '+result.cl_max+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['Center of pressure',(result.center_of_pressure_pct_chord===null?'n/a':result.center_of_pressure_pct_chord+'% of chord (aerodynamic center 25%, '+result.cp_aft_of_ac_pct_chord+' points aft)')],['5 m/s gust response',(result.gust_delta_angle_deg===null?'n/a':'+'+result.gust_delta_angle_deg+' degrees, +'+result.gust_delta_lift_n+' N lift, stall margin after '+result.gust_stall_margin_after_deg+' degrees')],['Compressibility corrected lift',(result.lift_compressibility_corrected_n===null?'n/a':result.lift_compressibility_corrected_n+' N (+'+result.lift_compressibility_increase_pct+'%, factor '+result.compressibility_factor+', cl '+result.cl_compressibility_corrected+')')],['Equivalent flat plate area',(result.flat_plate_area_m2===null?'n/a':result.flat_plate_area_m2+' m2 ('+result.flat_plate_area_cm2+' cm2, square about '+result.flat_plate_square_side_cm+' cm a side)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.turn_45_stall_margin_deg!==null&&result.turn_45_stall_margin_deg<0)?'Accelerated stall warning: '+result.turn_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();

@@ -42,8 +42,13 @@ smallest meal also shown across a 6.5 to 10 percent source range
 because the real amount depends on the foods eaten, and compares
 each meal with a rough general reference point of about 2.5 g a
 meal from adult research. That reference is not a requirement and
-not a target proven for teenagers. General information only, not
-medical advice.
+not a target proven for teenagers. It also shows a maintenance
+uncertainty band, an illustrative plus or minus 10 percent on
+the maintenance estimate, with the calorie and carb range that
+would keep the same planned rate across the band and the rate
+today's calories would imply at either end. That band is not a
+confidence interval. General information only, not medical
+advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -57,9 +62,35 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.12.0
+Version: 1.14.0
 
 Changelog:
+- 2026-12-23 (1.14.0): Added a maintenance uncertainty band.
+  Maintenance is estimated, not measured, so an illustrative
+  plus or minus 10 percent band is put on it, with the calorie
+  range that would keep the same surplus or deficit at each
+  end, the carbs that range implies with protein and fat held
+  fixed, and the rate today's calories would imply if
+  maintenance really sat at either end. On the default plan
+  maintenance is estimated at 3172 calories, the band runs
+  2854 to 3489, keeping the planned 0.35 lb a week gain across
+  it takes 3030 to 3660 calories (390 to 548 g carbs), and
+  today's 3349 calories imply about 0.99 lb a week gained at
+  the low end or 0.28 lb a week lost at the high end. The band
+  is an illustration of the size of the guess, not a confidence
+  interval, and the truth can sit outside it. Weigh in trends
+  are how the guess gets corrected. It shows in the results
+  and the CSV export. General information only, not medical
+  advice. Tests: 32 passed.
+- 2026-12-23 (1.13.0): Added isocaloric macro swap options
+  (recorded here after the fact, it shipped in the previous
+  run). Every pairwise protein, carbs and fat trade is priced
+  at unchanged daily calories, with resulting grams, protein
+  per kg and calorie split, and infeasible trades flagged. On
+  the default plan trading 100 kcal of carbs for protein gives
+  183 g protein at 2.52 g per kg, and all 6 options hold 3349
+  calories exactly. General information only, not medical
+  advice.
 - 2026-12-23 (1.12.0): Added a leucine estimate per meal. It
   assumes leucine is about 8 percent of protein, a rough figure
   for mixed animal protein sources, and gives the estimate for
@@ -162,3 +193,4 @@ Dec 23 update: weekly grocery scale readout with weekly totals at 7 times the da
 Dec 23 update: per meal protein target check against about 0.4 g per kg per meal, with the gap for each meal and the extra protein every meal hitting it would take. General information only, not medical advice.
 Dec 23 update: leucine estimate per meal at an assumed 8 percent of protein, with a 6.5 to 10 percent source range and a rough 2.5 g general reference point that is not a requirement. General information only, not medical advice.
 Dec 23 update: isocaloric macro swap options pricing every pairwise protein, carbs and fat trade at unchanged daily calories, with resulting grams, protein per kg and calorie split, and infeasible trades flagged. General information only, not medical advice.
+Dec 23 update: maintenance uncertainty band putting an illustrative plus or minus 10 percent on the maintenance estimate, with the calorie and carb range that keeps the planned rate and the implied rate at either end. Not a confidence interval. General information only, not medical advice.

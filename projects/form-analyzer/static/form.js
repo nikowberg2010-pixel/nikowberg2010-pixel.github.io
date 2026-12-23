@@ -858,6 +858,76 @@ function phaseBalanceTrend(reps) {
     verdict: verdict, label: label };
 }
 
+// Score variability trend across a set (v17). Consistency (v5)
+// gives one score variation number for the whole set and the
+// fatigue trend compares average score early against late, but
+// neither says whether form quality gets erratic late: a set can
+// hold nearly the same average while the last reps swing between
+// clean and sloppy, which is exactly where a CFA style test
+// starts losing reps. This compares the coefficient of variation
+// of rep score in the first half with the second half, reports
+// the average score behind each half, and names the lowest
+// scoring rep. A second half variation at least 10 percentage
+// points higher reads as more variable, at least 10 points lower
+// as steadier. Needs at least 6 scored reps so each half has 3,
+// middle rep of an odd set sits out both halves. The cutoffs are
+// a plain heuristic on the 2D video score, not a CFA judge and
+// not medical advice.
+function scoreVariabilityTrend(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.score === "number" && r.score > 0; });
+  if (rows.length < 6)
+    return { reps: rows.length, firstHalfAvgScore: null,
+      secondHalfAvgScore: null, firstHalfCvPct: null,
+      secondHalfCvPct: null, cvChangePp: null,
+      lowestRep: null, lowestScore: null,
+      verdict: "too-few-reps",
+      label: "Too few scored reps to judge score variability " +
+        "trend, need at least 6 reps" };
+  function stats(list) {
+    var mean = list.reduce(function (a, r) {
+      return a + r.score; }, 0) / list.length;
+    var sd = Math.sqrt(list.reduce(function (a, r) {
+      return a + (r.score - mean) * (r.score - mean);
+    }, 0) / list.length);
+    return { mean: Math.round(mean * 10) / 10,
+             cvPct: Math.round(sd / mean * 1000) / 10 };
+  }
+  var half = Math.floor(rows.length / 2);
+  var first = stats(rows.slice(0, half));
+  var second = stats(rows.slice(rows.length - half));
+  var changePp = Math.round((second.cvPct - first.cvPct) * 10) / 10;
+  var lowest = rows[0];
+  rows.forEach(function (r) {
+    if (r.score < lowest.score) lowest = r; });
+  var lowestRep = typeof lowest.n === "number"
+    ? lowest.n : reps.indexOf(lowest) + 1;
+  var verdict = changePp >= 10 ? "more-variable"
+    : changePp <= -10 ? "steadier" : "holding";
+  var detail = "second half scores vary " + second.cvPct +
+    " percent around their average against " + first.cvPct +
+    " percent in the first half (" +
+    (changePp >= 0 ? "up " + changePp : "down " + Math.abs(changePp)) +
+    " percentage points), average score " + first.mean +
+    " in the first half and " + second.mean +
+    " in the second, rep " + lowestRep +
+    " lowest at " + lowest.score;
+  var label = verdict === "more-variable"
+    ? "Form quality getting more variable as the set goes on, " +
+      detail + ", clean and sloppy reps mixed together usually " +
+      "means the set is past repeatable, rest or end it"
+    : verdict === "steadier"
+      ? "Form quality getting steadier as the set goes on, " +
+        detail + ", you settled into clean reps"
+      : "Form quality variability holding through the set, " + detail;
+  return { reps: rows.length, firstHalfAvgScore: first.mean,
+    secondHalfAvgScore: second.mean, firstHalfCvPct: first.cvPct,
+    secondHalfCvPct: second.cvPct, cvChangePp: changePp,
+    lowestRep: lowestRep, lowestScore: lowest.score,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -877,6 +947,7 @@ function summarizeSet(reps, partials, exercise) {
     descentTrend: descentTrend([]),
     durationVariabilityTrend: durationVariabilityTrend([]),
     phaseBalanceTrend: phaseBalanceTrend([]),
+    scoreVariabilityTrend: scoreVariabilityTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -942,6 +1013,7 @@ function summarizeSet(reps, partials, exercise) {
     descentTrend: descentTrend(reps),
     durationVariabilityTrend: durationVariabilityTrend(reps),
     phaseBalanceTrend: phaseBalanceTrend(reps),
+    scoreVariabilityTrend: scoreVariabilityTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -1119,10 +1191,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             descentTrend: descentTrend,
             durationVariabilityTrend: durationVariabilityTrend,
             phaseBalanceTrend: phaseBalanceTrend,
+            scoreVariabilityTrend: scoreVariabilityTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 16 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 17 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

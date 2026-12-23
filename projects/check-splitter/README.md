@@ -51,6 +51,11 @@ Features:
   sharer's own subtotal that one item is, naming who carries the
   most cents and who carries the heaviest share relative to
   their own order.
+- All in item costs: what each item really cost the table after
+  tax, tip, discount and card surcharge, spreading the grand
+  total across items in proportion to menu totals in exact
+  cents, with the overall markup percent, markup per food
+  dollar, and each sharer's all in share of each item.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -66,9 +71,36 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.12.0
+Version: 1.14.0
 
 Changelog:
+- 2026-12-23 (1.14.0): Added all in item costs. The grand total
+  is spread across the items in proportion to each item total,
+  the same way tax, tip, discount and card surcharge are
+  allocated to people, with leftover cents handed out by largest
+  remainder so the all in item costs add back up to the grand
+  total exactly. Each item shows menu total, all in total,
+  markup amount and percent, and each sharer's all in share in
+  exact cents, plus the overall markup percent and markup per
+  food dollar. On the default check the markup is 25.2 percent
+  (about 0.25 dollars extra per food dollar), so the 9.00 fries
+  cost the table 11.27 all in and the 18.00 pasta 22.53, and
+  the five all in costs add up to the 83.86 grand total. A
+  discount bigger than tax, tip and surcharge combined makes
+  the markup negative, which the readout shows honestly. It is
+  an allocation, not a per item charge from the restaurant,
+  rounding each item separately can put a person a cent from
+  their exact share when item splits are added back up, and it
+  shows in the results and the CSV export. It never changes
+  what anyone owes. Tests: 31 passed.
+- 2026-12-23 (1.13.0): Added a rounding cent audit (recorded
+  here after the fact, it shipped in the previous run). Item
+  splits and the proportional tax, tip, discount and card
+  surcharge allocations are audited per person in fractions of
+  a cent against the exact fractional share. On the default
+  check Niko pays 0.22 cents extra from rounding, Alex saves
+  0.52 cents and Sam pays 0.30 cents extra, and the nets add
+  up to zero. It never changes what anyone owes.
 - 2026-12-23 (1.12.0): Added a largest item burden readout. The
   largest item by total price, quantity included with the first
   one winning a tie, is split with the same exact cent divmod
@@ -161,3 +193,4 @@ Dec 23 update: item sharing concentration splitting each subtotal into solo and 
 Dec 23 update: effective tip rate per person against the group rate, with deviation in percentage points and exact cents, showing how a discount or a tip round up moves the rate actually paid.
 Dec 23 update: largest item burden naming the biggest item on the check, who carries it in exact cents, and how much of each sharer's own subtotal that one item is.
 Dec 23 update: rounding cent audit showing, per person in fractions of a cent, how item splits and the proportional tax, tip, discount and card surcharge allocations rounded against the exact fractional share, with nets adding up to zero.
+Dec 23 update: all in item costs spreading the grand total across items in exact cents, so the 9 dollar fries show as 11.27 after tax and tip at a 25.2 percent markup on the default check. It is an allocation in proportion to menu totals, not a per item charge from the restaurant.

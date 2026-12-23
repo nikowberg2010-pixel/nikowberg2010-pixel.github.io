@@ -1262,6 +1262,83 @@
       verdict: verdict, label: label };
   }
 
+// Letter confidence trend across a word (v17). Ambiguity (v5)
+  // flags a close call on one letter and pace (v7) says how fast
+  // letters are coming, but neither says whether the recognizer
+  // is getting less sure as the word goes on, which is what
+  // rushing the tail of a word looks like: early letters drawn
+  // carefully, later ones scribbled. This fits a line through
+  // the top guess confidence of each letter, in drawing order,
+  // and reports the fitted change across the word in percentage
+  // points, the mean confidence, and the weakest letter. A
+  // fitted drop of 20 points or more earns a falling callout, a
+  // rise of 20 or more a rising one. Input is the letters list
+  // from recognizeWord (top guesses per letter) or plain
+  // confidence numbers from 0 to 1. Needs at least 4 letters.
+  // Template confidence is a relative match score, not a
+  // calibrated probability, and a naturally hard letter like Q
+  // reads lower without anything being wrong. The cutoffs are a
+  // heuristic, not a measured accuracy score.
+  function letterConfidenceTrend(letters) {
+    var confidences = (Array.isArray(letters) ? letters : [])
+      .map(function (entry) {
+        if (typeof entry === "number") return entry;
+        if (Array.isArray(entry) && entry.length &&
+            typeof entry[0].confidence === "number")
+          return entry[0].confidence;
+        if (entry && typeof entry.confidence === "number")
+          return entry.confidence;
+        return NaN;
+      }).filter(function (c) {
+        return isFinite(c) && c >= 0 && c <= 1; });
+    if (confidences.length < 4)
+      return { letters: confidences.length, meanConfidencePct: null,
+        fittedChangePp: null, weakestLetter: null,
+        weakestConfidencePct: null, verdict: "too few letters",
+        label: "Write at least 4 letters before letter " +
+          "confidence trend can be judged." };
+    var n = confidences.length;
+    var meanX = (n - 1) / 2;
+    var meanY = confidences.reduce(function (a, c) {
+      return a + c; }, 0) / n;
+    var num = 0, den = 0;
+    confidences.forEach(function (c, i) {
+      num += (i - meanX) * (c - meanY);
+      den += (i - meanX) * (i - meanX);
+    });
+    var fittedChangePp = Math.round(num / den * (n - 1) * 1000) / 10;
+    var weakestLetter = 1;
+    confidences.forEach(function (c, i) {
+      if (c < confidences[weakestLetter - 1]) weakestLetter = i + 1;
+    });
+    var meanPct = Math.round(meanY * 1000) / 10;
+    var weakestPct = Math.round(confidences[weakestLetter - 1] * 1000) / 10;
+    var verdict = fittedChangePp <= -20 ? "confidence falling"
+      : fittedChangePp >= 20 ? "confidence rising"
+      : "confidence steady";
+    var label = verdict === "confidence falling"
+      ? "The recognizer is getting less sure as the word goes " +
+        "on, top guess confidence falling about " +
+        Math.abs(fittedChangePp) + " points across " + n +
+        " letters, weakest at letter " + weakestLetter + " (" +
+        weakestPct + " percent). Slow down on the tail of the " +
+        "word and keep the last letters as clear as the first. " +
+        "Heuristic, not an accuracy score."
+      : verdict === "confidence rising"
+        ? "The recognizer is getting more sure as the word goes " +
+          "on, top guess confidence rising about " +
+          fittedChangePp + " points across " + n + " letters."
+        : "Letter confidence looks steady, top guesses average " +
+          meanPct + " percent across " + n + " letters, weakest " +
+          "at letter " + weakestLetter + " (" + weakestPct +
+          " percent).";
+    return { letters: n, meanConfidencePct: meanPct,
+      fittedChangePp: fittedChangePp,
+      weakestLetter: weakestLetter,
+      weakestConfidencePct: weakestPct,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1591,11 +1668,12 @@
     letterAspectTrend: letterAspectTrend,
     letterSpacingVariability: letterSpacingVariability,
     letterAspectVariability: letterAspectVariability,
+    letterConfidenceTrend: letterConfidenceTrend,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 16
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 17
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);
