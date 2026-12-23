@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 13
+    assert result["version"] == 14
     assert result["pass_metrics"]["completed"] == 1
     assert result["pass_metrics"]["completion_pct"] == 100.0
 
@@ -54,3 +54,36 @@ def test_library_summary_trend_needs_two_games():
     assert [g["created"] for g in lib["games"]] == [1, 2]
     assert lib["trend_first_to_latest"]["pass_completion_pct_change"] == 25.0
     assert lib["trend_first_to_latest"]["total_distance_m_change"] == 60.0
+
+
+from app import possession_sequences
+
+def _seq_event(sender, receiver, t0, outcome="completed", team=0, x0=10, x1=30):
+    return {"t_start": t0, "t_end": t0 + 1.0, "from": sender, "to": receiver,
+            "outcome": outcome, "from_team": team, "to_team": team,
+            "path": [{"t": t0, "ball": [x0, 10]}, {"t": t0 + 1.0, "ball": [x1, 10]}]}
+
+def test_possession_sequences_chain_completed_passes():
+    events = [_seq_event(1, 2, 0, x0=10, x1=30), _seq_event(2, 3, 3, x0=30, x1=55),
+              _seq_event(3, 4, 6, x0=55, x1=70)]
+    out = possession_sequences(events)
+    assert out["sequence_count"] == 1 and out["longest_passes"] == 3
+    assert out["avg_passes_per_sequence"] == 3.0 and out["single_pass_sequences"] == 0
+    seq = out["sequences"][0]
+    assert seq["players"] == [1, 2, 3, 4] and seq["net_x_change_m"] == 60.0
+    assert seq["duration_s"] == 7.0
+
+def test_possession_sequences_break_on_turnover_gap_and_sender():
+    events = [_seq_event(1, 2, 0),
+              _seq_event(2, 9, 3, outcome="intercepted"),
+              _seq_event(9, 8, 5, team=1),
+              _seq_event(8, 7, 40, team=1),
+              _seq_event(5, 6, 45, team=1)]
+    out = possession_sequences(events)
+    # Chain 1: single completed pass, then interception breaks it.
+    # Chain 2: 9 to 8, then a 34 s gap breaks it, then 8 to 7 alone,
+    # then 5 to 6 is a new sender, not the receiver, so it stands alone.
+    assert out["sequence_count"] == 4 and out["longest_passes"] == 1
+    assert out["single_pass_sequences"] == 4
+    assert possession_sequences([])["avg_passes_per_sequence"] is None
+    assert possession_sequences([_seq_event(1, 2, 0, outcome="unknown")])["sequence_count"] == 0

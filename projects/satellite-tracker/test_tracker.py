@@ -53,3 +53,32 @@ def test_passes_carry_rise_peak_set_directions(monkeypatch):
     # It rises in the west half of the sky and sets in the east half.
     assert p['start_direction']['azimuth_deg']>180
     assert p['end_direction']['azimuth_deg']<180
+
+def test_slant_range_overhead_horizon_and_antipode():
+    import app
+    obs=(38.8943,-77.4311)
+    # Overhead, distance from you is just the altitude.
+    assert app.slant_range_km({'lat':obs[0],'lon':obs[1],'alt_km':420},*obs)==420.0
+    # A satellite on your horizon (about 20 degrees of central angle for
+    # ISS altitude) is well over twice as far away as one overhead.
+    horizon=app.slant_range_km({'lat':obs[0]+20,'lon':obs[1],'alt_km':420},*obs)
+    assert 2000 < horizon < 2600
+    assert app.elevation({'lat':obs[0]+20,'lon':obs[1],'alt_km':420},*obs) > -5
+    # Antipode is roughly an Earth diameter plus altitude away.
+    far=app.slant_range_km({'lat':-obs[0],'lon':102.5689,'alt_km':420},*obs)
+    assert 12500 < far < 13500
+
+def test_current_and_passes_carry_slant_range(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-95+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['slant_range_km']>420
+    assert result['passes']
+    peak=result['passes'][0]['peak_slant_range_km']
+    # Closest approach in a good pass is nearer than the horizon distance.
+    assert 420 <= peak < 2000

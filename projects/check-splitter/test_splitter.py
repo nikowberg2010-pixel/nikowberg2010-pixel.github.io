@@ -43,3 +43,30 @@ def test_round_up_tip_exact_dollar_and_invalid_step():
     with pytest.raises(ValueError):
         split_bill({'people':['A','B'],'tip_round_up_dollars':2,
                     'items':[{'name':'x','price':50,'shared_by':['A','B']}]})
+
+def test_multiple_payers_settle_with_few_payments():
+    # Three people, 30 dollars each owed. A paid 60, B paid 30, C paid 0.
+    result=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'payments_made':{'A':60,'B':30},
+      'items':[{'name':'x','price':90,'shared_by':['A','B','C']}]})
+    assert result['payers']==['A','B']
+    assert [p['paid'] for p in result['people']]==[60.0,30.0,0]
+    assert [p['balance'] for p in result['people']]==[30.0,0,-30.0]
+    # One payment settles everyone, not a payment to each payer.
+    assert result['payments']==[{'from':'C','to':'A','amount':30.0}]
+
+def test_multiple_payers_partial_and_mismatch():
+    import pytest
+    base={'people':['A','B','C'],'tax':0,'tip_percent':0,
+          'items':[{'name':'x','price':90,'shared_by':['A','B','C']}]}
+    # A overpaid by 20, B overpaid by 10, C owes 30: two payments.
+    result=split_bill({**base,'payments_made':{'A':50,'B':40}})
+    assert sorted((p['from'],p['to'],p['amount']) for p in result['payments'])==[
+        ('C','A',20.0),('C','B',10.0)]
+    # Payments that do not add up to the total are rejected, not fudged.
+    with pytest.raises(ValueError):
+        split_bill({**base,'payments_made':{'A':50,'B':30}})
+    with pytest.raises(ValueError):
+        split_bill({**base,'payments_made':{'Zed':90}})
+    with pytest.raises(ValueError):
+        split_bill({**base,'payments_made':{'A':100,'B':-10}})

@@ -7,7 +7,7 @@ replay, heatmaps, player stats, team stats, manual event tagging, saved
 analyses, and CSV export.
 
 Run on Windows by double clicking run_windows.bat, then open
-http://127.0.0.1:5000. See README_V12.txt for the v12 upgrade steps.
+http://127.0.0.1:5000. See README_V14.txt for the v14 upgrade steps.
 
 Distance, speed, space control, and possession are estimates. Possession
 means the nearest tracked player was within 4 m of the detected ball, so
@@ -29,3 +29,17 @@ first to latest trend when at least two exist, and CSV export includes
 pass rows. Track ids are per clip, so the library never claims the
 same track id is the same person across games. Synthetic tests only,
 no real footage result is claimed for v13.
+
+## Version 14, 2026-12-23
+
+Possession sequences. Completed passes are now chained into sequences:
+a sequence continues only when the receiver makes the next completed
+pass for the same team within 12 seconds. An interception, an unknown
+outcome, a different sender, or a longer gap ends it, so chains are
+never stitched across a turnover or a stoppage. Each result carries
+possession_sequences with sequence count, longest chain, average
+passes per sequence, single pass sequences, and per sequence team,
+passes, players involved, duration, and signed net x change. CSV
+export includes possession sequence rows. Net x change is signed pitch
+x only, because attacking direction is not known. Synthetic tests
+only, no real footage result is claimed for v14. See README_V14.txt.

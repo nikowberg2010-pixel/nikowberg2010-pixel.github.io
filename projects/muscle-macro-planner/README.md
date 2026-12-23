@@ -4,7 +4,10 @@ Estimate daily calories, protein, carbs and fat for lean muscle gain.
 Uses Mifflin St Jeor for resting metabolism, an activity multiplier for
 maintenance calories, and a modest surplus based on the chosen gain rate.
 Optional weigh in entries let it compare your real weekly trend with the
-planned rate and suggest a capped calorie adjustment.
+planned rate and suggest a capped calorie adjustment. Set your training
+days per week and it also gives training day and rest day targets that keep
+the same weekly average, with protein and fat steady and carbs carrying the
+difference.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -18,9 +21,14 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.1.0
+Version: 1.2.0
 
 Changelog:
+- 2026-12-23 (1.2.0): Added training day and rest day targets based on
+  training days per week. The two days sit 400 calories apart around the
+  daily target so the weekly average stays the same, protein and fat do not
+  change, and carbs absorb the difference. Planning estimate only, not
+  medical advice.
 - 2026-12-23 (1.1.0): Added weigh in trend adjustment. With 3 or more weigh
   ins spanning 14 days, the app fits your weekly rate, compares it with the
   planned rate, and suggests a calorie change capped at 300 a day. Planning

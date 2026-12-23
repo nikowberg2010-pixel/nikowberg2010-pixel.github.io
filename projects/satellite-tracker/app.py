@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 pass compass directions'
+VERSION='2026-12-23 slant range'
 COMPASS_POINTS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']
 
 def azimuth_deg(pos,obs_lat,obs_lon):
@@ -75,6 +75,16 @@ def direction(pos,obs_lat,obs_lon):
     az=azimuth_deg(pos,obs_lat,obs_lon)
     return {'azimuth_deg':az,'compass':compass_point(az)}
 
+def slant_range_km(pos,obs_lat,obs_lon):
+    """Straight line distance from observer to satellite, in km, on the
+    same spherical Earth model as elevation. Overhead it equals the
+    altitude; near the horizon it is several times the altitude, which is
+    why a low pass looks dimmer and moves slower across the sky."""
+    lat1,lon1,lat2,lon2=map(math.radians,[obs_lat,obs_lon,pos['lat'],pos['lon']])
+    central=math.acos(max(-1,min(1,math.sin(lat1)*math.sin(lat2)+math.cos(lat1)*math.cos(lat2)*math.cos(lon2-lon1))))
+    re=6371; rs=re+pos['alt_km']
+    return round(math.sqrt(re*re+rs*rs-2*re*rs*math.cos(central)),1)
+
 def elevation(pos,obs_lat,obs_lon):
     lat1,lon1,lat2,lon2=map(math.radians,[obs_lat,obs_lon,pos['lat'],pos['lon']])
     central=math.acos(max(-1,min(1,math.sin(lat1)*math.sin(lat2)+math.cos(lat1)*math.cos(lat2)*math.cos(lon2-lon1))))
@@ -90,12 +100,14 @@ def track(name,obs_lat,obs_lon):
     line1,line2,source=fetch_tle(norad)
     sat=Satrec.twoline2rv(line1,line2); now=datetime.now(timezone.utc)
     current=position(sat,now); current['elevation_deg']=round(elevation(current,obs_lat,obs_lon),1)
+    current['slant_range_km']=slant_range_km(current,obs_lat,obs_lon)
     current.update(direction(current,obs_lat,obs_lon))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
         # rises above 10 degrees, where it peaks, and where it sets.
         return {'start':p['start'].isoformat(),'end':end_dt.isoformat(),
                 'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
+                'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
                 'start_direction':direction(p['start_pos'],obs_lat,obs_lon),
                 'peak_direction':direction(p['max_pos'],obs_lat,obs_lon),
                 'end_direction':direction(end_pos,obs_lat,obs_lon)}
@@ -150,9 +162,9 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)']]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km']]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

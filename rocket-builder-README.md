@@ -1,0 +1,21 @@
+# Rocket Builder
+
+A single file browser mini game in `rocket-builder.html`. Pick a nose,
+body, material, engine, fins and control system, check the flight
+computer numbers, then launch and steer. Physics includes gravity, air
+drag that thins with altitude, fuel burning off, and the rocket
+equation. Numbers are game scale so a flight fits in about a minute.
+
+Open `rocket-builder.html` in a browser to play. Headless tests for the
+flight computer math live in `rocket-builder.test.js` and run with
+`node rocket-builder.test.js`.
+
+Changelog:
+- 2026-12-23 max-Q: flight computer now predicts peak dynamic pressure
+  (max-Q) and the altitude where it hits during the ascent estimate, and
+  warns above 60 kPa, with an extreme warning above 100 kPa. Real rockets
+  throttle down around max-Q so the airframe is not crushed. The Speed
+  demon preset peaks near 142 kPa; Balanced near 42 kPa.
+- 2026-12-23 landing estimate: flight computer predicts parachute landing
+  speed from dry mass and warns before launch if even a parachute landing
+  will be hard or a crash.

@@ -40,3 +40,28 @@ def test_plan_includes_trend_from_weigh_ins():
                  'weigh_ins':_weigh_ins([160.0,160.1,159.9,160.0])})
     assert result['trend']['status']=='too_slow'
     assert result['trend']['suggested_calories']==result['calories']+200
+
+def test_training_and_rest_day_targets_keep_weekly_average():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,
+          'activity':'athlete','gain_rate_lb_week':0.35,'meals':4}
+    result=plan({**base,'training_days_per_week':5})
+    assert result['training_day']['calories']>result['calories']>result['rest_day']['calories']
+    # Protein and fat stay put, carbs carry the difference.
+    assert result['training_day']['protein_g']==result['rest_day']['protein_g']==result['protein_g']
+    assert result['training_day']['fat_g']==result['rest_day']['fat_g']==result['fat_g']
+    assert result['training_day']['carbs_g']>result['rest_day']['carbs_g']
+    # Weekly average matches the daily target within rounding to tens.
+    assert abs(result['weekly_average_calories']-result['calories'])<=5
+
+def test_training_days_edges_and_invalid():
+    import pytest
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,
+          'activity':'athlete','meals':4}
+    every=plan({**base,'training_days_per_week':7})
+    assert every['training_day']['calories']==every['rest_day']['calories']==every['calories']
+    none=plan({**base,'training_days_per_week':0})
+    assert none['training_day']['calories']==none['rest_day']['calories']==none['calories']
+    with pytest.raises(ValueError):
+        plan({**base,'training_days_per_week':8})
+    with pytest.raises(ValueError):
+        plan({**base,'training_days_per_week':2.5})

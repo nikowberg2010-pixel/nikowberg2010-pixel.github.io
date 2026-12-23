@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 landing safety'
+VERSION = '2026-12-23 wind drift'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -20,8 +20,10 @@ def landing_assessment(landing_speed_ms, parachute_area):
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
     # used to accelerate the rocket to billions of metres).
-    for key in ('dry_mass','prop_mass','thrust','burn_time','diameter','cd','angle','parachute_cd','parachute_area'):
+    p={**p,'wind_speed_ms':p.get('wind_speed_ms',0)}
+    for key in ('dry_mass','prop_mass','thrust','burn_time','diameter','cd','angle','parachute_cd','parachute_area','wind_speed_ms'):
         if not math.isfinite(p[key]): raise ValueError(f'{key} must be a finite number.')
+    if not -20<=p['wind_speed_ms']<=20: raise ValueError('Wind speed must be between -20 and 20 m/s (negative blows back toward the pad).')
     if p['dry_mass']<=0: raise ValueError('Dry mass must be above zero.')
     if p['prop_mass']<0 or p['thrust']<0 or p['cd']<0 or p['parachute_cd']<0 or p['parachute_area']<0:
         raise ValueError('Propellant, thrust, drag and parachute values cannot be negative.')
@@ -30,20 +32,26 @@ def simulate(p):
     if not 45<=p['angle']<=90: raise ValueError('Launch angle must be between 45 and 90 degrees from horizontal, like a launch rail.')
     if p['thrust']>5000 or p['dry_mass']+p['prop_mass']>100 or p['diameter']>2: raise ValueError('That is outside model rocket scale for this simulator.')
     dt=0.02; t=x=y=vx=vy=0.0; angle=math.radians(p['angle']); mass=p['dry_mass']+p['prop_mass']
-    rows=[]; apogee=max_speed=0; phase='powered'; landing_speed=None
+    rows=[]; apogee=max_speed=0; phase='powered'; landing_speed=None; landing_vertical=None; descent_start_x=None
     while t < 300:
         # No propellant means no thrust, however long the burn time says.
         thrust=p['thrust'] if (t < p['burn_time'] and p['prop_mass']>0) else 0
         if thrust==0 and phase=='powered': phase='coast'
-        if vy<0 and y>1: phase='descent'
-        speed=math.hypot(vx,vy); area=math.pi*(p['diameter']/2)**2
+        if vy<0 and y>1:
+            if phase!='descent': descent_start_x=x
+            phase='descent'
+        # Drag acts on velocity relative to the moving air, so a steady
+        # horizontal wind pushes the rocket downwind, most visibly during
+        # the slow parachute descent. Positive wind blows toward +x.
+        rel_vx=vx-p['wind_speed_ms']; speed=math.hypot(vx,vy)
+        rel_speed=math.hypot(rel_vx,vy); area=math.pi*(p['diameter']/2)**2
         rho=1.225*math.exp(-max(y,0)/8500)
         cd=p['cd'] if phase!='descent' else p['parachute_cd']
         ref_area=area if phase!='descent' else p['parachute_area']
-        drag=0.5*rho*speed*speed*cd*ref_area
-        ux,uy=(vx/speed,vy/speed) if speed>0.1 else (math.cos(angle),math.sin(angle))
+        drag=0.5*rho*rel_speed*rel_speed*cd*ref_area
+        ux,uy=(rel_vx/rel_speed,vy/rel_speed) if rel_speed>0.1 else (math.cos(angle),math.sin(angle))
         # Thrust follows launch direction early, then velocity direction.
-        tx,ty=(math.cos(angle),math.sin(angle)) if speed<20 else (ux,uy)
+        tx,ty=(math.cos(angle),math.sin(angle)) if speed<20 else (vx/speed,vy/speed)
         ax=(thrust*tx-drag*ux)/mass; ay=(thrust*ty-drag*uy)/mass-9.81
         vx+=ax*dt; vy+=ay*dt; x+=vx*dt; y=max(0,y+vy*dt); t+=dt
         if t<p['burn_time'] and p['prop_mass']>0: mass=max(p['dry_mass'],mass-p['prop_mass']/p['burn_time']*dt)
@@ -56,7 +64,7 @@ def simulate(p):
         if len(rows)==0 or t-rows[-1]['t']>=0.1:
             rows.append({'t':round(t,2),'x':round(x,2),'y':round(y,2),'vx':round(vx,2),'vy':round(vy,2),'speed':round(speed,2),'phase':phase})
         if t>1 and y<=0 and vy<0:
-            landing_speed=math.hypot(vx,vy)
+            landing_speed=math.hypot(vx,vy); landing_vertical=abs(vy)
             rows.append({'t':round(t,2),'x':round(x,2),'y':0,'vx':round(vx,2),'vy':round(vy,2),'speed':round(landing_speed,2),'phase':'landed'})
             break
     # Predicted parachute terminal velocity at sea level air density, so a
@@ -68,11 +76,19 @@ def simulate(p):
       'max_speed_kmh':round(max_speed*3.6),'flight_time_s':round(t,1),'range_m':round(x,1),
       'landing_speed_ms':round(landing_speed,1) if landing_speed is not None else None,
       'parachute_terminal_ms':round(chute_terminal,1) if chute_terminal is not None else None,
-      'landing_verdict':landing_assessment(landing_speed,p['parachute_area']),
+      'landing_vertical_ms':round(landing_vertical,1) if landing_vertical is not None else None,
+      # Verdict judges vertical descent rate, the part a bigger parachute
+      # fixes. Horizontal touchdown speed in wind is reported above as
+      # total landing speed and cannot be fixed by a bigger canopy.
+      'landing_verdict':landing_assessment(landing_vertical,p['parachute_area']),
+      'wind_speed_ms':p['wind_speed_ms'],
+      # How far sideways the rocket travels from apogee descent start to
+      # touchdown. With wind this is the recovery walk downwind.
+      'descent_drift_m':round(x-descent_start_x,1) if descent_start_x is not None and landing_speed is not None else None,
       'thrust_to_weight':round(p['thrust']/((p['dry_mass']+p['prop_mass'])*9.81),2)}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
-          'angle':88,'parachute_cd':1.4,'parachute_area':0.12}
+          'angle':88,'parachute_cd':1.4,'parachute_area':0.12,'wind_speed_ms':0}
 @app.get('/')
 def index(): return HTML
 @app.post('/api/simulate')
@@ -97,16 +113,16 @@ HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="wid
 <style>body{font-family:Arial;background:#0d1512;color:#eef5ef;margin:0}main{max-width:1100px;margin:auto;padding:20px}.card{background:#16241c;border:1px solid #2b4636;border-radius:14px;padding:16px;margin:14px 0}
 .grid{display:grid;grid-template-columns:320px 1fr;gap:14px}@media(max-width:800px){.grid{grid-template-columns:1fr}}label{display:block;margin:10px 0}input{width:100%;padding:9px;border-radius:8px}
 button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer}canvas{width:100%;background:#08110d;border-radius:10px}.stat{font-size:28px;font-weight:800}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}</style>
-<main><h1>Rocket Flight Simulator</h1><p>Change the rocket, launch it, and see apogee, speed, range and the flight path. The model includes thrust, gravity, air density changing with altitude, drag and parachute descent.</p>
+<main><h1>Rocket Flight Simulator</h1><p>Change the rocket, launch it, and see apogee, speed, range and the flight path. The model includes thrust, gravity, air density changing with altitude, drag, steady wind drift and parachute descent.</p>
 <div class="grid"><section class="card"><h2>Rocket settings</h2><div id="fields"></div><button onclick="run()">Launch simulation</button> <button onclick="exportCsv()">Export CSV</button><p id="err"></p></section>
 <section class="card"><h2>Flight path</h2><canvas id="chart" width="900" height="560"></canvas><div class="cards" id="stats"></div></section></div></main>
 <script>
-const defaults={dry_mass:['Dry mass kg',0.45],prop_mass:['Propellant mass kg',0.08],thrust:['Average thrust N',28],burn_time:['Burn time s',1.6],diameter:['Body diameter m',0.066],cd:['Drag coefficient',0.55],angle:['Launch angle degrees',88],parachute_cd:['Parachute drag coefficient',1.4],parachute_area:['Parachute area m2',0.12]};
+const defaults={dry_mass:['Dry mass kg',0.45],prop_mass:['Propellant mass kg',0.08],thrust:['Average thrust N',28],burn_time:['Burn time s',1.6],diameter:['Body diameter m',0.066],cd:['Drag coefficient',0.55],angle:['Launch angle degrees',88],parachute_cd:['Parachute drag coefficient',1.4],parachute_area:['Parachute area m2',0.12],wind_speed_ms:['Wind speed m/s (negative blows back)',0]};
 let result=null;document.getElementById('fields').innerHTML=Object.entries(defaults).map(([k,[label,v]])=>`<label>${label}<input id="${k}" type="number" step="any" value="${v}"></label>`).join('');
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

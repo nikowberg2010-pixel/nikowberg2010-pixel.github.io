@@ -32,3 +32,22 @@ def test_landing_speed_and_verdict_reported():
     assert none['landing_verdict']=='unsafe, no parachute area'
     assert landing_assessment(5,0.12)=='safe landing speed'
     assert landing_assessment(8.1,0.12).startswith('unsafe')
+
+def test_wind_drifts_descent_downwind():
+    calm=simulate(DEFAULTS)['summary']
+    downwind=simulate({**DEFAULTS,'wind_speed_ms':8})['summary']
+    upwind=simulate({**DEFAULTS,'wind_speed_ms':-8})['summary']
+    # Calm default is unchanged, so the portfolio claim still holds.
+    assert calm['apogee_m']==215.5 and abs(calm['descent_drift_m'])<10
+    # A steady wind carries the parachute descent hundreds of metres,
+    # in the direction the wind blows, for recovery planning.
+    assert downwind['descent_drift_m']>200 and downwind['range_m']>calm['range_m']+200
+    assert upwind['descent_drift_m']<-200 and upwind['range_m']<calm['range_m']-200
+    # Verdict judges vertical descent rate, which wind barely changes,
+    # even though total touchdown ground speed rises with wind.
+    assert downwind['landing_speed_ms']>calm['landing_speed_ms']+3
+    assert abs(downwind['landing_vertical_ms']-calm['landing_vertical_ms'])<0.5
+    assert downwind['landing_verdict']==calm['landing_verdict']
+    import pytest
+    with pytest.raises(ValueError):
+        simulate({**DEFAULTS,'wind_speed_ms':25})

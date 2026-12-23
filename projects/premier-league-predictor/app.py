@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=2
+VERSION=3
 # pos, played, W,D,L, GF, GA, points after Matchweek 15
 TEAMS={
 "Arsenal":(1,15,10,4,1,25,12,34),"Manchester City":(2,15,8,4,3,30,20,28),"Brighton":(3,15,8,3,4,28,11,27),
@@ -28,6 +28,23 @@ def features(name):
  return {"team":name,"position":pos,"played":p,"wins":w,"draws":d,"losses":l,"goals_for":gf,"goals_against":ga,"points":pts,
  "elo":round(elo),"attack":round((gf/p)/LEAGUE_AVG,3),"defence_weakness":round((ga/p)/LEAGUE_AVG,3),"form_points_per_game":round(pts/p,2)}
 def poisson(k,lam): return math.exp(-lam)*lam**k/math.factorial(k)
+def dixon_coles_adjust(matrix,xg_h,xg_a,rho=-0.08):
+ """Dixon-Coles low score correction to the independent Poisson matrix.
+
+ Independent Poisson undercounts 0-0 and 1-1 and overcounts 1-0 and
+ 0-1, because goals in a real match are not fully independent. The tau
+ factors below shift a little probability from the one goal wins to
+ the low draws. rho is the classic hand picked value near -0.08, not
+ fitted to this snapshot, so this is a modelling correction, not a
+ backtested accuracy claim. The matrix is renormalized afterwards.
+ """
+ out=[row[:] for row in matrix]
+ if len(out)>=2 and len(out[0])>=2:
+  tau={(0,0):1-xg_h*xg_a*rho,(0,1):1+xg_h*rho,(1,0):1+xg_a*rho,(1,1):1-rho}
+  for (i,j),factor in tau.items():
+   out[i][j]*=max(0.05,factor)
+ total=sum(sum(r) for r in out)
+ return [[v/total for v in r] for r in out] if total>0 else out
 def goal_markets(matrix):
  """Derived markets from the normalized scoreline matrix.
 
@@ -58,6 +75,7 @@ def predict(home,away):
  xg_h=max(.3,min(3.5,xg_h)); xg_a=max(.3,min(3.5,xg_a))
  matrix=[[poisson(i,xg_h)*poisson(j,xg_a) for j in range(8)] for i in range(8)]
  total=sum(sum(r) for r in matrix); matrix=[[v/total for v in r] for r in matrix]
+ matrix=dixon_coles_adjust(matrix,xg_h,xg_a)
  ph=sum(matrix[i][j] for i in range(8) for j in range(8) if i>j)
  pd=sum(matrix[i][i] for i in range(8)); pa=1-ph-pd
  # Logistic blend with manually specified weights. Not trained calibration:
@@ -90,7 +108,7 @@ def all_predictions():
  stale=bool(fx) and max(k[:10] for k,h,a in fx)<today
  if stale: source+=" These fixtures are in the past. Snapshot predictions only, not upcoming matches."
  return {"source":source,"snapshot_date":SNAPSHOT_DATE,"live_fixtures":live,"fixtures_in_past":stale,
-  "model":"Elo plus attack and defence ratings, home advantage, Poisson goal model, logistic blend. Team stats are the Dec 15, 2026 snapshot even when fixtures are live, so predictions get staler every week. Expected goals here means model predicted goals, not shot based xG.",
+  "model":"Elo plus attack and defence ratings, home advantage, Poisson goal model with Dixon-Coles low score correction (rho -0.08, hand picked, not fitted), logistic blend. Team stats are the Dec 15, 2026 snapshot even when fixtures are live, so predictions get staler every week. Expected goals here means model predicted goals, not shot based xG.",
   "predictions":[{**predict(h,a),"kickoff_utc":k} for k,h,a in fx]}
 @app.route("/api/predictions")
 def api_predictions(): return jsonify(all_predictions())
@@ -117,5 +135,5 @@ def home():
   <p>{p['explanation']}</p></article>"""
  return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Premier League Match Predictor</title>
  <style>body{{font-family:Arial;background:#07111f;color:#eef4ff;margin:0;padding:28px}}main{{max-width:1050px;margin:auto}}article{{background:#101d31;border:1px solid #263b5c;border-radius:16px;padding:20px;margin:16px 0}}h1{{font-size:42px}}h2 span{{color:#8ea6c7;font-size:18px}}.meta,.labels,p{{color:#a9bad2}}.bar{{display:flex;height:18px;overflow:hidden;border-radius:99px;background:#333;margin:14px 0}}.home{{background:#37d67a}}.draw{{background:#f5c518}}.away{{background:#4da3ff}}.labels{{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}}.score{{font-size:22px;font-weight:800;color:#f5c518}}.xg{{font-size:18px;margin-top:5px}}a{{color:#7cc4ff}}</style></head>
- <body><main><h1>Premier League Match Predictor</h1><p>{data['source']}</p><p>Model: {data['model']}. Features are Elo style team strength, goals scored, goals conceded, and home advantage. The same goals data feeds several features, so strong teams get counted more than once. Poisson maths turns predicted goals into every scoreline probability. Percentages are rough estimates with no backtest behind them, not betting advice and not guarantees. Injuries, lineups, red cards, and luck are not captured.</p>{rows}<p>API: <a href='/api/predictions'>/api/predictions</a></p></main></body></html>"""
+ <body><main><h1>Premier League Match Predictor</h1><p>{data['source']}</p><p>Model: {data['model']}. Features are Elo style team strength, goals scored, goals conceded, and home advantage. The same goals data feeds several features, so strong teams get counted more than once. Poisson maths with a Dixon-Coles low score correction turns predicted goals into every scoreline probability. Percentages are rough estimates with no backtest behind them, not betting advice and not guarantees. Injuries, lineups, red cards, and luck are not captured.</p>{rows}<p>API: <a href='/api/predictions'>/api/predictions</a></p></main></body></html>"""
 if __name__=="__main__": app.run(host="127.0.0.1",port=5007,debug=False)

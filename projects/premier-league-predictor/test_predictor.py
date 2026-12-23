@@ -42,3 +42,30 @@ def test_aliases_ignore_case_and_spacing():
     assert predict(' arsenal ', 'MAN UTD')['home'] == 'Arsenal'
     with pytest.raises(ValueError):
         predict('Arsenal', ' arsenal ')
+
+
+from app import dixon_coles_adjust, poisson
+
+def _independent_matrix(xg_h, xg_a):
+    matrix = [[poisson(i, xg_h) * poisson(j, xg_a) for j in range(8)] for i in range(8)]
+    total = sum(sum(r) for r in matrix)
+    return [[v / total for v in r] for r in matrix]
+
+def test_dixon_coles_shifts_low_scores_to_draws():
+    base = _independent_matrix(1.4, 1.1)
+    adj = dixon_coles_adjust(base, 1.4, 1.1)
+    assert abs(sum(sum(r) for r in adj) - 1.0) < 1e-9
+    assert adj[0][0] > base[0][0] and adj[1][1] > base[1][1]
+    assert adj[1][0] < base[1][0] and adj[0][1] < base[0][1]
+    draw_base = sum(base[i][i] for i in range(8))
+    draw_adj = sum(adj[i][i] for i in range(8))
+    assert draw_adj > draw_base
+    # Scores outside the low block keep their relative shape.
+    assert abs(adj[3][2] / adj[2][3] - base[3][2] / base[2][3]) < 1e-9
+
+def test_dixon_coles_rho_zero_is_identity():
+    base = _independent_matrix(2.0, 0.8)
+    adj = dixon_coles_adjust(base, 2.0, 0.8, rho=0.0)
+    for i in range(8):
+        for j in range(8):
+            assert abs(adj[i][j] - base[i][j]) < 1e-12

@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 13
+VERSION = 14
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -283,6 +283,57 @@ def pass_metrics(events, team_of=None):
             "avg_length_m": round(sum(lengths) / len(lengths), 1) if lengths else None,
             "players": sorted(players.values(), key=lambda r: (-r["attempted"], r["track"])),
             "teams": [dict(team=t, **teams[t]) for t in (0, 1)]}
+
+
+def possession_sequences(events, max_gap_s=12.0):
+    """Chain completed passes into possession sequences (v14).
+
+    A sequence continues only when the next completed pass is made by
+    the player who received the previous one, on the same team, within
+    max_gap_s of the previous reception. An interception, an unknown
+    outcome, a different sender, or a long gap ends the sequence, so a
+    chain is never stitched together across a turnover or a stoppage.
+    Net x change is signed pitch x only. Attacking direction is not
+    known, so it is not labelled progression toward either goal.
+    """
+    sequences, current = [], None
+    def close():
+        if current:
+            current["duration_s"] = round(current["t_end"] - current["t_start"], 2)
+            current["net_x_change_m"] = (round(current["end_x_m"] - current["start_x_m"], 1)
+                                         if current["start_x_m"] is not None and current["end_x_m"] is not None else None)
+            sequences.append(current)
+    for ev in sorted(events or [], key=lambda e: (e.get("t_start") is None, e.get("t_start") or 0)):
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        start_x = round(balls[0][0], 1) if balls else None
+        end_x = round(balls[-1][0], 1) if balls else None
+        continues = (current is not None and ev.get("outcome") == "completed"
+                     and ev.get("from") == current["last_receiver"]
+                     and ev.get("from_team") == current["team"]
+                     and ev.get("t_start") is not None
+                     and 0 <= ev["t_start"] - current["t_end"] <= max_gap_s)
+        if ev.get("outcome") != "completed":
+            close(); current = None; continue
+        if not continues:
+            close()
+            current = {"team": ev.get("from_team"), "passes": 0,
+                       "t_start": ev.get("t_start"), "t_end": ev.get("t_end"),
+                       "start_x_m": start_x, "end_x_m": end_x,
+                       "players": [], "last_receiver": None}
+        current["passes"] += 1
+        current["t_end"] = ev.get("t_end")
+        current["end_x_m"] = end_x
+        current["last_receiver"] = ev.get("to")
+        for track in (ev.get("from"), ev.get("to")):
+            if track is not None and track not in current["players"]:
+                current["players"].append(track)
+    close()
+    counts = [q["passes"] for q in sequences]
+    return {"sequence_count": len(sequences),
+            "longest_passes": max(counts, default=0),
+            "avg_passes_per_sequence": round(sum(counts) / len(counts), 2) if counts else None,
+            "single_pass_sequences": sum(1 for c in counts if c == 1),
+            "sequences": sequences}
 
 
 def library_summary(results):
@@ -1206,7 +1257,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "teams": teams_out, "frames": frames_out, "frames_2d": frames_2d,
             "visible_bounds": visible_pitch_bounds(tracks, landmarks_norm),
             "jump_metrics_2d": _track_jump_metrics(frames_2d), "events": [],
-            "passes": passes["events"], "pass_metrics": {k: v for k, v in passes.items() if k != "events"}}
+            "passes": passes["events"], "pass_metrics": {k: v for k, v in passes.items() if k != "events"},
+            "possession_sequences": possession_sequences(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -1456,6 +1508,12 @@ def export():
     writer.writerow([]); writer.writerow(["pass", "from_track", "to_track", "outcome", "length_m_est", "forward_m_est", "t_start_s", "t_end_s"])
     for e in result.get("passes", []):
         writer.writerow(["pass", e.get("from", ""), e.get("to", ""), e.get("outcome", ""), e.get("length_m", ""), e.get("forward_m", ""), e.get("t_start", ""), e.get("t_end", "")])
+    seqs = (result.get("possession_sequences") or {}).get("sequences", [])
+    writer.writerow([]); writer.writerow(["possession_sequence", "team", "passes", "players", "net_x_change_m_est", "t_start_s", "t_end_s"])
+    for q in seqs:
+        writer.writerow(["possession_sequence", q.get("team", ""), q.get("passes", ""),
+                         " ".join(str(x) for x in q.get("players", [])), q.get("net_x_change_m", ""),
+                         q.get("t_start", ""), q.get("t_end", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

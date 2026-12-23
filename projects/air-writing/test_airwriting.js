@@ -199,6 +199,31 @@ check('interpolate', AW.interpolate({ x: 0, y: 0 }, { x: 70, y: 0 }, 7).length =
   check('confirmed fast move kept', confirmed.spikeConfirmed === true &&
     s.spikesRejected === 0 && Math.max(...s.strokes[0].map(p => p.x)) > 400);
 })();
-check('version bumped', AW.version === 3);
+
+// Slant tolerance: every template letter sheared either way still reads
+// as itself. Before deskew scoring this was 24 of 26 each way, with a
+// leaning V read as W.
+(function () {
+  [0.25, -0.25].forEach(function (shear) {
+    let ok = 0; const bad = [];
+    for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+      const strokes = synth(letter).map(function (stroke) {
+        return stroke.map(function (pt) {
+          return { x: pt.x + shear * (pt.y - 140), y: pt.y };
+        });
+      });
+      const top = AW.recognizeLetter(strokes);
+      if (top[0].letter === letter) ok++; else bad.push(letter + '->' + top[0].letter);
+    }
+    check('sheared letters ' + shear, ok === 26, ok + '/26 ' + bad.join(' '));
+  });
+  // A sheared word still segments and reads as a word.
+  const hello = wordStrokes('HELLO', 200).map(function (stroke) {
+    return stroke.map(function (pt) { return { x: pt.x + 0.22 * (pt.y - 140), y: pt.y }; });
+  });
+  check('sheared word HELLO', AW.recognizeWord(hello).word === 'HELLO',
+        AW.recognizeWord(hello).word);
+})();
+check('version bumped', AW.version === 4);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

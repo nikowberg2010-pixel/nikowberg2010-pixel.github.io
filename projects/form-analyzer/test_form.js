@@ -100,5 +100,39 @@ check("empty set summary safe", F.summarizeSet([], 0).avgScore === null);
 check("dropped descent penalized",
   F.scoreRep({depthAngle:80, backDeviation:5, symmetry:4, torsoLean:10, tempoSec:1.2, descentSec:0.2}, "pushup") <
   F.scoreRep({depthAngle:80, backDeviation:5, symmetry:4, torsoLean:10, tempoSec:1.2, descentSec:0.8}, "pushup"));
+
+// Left/right asymmetry: signed gap, named side, set level bias.
+check("symmetry signed even on synthetic", Math.abs(puTop.symmetrySigned) < 8,
+      puTop.symmetrySigned.toFixed(1));
+(function () {
+  // Feed metric frames directly: left elbow bends far more than right.
+  const c = new F.RepCounter("pushup");
+  let t = 0;
+  const frame = function (primary, signed) {
+    return { primary: primary, backDeviation: 5, symmetry: Math.abs(signed),
+             symmetrySigned: signed, torsoLean: 10 };
+  };
+  [170, 140, 110, 80, 110, 140, 165].forEach(function (p) { c.update(frame(p, -30), t += 300); });
+  check("rep records left side", c.reps.length === 1 && c.reps[0].symmetrySide === "left",
+        c.reps.length ? c.reps[0].symmetrySide + " " + c.reps[0].symmetrySigned : "no rep");
+  check("feedback names the side",
+        c.reps[0].feedback.some(function (tip) { return /left elbow bends more/.test(tip); }),
+        c.reps[0].feedback.join("; "));
+})();
+const biased = F.summarizeSet([
+  {score:90, depthAngle:80, tempoSec:2, symmetrySide:"left"},
+  {score:88, depthAngle:82, tempoSec:2, symmetrySide:"left"},
+  {score:87, depthAngle:81, tempoSec:2, symmetrySide:"left"},
+  {score:86, depthAngle:83, tempoSec:2, symmetrySide:"right"}], 0);
+check("set summary flags dominant side", biased.asymmetry.dominantSide === "left" &&
+      /left side bends more/.test(biased.asymmetry.label), biased.asymmetry.label);
+const mixed = F.summarizeSet([
+  {score:90, depthAngle:80, tempoSec:2, symmetrySide:"left"},
+  {score:90, depthAngle:80, tempoSec:2, symmetrySide:"right"},
+  {score:90, depthAngle:80, tempoSec:2, symmetrySide:"left"},
+  {score:90, depthAngle:80, tempoSec:2, symmetrySide:"right"}], 0);
+check("mixed sides not flagged", mixed.asymmetry.dominantSide === null);
+check("empty set asymmetry safe", F.summarizeSet([], 0).asymmetry.dominantSide === null);
+check("form version bumped", F.version === 4);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

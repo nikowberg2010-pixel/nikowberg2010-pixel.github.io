@@ -35,3 +35,16 @@ points with a specific cue, and summarizeSet reports average and best
 score, partial rate, and a fatigue trend comparing the first half of
 a set with the second half when at least 4 reps exist. Synthetic
 skeleton tests only, no real webcam accuracy claim.
+
+## Version 4, 2026-12-23
+
+Left and right asymmetry now names a side. analyzePose reports a signed
+symmetry gap (left joint angle minus right), each rep records which
+side bent more at its worst symmetry moment, and feedback names that
+side, for example your left elbow bends more than the other, instead
+of only saying even out. summarizeSet adds an asymmetry summary: left
+and right sided rep counts and a dominant side callout only when at
+least 3 sided reps split 2 to 1 or stronger, so one odd rep does not
+become a habit claim. Under 8 degrees either way reads as even.
+Synthetic skeleton and synthetic metric tests only, no real webcam
+accuracy claim.

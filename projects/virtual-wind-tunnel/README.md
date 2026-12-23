@@ -10,3 +10,10 @@ Changelog:
   the same speed), a flow regime label with a transonic warning that the
   incompressible coefficients are unreliable near Mach 1, and lift to drag
   ratio. Non finite inputs are rejected instead of producing nan forces.
+- 2026-12-23 best glide angle: new sweep (0 to 20 degrees in half degree
+  steps, Find best glide angle button and /api/best-angle) finds where
+  lift to drag ratio peaks. Airfoil peaks near 4.5 degrees at about 21.5,
+  the jet near 7 degrees at about 11.2, both well before stall. Shapes
+  with no positive lift report no best glide angle instead of a fake
+  optimum. The standalone wind_tunnel.html demo shows lift to drag and
+  the same best glide angle from its own coefficients.

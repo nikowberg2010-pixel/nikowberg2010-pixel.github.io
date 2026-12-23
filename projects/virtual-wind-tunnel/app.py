@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 Mach and lift to drag"
+VERSION = "2026-12-23 best glide angle"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -87,6 +87,33 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         "note": "Educational estimate using standard coefficients, not CFD.",
     }
 
+def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
+    """Sweep angle of attack and find where lift to drag ratio peaks.
+
+    That angle is the best glide angle: most lift for the least drag.
+    For a thin airfoil it sits near 5 degrees, well before stall, because
+    induced drag grows with lift squared while profile drag stays fixed.
+    Shapes that make no lift have no best glide angle and report None
+    instead of a fake optimum.
+    """
+    if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
+    best=None
+    angle=0.0
+    while angle<=20.0:
+        r=simulate(shape,speed_kmh,angle,scale,altitude_m)
+        if r["lift_drag_ratio"]>0 and (best is None or r["lift_drag_ratio"]>best["lift_drag_ratio"]):
+            best={"shape":shape,"angle_deg":round(angle,1),
+                  "lift_drag_ratio":r["lift_drag_ratio"],
+                  "cl":r["cl"],"cd":r["cd"],
+                  "lift_n":r["lift_n"],"drag_n":r["drag_n"],
+                  "stall_warning":r["stall_warning"]}
+        angle+=0.5
+    if best is None:
+        return {"shape":shape,"angle_deg":None,"lift_drag_ratio":0,
+                "note":"This shape makes no positive lift in this model, so it has no best glide angle."}
+    best["note"]="Best glide angle from a 0 to 20 degree sweep in half degree steps, same coefficients as simulate."
+    return best
+
 HTML = r"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
 <title>Virtual Wind Tunnel</title><style>
 body{margin:0;font-family:Arial,sans-serif;background:#0b1220;color:#eef4ff}header{padding:20px;background:#101c33}
@@ -106,8 +133,8 @@ canvas{width:100%;background:linear-gradient(#10294d,#0a1830);border-radius:12px
 <label>Angle of attack <span id=angleVal></span> degrees</label><input id=angle type=range min=-10 max=30 value=6>
 <label>Object scale <span id=scaleVal></span>x</label><input id=scale type=range min=0.4 max=2 step=0.1 value=1>
 <label>Altitude <span id=altVal></span> m</label><input id=altitude type=range min=0 max=10000 step=250 value=0>
-<button onclick=run()>Run wind tunnel</button> <button onclick=downloadCsv()>Export CSV</button>
-<p id=warning class=muted></p></section>
+<button onclick=run()>Run wind tunnel</button> <button onclick=downloadCsv()>Export CSV</button> <button onclick=bestAngle()>Find best glide angle</button>
+<p id=warning class=muted></p><p id=bestOut class=muted></p></section>
 <section class=card><canvas id=view width=820 height=430></canvas><div class=stats id=stats></div></section>
 </div></main><script>
 let result=null;
@@ -118,6 +145,8 @@ async function run(){labels();result=await(await fetch('/api/simulate',{method:'
 stats.innerHTML=[['Drag',result.drag_n+' N'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: angle is high, lift stops growing cleanly and drag rises fast.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
+async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();
+bestOut.textContent=r.error?r.error:(r.angle_deg===null?r.note:'Best glide angle: '+r.angle_deg+' degrees, lift to drag '+r.lift_drag_ratio+' (lift '+r.lift_n+' N, drag '+r.drag_n+' N). Try setting the angle slider there.');}
 function drawShape(ctx){const s=shapeEl.value,a=+angleEl.value*Math.PI/180;ctx.save();ctx.translate(410,215);ctx.rotate(-a);ctx.fillStyle='#d7e6ff';ctx.strokeStyle='#f5c518';ctx.lineWidth=3;
 if(s==='sphere'){ctx.beginPath();ctx.arc(0,0,70,0,7);ctx.fill()}
 else if(s==='cylinder'){ctx.fillRect(-45,-95,90,190)}
@@ -166,6 +195,15 @@ def api_simulate():
     try:
         return jsonify(simulate(b.get("shape", "airfoil"), b.get("speed_kmh", 120),
                                 b.get("angle", 6), b.get("scale", 1), b.get("altitude_m", 0)))
+    except (TypeError, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
+
+@app.post("/api/best-angle")
+def api_best_angle():
+    b = request.get_json(force=True)
+    try:
+        return jsonify(best_angle(b.get("shape", "airfoil"), b.get("speed_kmh", 180),
+                                  b.get("scale", 1), b.get("altitude_m", 0)))
     except (TypeError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
 

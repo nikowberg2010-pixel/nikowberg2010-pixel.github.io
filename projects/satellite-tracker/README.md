@@ -24,3 +24,9 @@ Changelog:
   where it rises above 10 degrees, where it peaks, and where it sets, so you
   know where to look. Bearing uses the same spherical Earth model as the
   elevation calculation.
+- 2026-12-23 slant range: current position now includes straight line
+  distance from the observer to the satellite in km, and each predicted
+  pass includes its closest distance at peak elevation, on the same
+  spherical Earth model as elevation. Overhead the distance equals the
+  altitude; near the horizon it is several times larger, which is why low
+  passes look dimmer.

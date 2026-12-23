@@ -40,3 +40,26 @@ def test_non_finite_input_is_rejected():
         simulate('airfoil',float('nan'),6)
     with pytest.raises(ValueError):
         simulate('airfoil',180,float('inf'))
+
+def test_best_glide_angle_sweep():
+    from app import best_angle, simulate
+    wing=best_angle('airfoil',180)
+    # Thin airfoil theory puts peak lift to drag near 5 degrees, before stall.
+    assert 3.5 <= wing['angle_deg'] <= 6.0
+    assert wing['lift_drag_ratio']>15 and not wing['stall_warning']
+    # It really is the peak: neighbours and the stall region are worse.
+    for other in (0.5, 2, 10, 16, 20):
+        assert simulate('airfoil',180,other)['lift_drag_ratio'] < wing['lift_drag_ratio']
+    jet=best_angle('jet',500)
+    assert 5.5 <= jet['angle_deg'] <= 8.5 and jet['lift_drag_ratio']>8
+    # Non lifting shapes report no optimum instead of inventing one.
+    for shape in ('sphere','box','cylinder','car'):
+        assert best_angle(shape,180)['angle_deg'] is None
+    import pytest
+    with pytest.raises(ValueError):
+        best_angle('banana',180)
+    # API route agrees with the function.
+    c=app.test_client()
+    r=c.post('/api/best-angle',json={'shape':'airfoil','speed_kmh':180}).get_json()
+    assert r['angle_deg']==wing['angle_deg']
+    assert c.post('/api/best-angle',json={'shape':'banana'}).status_code==400

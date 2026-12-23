@@ -21,3 +21,10 @@ Changelog:
   predicted parachute terminal velocity at sea level density, and a landing
   verdict (safe at or under 5 m/s, hard up to 8 m/s, unsafe above that).
   Note the default parachute lands at about 6.6 m/s, so try a bigger canopy.
+- 2026-12-23 wind drift: optional steady wind speed (negative blows back
+  toward the pad) now acts on velocity relative to the moving air. The
+  summary reports descent drift from apogee to touchdown for recovery
+  planning, plus vertical descent rate. The landing verdict now judges
+  vertical descent rate, the part a bigger parachute fixes, while total
+  landing speed still includes wind driven ground speed. At 8 m/s wind
+  the default rocket drifts about 263 m downwind under canopy.

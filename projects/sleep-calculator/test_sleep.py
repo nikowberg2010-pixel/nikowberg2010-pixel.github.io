@@ -34,3 +34,29 @@ def test_analyze_log_surplus_dedupe_and_empty():
     import pytest
     with pytest.raises(ValueError):
         analyze_log([{'date':'2026-12-01','hours':30}],target_hours=9)
+
+def test_analyze_log_rested_pattern():
+    from app import analyze_log
+    rows=[{'date':'2026-12-01','hours':9,'rested':5},
+          {'date':'2026-12-02','hours':9.5,'rested':4},
+          {'date':'2026-12-03','hours':8.5,'rested':4},
+          {'date':'2026-12-04','hours':7,'rested':2},
+          {'date':'2026-12-05','hours':6.5,'rested':1},
+          {'date':'2026-12-06','hours':8,'rested':3}]
+    rested=analyze_log(rows,target_hours=9)['rested']
+    assert rested['rated_nights']==6
+    assert rested['nights_rested_well']==3 and rested['nights_rested_poorly']==2
+    assert rested['avg_hours_rested_well']==9.0
+    assert rested['avg_hours_rested_poorly']==6.75
+    assert rested['hours_difference']==2.25
+    assert 'not proof' in rested['note']
+
+def test_analyze_log_rested_too_few_and_invalid():
+    from app import analyze_log
+    few=analyze_log([{'date':'2026-12-01','hours':9,'rested':5},
+                     {'date':'2026-12-02','hours':7,'rested':1}],target_hours=9)['rested']
+    assert few['rated_nights']==2 and 'at least 5' in few['note']
+    assert analyze_log([],target_hours=9)['rested']['rated_nights']==0
+    import pytest
+    with pytest.raises(ValueError):
+        analyze_log([{'date':'2026-12-01','hours':9,'rested':9}],target_hours=9)

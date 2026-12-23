@@ -63,6 +63,10 @@ def plan(data):
     gain_rate=float(data.get('gain_rate_lb_week',0.35)); meals=int(data.get('meals',4))
     if not (80<=weight_lb<=400 and 80<=target_lb<=400 and 48<=height_in<=84 and 10<=age<=80): raise ValueError('Check age, weight, target weight and height.')
     if not 1<=meals<=8: raise ValueError('Meals per day must be between 1 and 8.')
+    try: training_days=int(data.get('training_days_per_week',5))
+    except (TypeError,ValueError): raise ValueError('Training days per week must be a whole number from 0 to 7.')
+    if training_days!=data.get('training_days_per_week',5) or not 0<=training_days<=7:
+        raise ValueError('Training days per week must be a whole number from 0 to 7.')
     # Keep the surplus sensible, especially for a teenager.
     gain_rate=max(0.1,min(gain_rate,0.75))
     kg=weight_lb*0.453592; cm=height_in*2.54
@@ -79,16 +83,34 @@ def plan(data):
     gain=target_lb-weight_lb; weeks=abs(gain)/(0.5 if losing else gain_rate) if gain else 0
     planned_rate=(-0.5 if losing else gain_rate) if gain else 0
     trend=trend_adjustment(data['weigh_ins'],planned_rate,actual_calories) if data.get('weigh_ins') else None
+    # Training day and rest day targets that keep the same weekly average.
+    # Protein and fat stay put every day, carbs absorb the difference, so
+    # harder days get more fuel without changing the weekly plan. The gap
+    # between the two days is 400 calories, split around the daily target
+    # in proportion to how many of each day the week holds.
+    spread=400
+    if 0<training_days<7:
+        training_calories=int(round((actual_calories+spread*(7-training_days)/7)/10)*10)
+        rest_calories=int(round((actual_calories-spread*training_days/7)/10)*10)
+    else:
+        training_calories=rest_calories=actual_calories
+    def day_targets(day_calories):
+        return {'calories':day_calories,'protein_g':protein_g,'fat_g':fat_g,
+                'carbs_g':int(round(max(0,day_calories-protein_g*4-fat_g*9)/4))}
+    weekly_average=round((training_calories*training_days+rest_calories*(7-training_days))/7)
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
-                'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals},
+                'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
+                'training_days_per_week':training_days},
       'bmr':round(bmr),'maintenance_calories':round(maintenance),'surplus_calories':round(surplus),
       'calories':actual_calories,'protein_g':protein_g,'fat_g':fat_g,'carbs_g':carb_g,
       'protein_per_lb':round(protein_g/weight_lb,2),'weeks_to_target':round(weeks,1),
       'months_to_target':round(weeks/4.345,1),'gain_lb':round(gain,1),
       'per_meal':{'calories':round(actual_calories/meals),'protein_g':round(protein_g/meals),
                   'fat_g':round(fat_g/meals),'carbs_g':round(carb_g/meals)},
-      'trend':trend,
+      'trend':trend,'training_days_per_week':training_days,
+      'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
+      'weekly_average_calories':weekly_average,
       'adjustment':'Weigh yourself 3 to 4 mornings per week and compare weekly averages. '
                    'If the trend is slower than planned for 2 weeks, move 150 calories '
                    'toward your goal. If it is much faster than planned, move 150 back.',
@@ -106,6 +128,13 @@ def export():
     w.writerow(['metric','value'])
     for key in ('maintenance_calories','surplus_calories','calories','protein_g','carbs_g','fat_g','weeks_to_target'):
         w.writerow([key,r[key]])
+    if r.get('training_day') and r.get('rest_day'):
+        w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
+        w.writerow(['training_day_calories',r['training_day']['calories']])
+        w.writerow(['training_day_carbs_g',r['training_day']['carbs_g']])
+        w.writerow(['rest_day_calories',r['rest_day']['calories']])
+        w.writerow(['rest_day_carbs_g',r['rest_day']['carbs_g']])
+        w.writerow(['weekly_average_calories',r.get('weekly_average_calories','')])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='muscle-macro-plan.csv')
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Muscle Macro Planner</title>
 <style>body{font-family:Arial;background:#121410;color:#f2f5ee;margin:0}main{max-width:1050px;margin:auto;padding:20px}.card{background:#1b2118;border:1px solid #39462f;border-radius:14px;padding:16px;margin:14px 0}
@@ -124,6 +153,7 @@ input,select,textarea{padding:10px;border-radius:8px;border:1px solid #5b6b4d;ba
 <label>Gain rate <select id="rate"><option value="0.25">Slow and lean, 0.25 lb/week</option>
 <option value="0.35" selected>Balanced, 0.35 lb/week</option><option value="0.5">Faster, 0.5 lb/week</option></select></label>
 <label>Meals per day <input id="meals" type="number" min="2" max="6" value="4"></label>
+<label>Training days per week <input id="trainingDays" type="number" min="0" max="7" value="5"></label>
 <label>Recent weigh ins, one per line as YYYY-MM-DD weight lb (optional, 3 or more over 14 days)
 <textarea id="weighIns" rows="4" cols="32" placeholder="2026-12-01 160.0"></textarea></label>
 <button onclick="calculate()">Build my plan</button></section>
@@ -131,7 +161,7 @@ input,select,textarea{padding:10px;border-radius:8px;border:1px solid #5b6b4d;ba
 <button onclick="exportCsv()">Export CSV</button></section></main>
 <script>let result=null;const $=id=>document.getElementById(id);
 async function calculate(){const body={sex:$('sex').value,age:+$('age').value,weight_lb:+$('weight').value,target_lb:+$('target').value,
- height_in:+$('height').value,activity:$('activity').value,gain_rate_lb_week:+$('rate').value,meals:+$('meals').value,
+ height_in:+$('height').value,activity:$('activity').value,gain_rate_lb_week:+$('rate').value,meals:+$('meals').value,training_days_per_week:+$('trainingDays').value,
  weigh_ins:$('weighIns').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const p=l.split(/\s+/);return{date:p[0],weight_lb:+p[1]};})};
  const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error)return alert(result.error);$('results').style.display='block';
@@ -141,6 +171,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Protein is ${result.protein_per_lb} g per lb of current body weight.</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
+ <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='muscle-macro-plan.csv';a.click();}

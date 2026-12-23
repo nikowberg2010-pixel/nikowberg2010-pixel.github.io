@@ -49,3 +49,18 @@ point, both points are drawn, so a genuine fast flick is kept one
 frame late. Threshold is max(95 px, 11 percent of stage width), above
 the roughly 55 px per frame fast strokes in the tracking bench.
 Synthetic tests and benches only, no real webcam accuracy claim.
+
+## Version 4, 2026-12-23
+
+Slant tolerant recognition. Each letter is also scored under four
+deskew shears around its centre (plus and minus 0.12 and 0.24) and the
+best score wins, with a small penalty per shear step so an upright
+letter is not talked into a different one. People write with a
+consistent lean, and a leaning V used to read as W. Synthetic checks:
+all 26 template letters sheared by plus or minus 0.25 read correctly,
+up from 24 of 26 each way, a sheared HELLO reads as HELLO, and the
+recognizer bench improves to 99.1 percent letters (1082 of 1092) with
+shear plus rotate at 100 percent, words still 16 of 16 exact at every
+gap. Cost is about five times the old per letter scoring, roughly
+18 ms per letter, still fine after the preview debounce. Synthetic
+tests and benches only, no real webcam accuracy claim.

@@ -54,6 +54,9 @@ function analyzePose(lm, exercise) {
     hipHeight: hip.y, shoulderHeight: shoulder.y,
     kneeHeight: mid(lm[L.lKnee], lm[L.rKnee]).y,
     symmetry: exercise === "squat" ? Math.abs(kneeL - kneeR) : Math.abs(elbowL - elbowR),
+    // Signed gap, left minus right. Negative means the left joint is more
+    // bent (smaller angle) than the right at this instant.
+    symmetrySigned: exercise === "squat" ? kneeL - kneeR : elbowL - elbowR,
     confidence: confidence
   };
   // Primary joint drives the rep state machine.
@@ -75,7 +78,7 @@ function RepCounter(exercise) {
 RepCounter.prototype.reset = function () {
   this.state = "up"; this.reps = []; this.partials = 0;
   this.minPrimary = 999; this.maxPrimary = 0;
-  this.worstBack = 0; this.worstSymmetry = 0; this.maxLean = 0;
+  this.worstBack = 0; this.worstSymmetry = 0; this.worstSymmetrySigned = 0; this.maxLean = 0;
   this.repStart = null; this.downAt = null; this.lastRepAt = null;
 };
 RepCounter.prototype.update = function (m, now) {
@@ -86,14 +89,18 @@ RepCounter.prototype.update = function (m, now) {
     if (p < t.up - 8) { // started descending
       this.state = "descending"; this.repStart = now;
       this.minPrimary = p; this.maxPrimary = p;
-      this.worstBack = m.backDeviation; this.worstSymmetry = m.symmetry; this.maxLean = m.torsoLean;
+      this.worstBack = m.backDeviation; this.worstSymmetry = m.symmetry;
+      this.worstSymmetrySigned = m.symmetrySigned || 0; this.maxLean = m.torsoLean;
     }
     return null;
   }
   this.minPrimary = Math.min(this.minPrimary, p);
   this.maxPrimary = Math.max(this.maxPrimary, p);
   this.worstBack = Math.max(this.worstBack, m.backDeviation);
-  this.worstSymmetry = Math.max(this.worstSymmetry, m.symmetry);
+  if (m.symmetry > this.worstSymmetry) {
+    this.worstSymmetry = m.symmetry;
+    this.worstSymmetrySigned = m.symmetrySigned || 0;
+  }
   this.maxLean = Math.max(this.maxLean, m.torsoLean);
   if (this.state === "descending" && p <= t.down) {
     this.state = "down"; this.downAt = now;
@@ -109,6 +116,12 @@ RepCounter.prototype.update = function (m, now) {
         rangeOfMotion: Math.round(this.maxPrimary - this.minPrimary),
         backDeviation: Math.round(this.worstBack),
         symmetry: Math.round(this.worstSymmetry),
+        symmetrySigned: Math.round(this.worstSymmetrySigned),
+        // Which side bent more at the worst symmetry moment, so the cue
+        // can name a side instead of just saying even out. Under 8
+        // degrees either way reads as even, inside landmark noise.
+        symmetrySide: this.worstSymmetrySigned <= -8 ? "left"
+          : this.worstSymmetrySigned >= 8 ? "right" : "even",
         torsoLean: Math.round(this.maxLean),
         tempoSec: Math.round(tempo * 10) / 10,
         descentSec: this.downAt ? Math.round((this.downAt - this.repStart) / 100) / 10 : null,
@@ -152,8 +165,14 @@ function feedback(rep, exercise) {
     tips.push("Straighten your back, squeeze glutes, no sagging hips");
   if (exercise === "squat" && rep.torsoLean > 50)
     tips.push("Chest up, torso leaning too far forward");
-  if (rep.symmetry > 20)
-    tips.push(exercise === "squat" ? "Even out both legs, one side is doing more" : "Even out both arms, one side is doing more");
+  if (rep.symmetry > 20) {
+    var joint = exercise === "squat" ? "knee" : "elbow";
+    if (rep.symmetrySide === "left" || rep.symmetrySide === "right")
+      tips.push("Even out both sides, your " + rep.symmetrySide + " " + joint +
+                " bends more than the other");
+    else
+      tips.push(exercise === "squat" ? "Even out both legs, one side is doing more" : "Even out both arms, one side is doing more");
+  }
   if (rep.tempoSec > 0 && rep.tempoSec < 0.9) tips.push("Slow down, control the tempo");
   if (typeof rep.descentSec === "number" && rep.descentSec > 0 && rep.descentSec < 0.35)
     tips.push("Lower under control instead of dropping into the bottom");
@@ -167,7 +186,9 @@ function feedback(rep, exercise) {
 function summarizeSet(reps, partials) {
   reps = reps || [];
   if (!reps.length) return { reps: 0, partials: partials || 0, avgScore: null,
-    bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null };
+    bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null,
+    asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
+      label: "No clear left or right bias recorded" } };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
       .filter(function (v) { return typeof v === "number"; });
@@ -184,7 +205,21 @@ function summarizeSet(reps, partials) {
         : scoreDrop <= -5 ? "Form improving as the set goes on"
         : "Form holding steady through the set" };
   }
-  return { reps: reps.length, partials: partials || 0,
+  // Consistent one sided reps point at a habit, not one bad rep. Only
+  // reps with a clear side count, and a dominant side needs at least 3
+  // sided reps and a 2 to 1 split before it is called out.
+  var leftReps = reps.filter(function (r) { return r.symmetrySide === "left"; }).length;
+  var rightReps = reps.filter(function (r) { return r.symmetrySide === "right"; }).length;
+  var sided = leftReps + rightReps;
+  var asymmetry = { leftReps: leftReps, rightReps: rightReps,
+    dominantSide: sided >= 3 && leftReps >= 2 * Math.max(rightReps, 1) ? "left"
+      : sided >= 3 && rightReps >= 2 * Math.max(leftReps, 1) ? "right" : null };
+  asymmetry.label = asymmetry.dominantSide
+    ? "Your " + asymmetry.dominantSide + " side bends more on most reps, " +
+      "check that side is not taking over"
+    : sided ? "No consistent one sided pattern in this set"
+    : "No clear left or right bias recorded";
+  return { reps: reps.length, partials: partials || 0, asymmetry: asymmetry,
     partialRatePct: Math.round((partials || 0) / (reps.length + (partials || 0)) * 100),
     avgScore: avg(reps, "score"),
     bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
@@ -252,7 +287,7 @@ function createSmoother(alpha) {
   var a = clamp(alpha === undefined ? 0.55 : alpha, 0.05, 1);
   var prev = null;
   var keys = ["primary", "elbow", "knee", "hipAngle", "backDeviation",
-              "torsoLean", "symmetry"];
+              "torsoLean", "symmetry", "symmetrySigned"];
   function smooth(m) {
     if (!m) return null;
     var out = {};
@@ -316,7 +351,7 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet, syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 4 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

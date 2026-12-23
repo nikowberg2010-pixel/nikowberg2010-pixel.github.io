@@ -17,3 +17,15 @@ stay consistent with the top scorelines. Team name lookup now ignores
 case and extra spacing, so man city and MAN CITY both resolve. Same
 honest limits as above: hand picked weights, frozen Dec 15 snapshot,
 not betting advice.
+
+## Version 3, 2026-12-23
+
+Dixon-Coles low score correction. Independent Poisson undercounts 0-0
+and 1-1 and overcounts 1-0 and 0-1, because goals in a real match are
+not fully independent. The scoreline matrix now gets the standard tau
+adjustment on those four scores with rho -0.08, then renormalizes, so
+win draw loss, top scorelines, and goal markets all read from the
+corrected matrix. Rho is hand picked from the literature, not fitted
+to this snapshot, and there is still no backtest, so this is a
+modelling correction, not an accuracy claim. Same frozen Dec 15, 2026
+snapshot and not betting advice limits as above.

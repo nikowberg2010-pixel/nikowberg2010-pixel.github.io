@@ -58,10 +58,42 @@ def split_bill(data):
     owed={p:subtotal[p]+tax_share[p]-discount_share[p]+tip_share[p] for p in people}
     payer=data.get('payer') if data.get('payer') in people else people[0]
     total=sum(owed.values())
-    payments=[{'from':p,'to':payer,'amount':money(owed[p])} for p in people if p!=payer and owed[p]>0]
-    return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,'items':item_rows,
+    # Who actually put money down. Default is the single payer covering the
+    # whole check. payments_made covers two cards, cash plus card, and so
+    # on: a dict of person to amount already paid, which must add up to the
+    # grand total exactly so nobody is quietly short or over.
+    paid={p:0 for p in people}
+    raw_paid=data.get('payments_made')
+    if raw_paid:
+        if not isinstance(raw_paid,dict): raise ValueError('Payments already made must list a person and an amount.')
+        for name,amount in raw_paid.items():
+            if name not in people: raise ValueError('A payment is listed for someone who is not in the people list.')
+            if cents(amount)<0: raise ValueError('Payments already made cannot be negative.')
+            paid[name]=cents(amount)
+        if sum(paid.values())!=total:
+            raise ValueError(f"Payments already made add up to ${money(sum(paid.values())):.2f}, "
+                             f"but the check total is ${money(total):.2f}. They need to match.")
+    else:
+        paid[payer]=total
+    # Net balance per person: positive means the group owes them back,
+    # negative means they still owe. Settle with a greedy match of the
+    # biggest debtor to the biggest creditor, which keeps the number of
+    # payments small instead of everyone paying everyone.
+    balances={p:paid[p]-owed[p] for p in people}
+    debtors=sorted(([p,-b] for p,b in balances.items() if b<0),key=lambda x:-x[1])
+    creditors=sorted(([p,b] for p,b in balances.items() if b>0),key=lambda x:-x[1])
+    payments=[]; i=j=0
+    while i<len(debtors) and j<len(creditors):
+        amount=min(debtors[i][1],creditors[j][1])
+        payments.append({'from':debtors[i][0],'to':creditors[j][0],'amount':money(amount)})
+        debtors[i][1]-=amount; creditors[j][1]-=amount
+        if debtors[i][1]==0: i+=1
+        if creditors[j][1]==0: j+=1
+    return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
+      'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
-                 'discount':money(discount_share[p]),'tip':money(tip_share[p]),'total':money(owed[p])} for p in people],
+                 'discount':money(discount_share[p]),'tip':money(tip_share[p]),'total':money(owed[p]),
+                 'paid':money(paid[p]),'balance':money(balances[p])} for p in people],
       'summary':{'items_total':money(items_total),'tax':money(tax),'discount':money(discount),
                  'tip_percent':tip_percent,'tip':money(tip),'grand_total':money(total),
                  'tip_before_rounding':money(tip_before_rounding),
@@ -91,7 +123,9 @@ button.secondary{background:#284434;color:white}.row{display:flex;flex-wrap:wrap
 table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #2d4636;text-align:left}.stat{font-size:32px;font-weight:800}.muted{color:#b7c9bb}</style>
 <main><h1>Check Splitter</h1><p class="muted">Split items fairly, including shared food, tax, tip and discounts. Tap names on an item to choose who shared it.</p>
 <section class="card"><h2>1. People</h2><div class="row"><input id="newPerson" placeholder="Name"><button onclick="addPerson()">Add person</button></div>
-<div id="people"></div><label>Who paid the whole check? <select id="payer"></select></label></section>
+<div id="people"></div><label>Who paid the whole check? <select id="payer"></select></label>
+<p class="muted">Split payment instead? Enter what each person already put down (two cards, cash plus card). If any amount is filled in, those amounts are used and they must add up to the check total.</p>
+<div id="paidInputs" class="row"></div></section>
 <section class="card"><h2>2. Items</h2><div id="items"></div><button class="secondary" onclick="addItem()">Add item</button></section>
 <section class="card"><h2>3. Tax, tip and discount</h2>
 <label>Tax $ <input id="tax" type="number" step="0.01" value="4.80"></label>
@@ -101,7 +135,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <div class="row"><button class="secondary" onclick="setTip(15)">15%</button><button class="secondary" onclick="setTip(18)">18%</button><button class="secondary" onclick="setTip(20)">20%</button><button class="secondary" onclick="setTip(25)">25%</button></div>
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
-<table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Total</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
 <h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
@@ -113,7 +147,8 @@ let people=['Niko','Alex','Sam'],items=[
  {name:'Sodas',price:3.50,quantity:3,shared_by:['Niko','Alex','Sam']}];
 let result=null;const $=id=>document.getElementById(id);
 function renderPeople(){$('people').innerHTML=people.map((p,i)=>`<button class="secondary" onclick="removePerson(${i})">${p} ×</button>`).join('');
- $('payer').innerHTML=people.map(p=>`<option>${p}</option>`).join('');renderItems();}
+ $('payer').innerHTML=people.map(p=>`<option>${p}</option>`).join('');
+ $('paidInputs').innerHTML=people.map((p,i)=>`<label>${p} paid $ <input type="number" step="0.01" min="0" data-paid-index="${i}" placeholder="0.00"></label>`).join('');renderItems();}
 function addPerson(){const name=$('newPerson').value.trim();if(!name||people.includes(name))return;people.push(name);
  items.forEach(item=>item.shared_by.push(name));$('newPerson').value='';renderPeople();}
 function removePerson(i){const name=people[i];people.splice(i,1);items.forEach(item=>item.shared_by=item.shared_by.filter(p=>p!==name));renderPeople();}
@@ -128,10 +163,12 @@ function toggleShare(i,person){const list=items[i].shared_by;const at=list.index
 function addItem(){items.push({name:'',price:0,quantity:1,shared_by:[...people]});renderItems();}
 function setTip(value){$('tip').value=value;}
 async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value,tip_round_up_dollars:+$('roundUp').value};
+ const paid={};document.querySelectorAll('[data-paid-index]').forEach(el=>{const v=+el.value;if(v>0)paid[people[+el.dataset.paidIndex]]=v;});
+ if(Object.keys(paid).length)body.payments_made=paid;
  const r=await fetch('/api/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error)return alert(result.error);$('results').style.display='block';
  $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}${result.summary.tip_round_up_amount?` (tip rounded up by $${result.summary.tip_round_up_amount.toFixed(2)} from $${result.summary.tip_before_rounding.toFixed(2)})`:''}</p>`;
- $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${p.name===result.payer?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td></tr>`).join('');
+ $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${result.payers.includes(p.name)?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td><td>$${p.paid.toFixed(2)}</td></tr>`).join('');
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

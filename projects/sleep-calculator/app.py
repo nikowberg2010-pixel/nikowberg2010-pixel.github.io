@@ -40,6 +40,34 @@ def calculate(data):
       'wind_down':fmt(bed_dt-timedelta(minutes=60)),'screens_dim':fmt(bed_dt-timedelta(minutes=30)),
       'caffeine_cutoff':fmt(bed_dt-timedelta(hours=8)),
       'note':'90 minutes is an average cycle, real cycles run roughly 70 to 120 minutes and vary through the night. Use this as a planning guide and adjust by how rested you feel.'}
+def _rested_summary(recent):
+    """Compare hours slept on nights rated rested versus nights rated poor.
+
+    This is a pattern in your own log, not proof that a certain number of
+    hours causes a rested morning. It stays quiet until enough nights are
+    rated, and it needs both kinds of night before it compares anything.
+    """
+    rated=[r for r in recent if r.get('rested') is not None]
+    for r in rated:
+        if not 1<=float(r['rested'])<=5: raise ValueError('Rested score must be 1 to 5.')
+    well=[r['hours'] for r in rated if float(r['rested'])>=4]
+    poorly=[r['hours'] for r in rated if float(r['rested'])<=2]
+    avg_well=round(sum(well)/len(well),2) if well else None
+    avg_poorly=round(sum(poorly)/len(poorly),2) if poorly else None
+    difference=round(avg_well-avg_poorly,2) if well and poorly else None
+    if len(rated)<5:
+        note='Rate at least 5 nights before reading anything into rested scores.'
+    elif difference is None:
+        note='Your rated nights are all on one side so far, so there is nothing to compare yet.'
+    else:
+        note=(f'Nights you rated 4 or 5 averaged {avg_well} hours, nights you rated '
+              f'1 or 2 averaged {avg_poorly} hours. That is a pattern in your log, '
+              'not proof that more hours caused the rested mornings.')
+    return {'rated_nights':len(rated),
+            'average_rested':round(sum(float(r['rested']) for r in rated)/len(rated),2) if rated else None,
+            'nights_rested_well':len(well),'nights_rested_poorly':len(poorly),
+            'avg_hours_rested_well':avg_well,'avg_hours_rested_poorly':avg_poorly,
+            'hours_difference':difference,'note':note}
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -63,6 +91,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'nights_meeting_target':0,'percent_meeting_target':0,'duration_stdev_hours':0,
                 'shortest_hours':None,'longest_hours':None,'consistency':'No nights logged yet',
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
+                'rested':_rested_summary([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -79,6 +108,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'percent_meeting_target':round(100*meeting/n),'duration_stdev_hours':round(stdev,2),
       'shortest_hours':min(hours),'longest_hours':max(hours),'consistency':consistency,
       'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
+      'rested':_rested_summary(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -138,6 +168,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  <p>Sleep debt: <b>${a.sleep_debt_hours>0?a.sleep_debt_hours+' hours short':Math.abs(a.sleep_debt_hours)+' hours ahead'}</b>. Nights meeting target: ${a.nights_meeting_target} of ${a.nights} (${a.percent_meeting_target}%).</p>
  <p>Duration consistency: <b>${a.consistency}</b> (typical swing ${a.duration_stdev_hours} hours, shortest ${a.shortest_hours}, longest ${a.longest_hours}).${a.trend_vs_previous_window!==null?` Trend vs the window before: ${a.trend_vs_previous_window>=0?'+':''}${a.trend_vs_previous_window} hours a night.`:''}</p>
  ${a.suggested_extra_per_night?`<p>To catch up gently, add about <b>${a.suggested_extra_per_night} hours a night</b> for the next 3 nights.</p>`:''}
+ ${a.rested&&a.rested.rated_nights?`<p>Rested scores: average <b>${a.rested.average_rested} of 5</b> over ${a.rested.rated_nights} rated nights.${a.rested.hours_difference!==null?` Nights rated 4 or 5 averaged <b>${a.rested.avg_hours_rested_well} hours</b>, nights rated 1 or 2 averaged <b>${a.rested.avg_hours_rested_poorly} hours</b>.`:''}</p><p class="muted">${a.rested.note}</p>`:''}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value})});loadLog();}
 calculate();loadLog();</script>'''
