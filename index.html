@@ -440,7 +440,7 @@
 <label>Angle <span id="wtAngleVal">6 degrees</span> <input id="wtAngle" type="range" min="-90" max="90" value="6"></label> <button id="wtReset" type="button">Reset orientation</button> <button id="wtFlip" type="button">Flip angle</button> <span>Drag on the tunnel to rotate the object however you like. Mouse wheel and arrow keys work too.</span>
 <canvas id="wtCanvas" width="900" height="280" style="width:100%;height:auto;background:#000;border:1px solid #262626;border-radius:12px"></canvas>
 <p id="wtOut"></p>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/virtual-wind-tunnel">Download Virtual Wind Tunnel source code</a></p>
+<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/virtual-wind-tunnel">Download Virtual Wind Tunnel source code</a></p>
 <script>
 (function(){
 const c=document.getElementById('wtCanvas'),x=c.getContext('2d');
@@ -701,7 +701,7 @@ draw();
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>predicted goals 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>predicted goals 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>predicted goals 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>predicted goals 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>predicted goals 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>predicted goals 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>predicted goals 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>predicted goals 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>predicted goals 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>predicted goals 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
+<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
 
 
 
@@ -780,7 +780,7 @@ draw();
 <div class="fa-card"><b id="faScore">-</b><span>Form score, last rep</span></div>
 </div>
 <p id="faFeedback" aria-live="polite">Demo skeleton feeding the same analyzer used on webcam video.</p>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/form-analyzer">Download Push-Up and Squat Form Analyzer source code</a>. Local app runs on port 5010 with webcam, uploaded video, CFA 2 minute test, set history, and CSV export.</p>
+<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/form-analyzer">Download Push-Up and Squat Form Analyzer source code</a>. Local app runs on port 5010 with webcam, uploaded video, CFA 2 minute test, set history, and CSV export.</p>
 <script>
 // Push-Up and Squat Form Analyzer core logic.
 // Input: 33 MediaPipe Pose landmarks {x,y,z,visibility} in image coords (y down).
@@ -1466,7 +1466,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <button id="aw2Speak" type="button">Speak</button>
 </div>
 <p class="aw2-muted">Honest limits: capital letters only, one word at a time, and letters still need a small gap or their own guide slot. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown and clickable. Template matching with hand tuned tracking, not a trained neural network. If the pen never lifts between letters the strokes join into one scribble, so make the fist clear between letters.</p>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/air-writing">Download Air Writing source code</a>, including the recognizer, tracking session, and synthetic tests.</p>
+<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/air-writing">Download Air Writing source code</a>, including the recognizer, tracking session, and synthetic tests.</p>
 </div>
 </section>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
@@ -2763,18 +2763,18 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
 <p>Download the project source files in one zip, or open each project folder to view the source code.</p>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
+<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
 <ul>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/rocket-flight-simulator">Rocket Flight Simulator source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/satellite-tracker">Satellite Tracker source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/check-splitter">Check Splitter source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sleep-calculator">Sleep Calculator source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/muscle-macro-planner">Muscle Macro Planner source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/virtual-wind-tunnel">Virtual Wind Tunnel source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Premier League Match Predictor source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/air-writing">Air Writing source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/form-analyzer">Push-Up and Squat Form Analyzer source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/rocket-flight-simulator">Rocket Flight Simulator source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/satellite-tracker">Satellite Tracker source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/check-splitter">Check Splitter source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/sleep-calculator">Sleep Calculator source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/muscle-macro-planner">Muscle Macro Planner source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/virtual-wind-tunnel">Virtual Wind Tunnel source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Premier League Match Predictor source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/air-writing">Air Writing source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/form-analyzer">Push-Up and Squat Form Analyzer source code</a></li>
 </ul>
 </section>
 <h2 class="sec-title" id="about">About Niko</h2>
@@ -3077,8 +3077,8 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     var card=h.closest('article,section,div');
     if(!card||card.querySelector('.download-row'))return;
     var row=document.createElement('div');row.className='download-row';
-    row.innerHTML='<a class="download-btn" href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip">Download project files (.zip)</a>'+
-      '<a class="code-btn" target="_blank" rel="noopener" href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/'+folder+'">View source code</a>';
+    row.innerHTML='<a class="download-btn" href="https://github.com/nikowennerberg/nikowennerberg.github.io/archive/refs/heads/main.zip">Download project files (.zip)</a>'+
+      '<a class="code-btn" target="_blank" rel="noopener" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/'+folder+'">View source code</a>';
     card.appendChild(row);
   });
 })();
