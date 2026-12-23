@@ -43,7 +43,12 @@ const ionEst = estimateFlight(ion);
 assert.strictEqual(ionEst.apogee, 0);
 assert.strictEqual(ionEst.maxQ, 0);
 
-console.log("rocket-builder max-Q tests passed",
+// Delta-v budget: gravity and drag losses are positive and bounded.
+assert(balanced.gravityLoss > 0 && balanced.dragLoss > 0, "losses tracked");
+assert(balanced.gravityLoss < 3000 && balanced.dragLoss < 3000,
+  "losses sane, got " + balanced.gravityLoss + " and " + balanced.dragLoss);
+
+console.log("rocket-builder max-Q and delta-v budget tests passed",
   { balancedKPa: Math.round(balanced.maxQ / 1000),
     speedKPa: Math.round(speed.maxQ / 1000),
     heavyKPa: Math.round(heavy.maxQ / 1000) });

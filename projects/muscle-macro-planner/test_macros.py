@@ -65,3 +65,12 @@ def test_training_days_edges_and_invalid():
         plan({**base,'training_days_per_week':8})
     with pytest.raises(ValueError):
         plan({**base,'training_days_per_week':2.5})
+
+def test_protein_distribution_check():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,'activity':'athlete'}
+    four=plan({**base,'meals':4})['protein_distribution']
+    assert four['target_per_meal_g']==round(0.4*160*0.453592)
+    assert four['planned_per_meal_g']>=four['target_per_meal_g']-2
+    eight=plan({**base,'meals':8})['protein_distribution']
+    assert eight['planned_per_meal_g']<eight['target_per_meal_g']
+    assert 'under' in eight['note']

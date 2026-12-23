@@ -6,7 +6,10 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (max-Q): flight computer now predicts peak
+<!-- Changelog 2026-12-23 (delta-v budget): flight computer now tracks
+     gravity loss and drag loss during the ascent estimate and warns when
+     they eat a large share of the delta-v budget.
+     Changelog 2026-12-23 (max-Q): flight computer now predicts peak
      dynamic pressure (max-Q) and the altitude where it hits during the
      ascent estimate, and warns when air loads get extreme. Real rockets
      throttle down around max-Q so the airframe is not crushed.
@@ -490,6 +493,7 @@ function estimateFlight(c){
      Without this the flight computer rated finless builds highest. */
   var cdEff = d.cd * (d.stab < 42 ? 4.0 : d.stab < 58 ? 1.6 : 1.0);
   var y=0, v=0, fuel=d.fuelKg, t=0, dt=0.2, maxY=0, maxQ=0, maxQAlt=0;
+  var gravityLoss=0, dragLoss=0;
   while (t < 900){
     var mass = d.dry + fuel;
     var thrust = 0;
@@ -498,13 +502,18 @@ function estimateFlight(c){
     var drag = 0.5 * rho * v * Math.abs(v) * cdEff * d.area;
     var a = (thrust - drag)/mass - G;
     if (y <= 0 && v <= 0 && a <= 0){ if (fuel<=0) break; t+=dt; continue; }
+    /* Delta-v budget: gravity and drag steal speed the engine paid
+       for. Tracking both losses shows why a slow liftoff or a blunt
+       body wastes fuel even with the same engine. */
+    if (v >= 0 && thrust > 0) gravityLoss += G*dt;
+    if (v > 0) dragLoss += Math.abs(drag)/mass*dt;
     v += a*dt; y += v*dt; t += dt;
     if (y > maxY) maxY = y;
     if (v > 0){ var q = 0.5 * rho * v * v; if (q > maxQ){ maxQ = q; maxQAlt = y; } }
     if (v < 0 && fuel <= 0) break;
     if (y < 0) break;
   }
-  return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt};
+  return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss};
 }
 function estimateApogee(c){ return estimateFlight(c).apogee; }
 function fmtAlt(m){
@@ -587,6 +596,8 @@ function refreshStats(){
   if (!cfg.chute) w.push({cls:"", txt:"<b>No parachute:</b> whatever goes up will come down fast. Landing bonus is off the table."});
   else if (d.recovery === "crash") w.push({cls:"bad", txt:"<b>Too heavy for the parachute:</b> predicted landing speed is " + d.landingMs.toFixed(1) + " m/s, a crash even under canopy. Lighten the build, carbon fiber or titanium help most."});
   else if (d.recovery === "hard") w.push({cls:"", txt:"<b>Hard landing predicted:</b> parachute touchdown near " + d.landingMs.toFixed(1) + " m/s. She should survive, but a lighter build lands soft under 13.5 m/s."});
+  var dvLoss = flightEst.gravityLoss + flightEst.dragLoss;
+  if (d.dv > 0 && dvLoss > 0.45 * d.dv) w.push({cls:"", txt:"<b>Delta-v leak:</b> gravity and drag eat about " + fmtNum(dvLoss) + " m/s of your " + fmtNum(d.dv) + " m/s budget on the way up. A punchier liftoff or a sleeker body wastes less."});
   if (flightEst.maxQ > 100000) w.push({cls:"bad", txt:"<b>Extreme max-Q:</b> peak air pressure near " + Math.round(flightEst.maxQ/1000) + " kPa at " + fmtAlt(flightEst.maxQAlt) + ". Real rockets throttle down here so the airframe is not crushed. A draggier nose, less fuel, or a gentler engine lowers it."});
   else if (flightEst.maxQ > 60000) w.push({cls:"", txt:"<b>High max-Q:</b> peak air pressure near " + Math.round(flightEst.maxQ/1000) + " kPa at " + fmtAlt(flightEst.maxQAlt) + ". She should hold together, but the airframe will feel it."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});

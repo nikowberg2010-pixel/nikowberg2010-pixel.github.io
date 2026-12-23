@@ -48,3 +48,4 @@ least 3 sided reps split 2 to 1 or stronger, so one odd rep does not
 become a habit claim. Under 8 degrees either way reads as even.
 Synthetic skeleton and synthetic metric tests only, no real webcam
 accuracy claim.
+Dec 23 update: v5 set consistency, tempo and score variation across reps, so repeatable sets read steadier than one good rep carrying the rest.

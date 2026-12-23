@@ -82,3 +82,12 @@ def test_current_and_passes_carry_slant_range(monkeypatch):
     peak=result['passes'][0]['peak_slant_range_km']
     # Closest approach in a good pass is nearer than the horizon distance.
     assert 420 <= peak < 2000
+
+def test_pass_quality_rating():
+    from app import pass_quality
+    assert pass_quality(75,6).startswith('excellent')
+    assert pass_quality(45,4).startswith('good')
+    assert pass_quality(30,3).startswith('fair')
+    assert pass_quality(15,2).startswith('low')
+    # A high but very short pass is good, not excellent.
+    assert pass_quality(70,3).startswith('good')

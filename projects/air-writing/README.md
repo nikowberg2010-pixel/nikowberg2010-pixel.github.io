@@ -64,3 +64,4 @@ shear plus rotate at 100 percent, words still 16 of 16 exact at every
 gap. Cost is about five times the old per letter scoring, roughly
 18 ms per letter, still fine after the preview debounce. Synthetic
 tests and benches only, no real webcam accuracy claim.
+Dec 23 update: v5 letter ambiguity flag. Close calls and coin flips between two letters are named instead of presenting a guess as certain.

@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=3
+VERSION=4
 # pos, played, W,D,L, GF, GA, points after Matchweek 15
 TEAMS={
 "Arsenal":(1,15,10,4,1,25,12,34),"Manchester City":(2,15,8,4,3,30,20,28),"Brighton":(3,15,8,3,4,28,11,27),
@@ -60,7 +60,12 @@ def goal_markets(matrix):
  ph=sum(matrix[i][j] for i in range(n) for j in range(n) if i>j)
  pd=sum(matrix[i][i] for i in range(n)); pa=max(0.0,1-ph-pd)
  pct=lambda v: round(v*100,1)
- return {"both_teams_to_score_pct":pct(btts),"over_2_5_goals_pct":pct(over25),
+ home_by2=sum(matrix[i][j] for i in range(n) for j in range(n) if i-j>=2)
+ away_by2=sum(matrix[i][j] for i in range(n) for j in range(n) if j-i>=2)
+ one_goal=sum(matrix[i][j] for i in range(n) for j in range(n) if abs(i-j)==1)
+ return {"home_win_by_2_plus_pct":pct(home_by2),"away_win_by_2_plus_pct":pct(away_by2),
+  "one_goal_game_pct":pct(one_goal),
+  "both_teams_to_score_pct":pct(btts),"over_2_5_goals_pct":pct(over25),
   "under_2_5_goals_pct":round(100-pct(over25),1),
   "home_clean_sheet_pct":pct(home_cs),"away_clean_sheet_pct":pct(away_cs),
   "home_expected_points":round(3*ph+pd,2),"away_expected_points":round(3*pa+pd,2)}

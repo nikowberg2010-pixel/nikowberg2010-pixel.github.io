@@ -17,3 +17,4 @@ Changelog:
   with no positive lift report no best glide angle instead of a fake
   optimum. The standalone wind_tunnel.html demo shows lift to drag and
   the same best glide angle from its own coefficients.
+Dec 23 update: Reynolds regime label, including the drag crisis range where fixed coefficients for round shapes are least trustworthy.

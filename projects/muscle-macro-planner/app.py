@@ -108,6 +108,22 @@ def plan(data):
       'months_to_target':round(weeks/4.345,1),'gain_lb':round(gain,1),
       'per_meal':{'calories':round(actual_calories/meals),'protein_g':round(protein_g/meals),
                   'fat_g':round(fat_g/meals),'carbs_g':round(carb_g/meals)},
+      # Protein spread across the day. Muscle building responds to
+      # protein at each meal, and one giant dinner does not fully make
+      # up for a protein free breakfast. Roughly 0.4 g per kg of body
+      # weight per meal is a common research based target, so this
+      # checks the planned per meal amount against it honestly.
+      'protein_distribution':{
+        'target_per_meal_g':round(0.4*kg),
+        'planned_per_meal_g':round(protein_g/meals),
+        'meals_planned':meals,
+        'meals_to_hit_target':max(1,round(protein_g/max(1,round(0.4*kg)))),
+        'note':('Per meal protein is at or above the roughly 0.4 g per kg '
+                'target, so the spread looks good.'
+                if protein_g/meals>=0.4*kg else
+                'Per meal protein is under the roughly 0.4 g per kg target. '
+                'Fewer, bigger protein meals or a protein snack would '
+                'spread the same daily total better.')},
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,

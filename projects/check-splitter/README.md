@@ -36,3 +36,4 @@ Changelog:
 - 2026-12-23 (1.1.0): Added round up tip option (next $1 or $5). The summary
   shows the tip before rounding and the extra amount, and per person shares
   still add up exactly.
+Dec 23 update: even split comparison showing what each person would pay split evenly and the difference itemizing makes.

@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 14
+VERSION = 15
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -335,6 +335,37 @@ def possession_sequences(events, max_gap_s=12.0):
             "single_pass_sequences": sum(1 for c in counts if c == 1),
             "sequences": sequences}
 
+
+def pass_thirds(events):
+    """Where completed passes start, by pitch third (v15).
+
+    The pitch is split into three 35 m bands along x. A completed pass
+    counts for the third it starts in, and a pass that ends in the
+    high x third counts as reaching that third. Attacking direction is
+    not known from a clip, so the bands are named by pitch x, never
+    defensive or final third. Only completed passes count, so an
+    interception does not inflate a team's build up numbers.
+    """
+    starts = [0, 0, 0]
+    reached_high = 0
+    completed = 0
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2:
+            continue
+        completed += 1
+        starts[min(2, max(0, int(balls[0][0] // 35)))] += 1
+        if balls[-1][0] >= 70:
+            reached_high += 1
+    return {"completed_with_positions": completed,
+            "starts_by_third": starts,
+            "starts_pct_by_third": [round(100 * s / completed, 1) if completed else None
+                                    for s in starts],
+            "reached_high_x_third": reached_high,
+            "note": "Thirds are pitch x bands. Attacking direction is not "
+                    "known, so no band is labelled defensive or final."}
 
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
@@ -1258,7 +1289,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "visible_bounds": visible_pitch_bounds(tracks, landmarks_norm),
             "jump_metrics_2d": _track_jump_metrics(frames_2d), "events": [],
             "passes": passes["events"], "pass_metrics": {k: v for k, v in passes.items() if k != "events"},
-            "possession_sequences": possession_sequences(passes["events"])}
+            "possession_sequences": possession_sequences(passes["events"]),
+            "pass_thirds": pass_thirds(passes["events"])}
 
 
 def demo_result() -> dict:

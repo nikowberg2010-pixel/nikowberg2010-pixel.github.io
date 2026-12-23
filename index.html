@@ -328,7 +328,7 @@
           </div>
         </div>
         <p>Set a rocket's dry mass, propellant, thrust, burn time, diameter, drag, and launch angle, then fly it. The simulator models thrust, propellant mass loss, gravity, air density that thins with altitude, aerodynamic drag, the coast phase, and parachute descent.</p>
-<p class="demo-note">Dec 23 update: the full version takes a steady wind speed and reports how far the parachute descent drifts downwind before touchdown, for recovery planning.</p>
+<p class="demo-note">Dec 23 update: the full version takes a steady wind speed and reports how far the parachute descent drifts downwind before touchdown, for recovery planning. Dec 23 update: it also reports rail exit speed, because fins only steer once air flows over them and a slow exit risks weathercocking.</p>
         <ul class="feat">
           <li><b>Outputs</b> apogee, max speed, range, flight time, and thrust to weight ratio.</li>
           <li><b>Flight path chart</b> drawn from the simulated trajectory, plus CSV export of the flight data.</li>
@@ -376,7 +376,7 @@
           <span class="badge">Playable</span>
         </div>
         <p>Design a rocket from the nose cone down, then fly it. Choose the body shape and material for aerodynamics, pick an engine and fuel type (solid, kerosene, methane, hydrogen, or ion), set the fuel load, and add fins, steering systems, and a parachute. A live flight computer estimates thrust to weight, stability, drag, delta-v, and apogee before you commit to launch.</p>
-<p class="demo-note">Dec 23 update: the flight computer now predicts max-Q, the peak air pressure on ascent, and warns when a build would be crushed by its own speed.</p>
+<p class="demo-note">Dec 23 update: the flight computer now predicts max-Q, the peak air pressure on ascent, and warns when a build would be crushed by its own speed. Dec 23 update: it also tracks gravity loss and drag loss, the delta-v your engine paid for that never became speed.</p>
         <ul class="feat">
           <li><b>Real tradeoffs.</b> More fuel means more mass, bigger fins mean more stability and more drag, and a weak engine never leaves the pad.</li>
           <li><b>Physics flight.</b> Gravity, air that thins with altitude, fuel burn-off, wind, and wobble, with steering and throttle control during ascent.</li>
@@ -398,7 +398,7 @@
           </div>
         </div>
         <p>Tracks five satellites, the <strong>ISS, NOAA 19, Terra, Aqua, and Suomi NPP</strong>, using live orbital data from CelesTrak propagated with the SGP4 model. It plots each satellite's ground track and shows latitude, longitude, altitude, speed, and elevation as seen from Chantilly, Virginia.</p>
-<p class="demo-note">Dec 23 update: the tracker now shows slant range, the straight line distance from you to the satellite, live and at each pass peak.</p>
+<p class="demo-note">Dec 23 update: the tracker now shows slant range, the straight line distance from you to the satellite, live and at each pass peak. Dec 23 update: each predicted pass also gets a quality rating from its peak height and duration, so a low pass behind the trees is flagged before you go outside.</p>
         <div class="visual">
           <svg viewBox="0 0 520 250" role="img" aria-label="Illustrative world map with a satellite ground track">
             <rect x="1" y="1" width="518" height="248" rx="8" fill="#0a1424"/>
@@ -440,7 +440,7 @@
 <section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
 <p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
-<p class="demo-note">Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder.</p>
+<p class="demo-note">Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder. Dec 23 update: it also names the Reynolds regime, including the drag crisis range where a fixed coefficient for round shapes is least trustworthy.</p>
 <label>Object <select id="wtObject"><option value="airfoil">Airfoil wing</option><option value="jet">F/A-18 style jet</option><option value="car">Car</option><option value="sphere">Sphere</option><option value="cylinder">Cylinder</option><option value="box">Box</option><option value="teardrop">Teardrop</option></select></label>
 <label>Wind speed km/h <input id="wtSpeed" type="range" min="20" max="400" value="180"></label>
 <label>Angle <span id="wtAngleVal">6 degrees</span> <input id="wtAngle" type="range" min="-90" max="90" value="6"></label> <button id="wtReset" type="button">Reset orientation</button> <button id="wtFlip" type="button">Flip angle</button> <span>Drag on the tunnel to rotate the object however you like. Mouse wheel and arrow keys work too.</span>
@@ -706,7 +706,7 @@ draw();
 <section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration.
-<p class="demo-note">blended with logistic calibration. Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim.</p> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
+<p class="demo-note">blended with logistic calibration. Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim. Dec 23 update: v4 adds win margin chances, home or away by two or more and one goal game, from the same scoreline matrix.</p> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>predicted goals 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>predicted goals 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>predicted goals 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>predicted goals 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>predicted goals 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>predicted goals 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>predicted goals 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>predicted goals 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>predicted goals 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>predicted goals 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a> Dec 23 update: both teams to score, over or under 2.5 goals, clean sheet chances, and expected points, all from the same Poisson scoreline matrix.</p></section>
 
@@ -715,7 +715,7 @@ draw();
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
-<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v14</strong>.</p>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v15</strong>.</p>
 <ol>
 <li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
 <li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
@@ -731,6 +731,7 @@ draw();
 <li><strong>v12, track identity 2D render:</strong> dots matched by track ID, median filtered and smoothed, short fragments removed, visible area view for partial pitch clips. Synthetic panning test found 11.7 players per sampled frame.</li>
 <li><strong>v13, pass metrics and game library:</strong> detected ball transfers classified by team as completed, intercepted, or unknown (never guessed), with pass length, forward metres, completion percent, and a cross game library trend from saved analyses. Tested on synthetic data only so far, real footage pass accuracy is not yet verified.</li>
 <li><strong>v14, possession sequences:</strong> completed passes chain into sequences when the receiver makes the next completed pass for the same team within 12 seconds, reporting longest build up, average chain length, and where chains break. Tested on synthetic data only so far.</li>
+<li><strong>v15, pass thirds:</strong> completed passes counted by the pitch third they start in, plus how many reach the high x third. Bands are named by pitch x because attacking direction is not known from a clip. Tested on synthetic data only so far.</li>
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
@@ -981,6 +982,8 @@ function summarizeSet(reps, partials) {
   reps = reps || [];
   if (!reps.length) return { reps: 0, partials: partials || 0, avgScore: null,
     bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null,
+    consistency: { tempoCvPct: null, scoreCvPct: null,
+      label: "Too few reps to judge consistency" },
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" } };
   function avg(rows, key) {
@@ -1013,7 +1016,27 @@ function summarizeSet(reps, partials) {
       "check that side is not taking over"
     : sided ? "No consistent one sided pattern in this set"
     : "No clear left or right bias recorded";
+  // Consistency: how repeatable the reps are. Coefficient of
+  // variation of tempo and score, so a set where every rep takes the
+  // same time and scores the same reads steadier than one good rep
+  // carrying nine sloppy ones, even at the same average.
+  function cv(key) {
+    var vals = reps.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number" && v > 0; });
+    if (vals.length < 3) return null;
+    var mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+    var sd = Math.sqrt(vals.reduce(function (a, b) {
+      return a + (b - mean) * (b - mean); }, 0) / vals.length);
+    return Math.round(sd / mean * 1000) / 10;
+  }
+  var tempoCv = cv("tempoSec"), scoreCv = cv("score");
+  var consistency = { tempoCvPct: tempoCv, scoreCvPct: scoreCv,
+    label: tempoCv === null ? "Too few reps to judge consistency"
+      : tempoCv <= 10 ? "Very repeatable tempo, every rep looks the same"
+      : tempoCv <= 20 ? "Fairly repeatable tempo"
+      : "Tempo varies a lot rep to rep, slow down and own each rep" };
   return { reps: reps.length, partials: partials || 0, asymmetry: asymmetry,
+    consistency: consistency,
     partialRatePct: Math.round((partials || 0) / (reps.length + (partials || 0)) * 100),
     avgScore: avg(reps, "score"),
     bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
@@ -1145,7 +1168,7 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet, syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 4 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 5 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -1554,7 +1577,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script>
-// Air Writing recognizer and pen tracking, version 4.
+// Air Writing recognizer and pen tracking, version 5.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -1884,6 +1907,24 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     return scored.slice(0, 3).map(function (s, i) {
       return { letter: s.letter, confidence: weights[i] / total, distance: s.distance };
     });
+  }
+
+  // How close the top letter call was. A clear winner can be trusted,
+  // a near tie means the drawing itself is ambiguous and the user
+  // should know the app is guessing between two letters.
+  function letterAmbiguity(results) {
+    if (!results || !results.length)
+      return { label: "no letter read", margin: null, contenders: [] };
+    if (results.length === 1)
+      return { label: "clear", margin: 1, contenders: [results[0].letter] };
+    var margin = Math.round((results[0].confidence - results[1].confidence) * 1000) / 1000;
+    return { margin: margin,
+      contenders: [results[0].letter, results[1].letter],
+      label: margin >= 0.35 ? "clear"
+        : margin >= 0.12 ? "close call between " + results[0].letter +
+            " and " + results[1].letter
+        : "coin flip between " + results[0].letter + " and " +
+            results[1].letter + ", redraw it bigger and slower" };
   }
 
   // ---- Segmentation: strokes in drawing order into letters ----
@@ -2366,12 +2407,13 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 
   global.AirWriting = {
     recognizeLetter: recognizeLetter, recognizeWord: recognizeWord,
+    letterAmbiguity: letterAmbiguity,
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters, templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 4
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 5
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -2778,7 +2820,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="spCalc">Split the check</button>
             <div id="splitResults"></div>
-            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5. Dec 23 update: split payment support, enter what each person already paid and settle up uses net balances with the fewest payments.</p>
+            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5. Dec 23 update: split payment support, enter what each person already paid and settle up uses net balances with the fewest payments. Dec 23 update: it also shows what each person would pay under a plain even split, and the difference itemizing makes for them.</p>
           </div>
         </div>
       </article>
@@ -2810,7 +2852,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
             <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
-            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure. Dec 23 update: the log also compares hours slept on nights rated rested against nights rated poor.</p>
+            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure. Dec 23 update: the log also compares hours slept on nights rated rested against nights rated poor. Dec 23 update: it also compares weekday nights against weekend nights, so a weekend that is repaying weekday sleep debt gets called out.</p>
           </div>
         </div>
       </article>
@@ -2857,7 +2899,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
             <div class="out-grid" id="macroResults"></div>
-            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day. Dec 23 update: training day and rest day calorie targets keep the same weekly average, with carbs carrying the difference.</p>
+            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day. Dec 23 update: training day and rest day calorie targets keep the same weekly average, with carbs carrying the difference. Dec 23 update: it also checks protein spread per meal against the roughly 0.4 grams per kilogram target, because one giant dinner does not make up for a protein free breakfast.</p>
           </div>
         </div>
       </article>

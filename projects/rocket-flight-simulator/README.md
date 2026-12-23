@@ -28,3 +28,4 @@ Changelog:
   vertical descent rate, the part a bigger parachute fixes, while total
   landing speed still includes wind driven ground speed. At 8 m/s wind
   the default rocket drifts about 263 m downwind under canopy.
+Dec 23 update: rail exit speed for a chosen rail length, with a weathercock risk verdict when the exit is slow.

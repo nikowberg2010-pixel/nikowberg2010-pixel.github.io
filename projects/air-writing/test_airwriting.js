@@ -224,6 +224,9 @@ check('interpolate', AW.interpolate({ x: 0, y: 0 }, { x: 70, y: 0 }, 7).length =
   check('sheared word HELLO', AW.recognizeWord(hello).word === 'HELLO',
         AW.recognizeWord(hello).word);
 })();
-check('version bumped', AW.version === 4);
+check('ambiguity clear', AW.letterAmbiguity([{letter:'A',confidence:0.9},{letter:'H',confidence:0.05}]).label === 'clear');
+check('ambiguity coin flip', /coin flip/.test(AW.letterAmbiguity([{letter:'O',confidence:0.51},{letter:'Q',confidence:0.49}]).label));
+check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
+check('version bumped', AW.version === 5);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

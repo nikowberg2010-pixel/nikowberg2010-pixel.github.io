@@ -33,3 +33,4 @@ Changelog:
   ins spanning 14 days, the app fits your weekly rate, compares it with the
   planned rate, and suggests a calorie change capped at 300 a day. Planning
   estimate only, not medical advice.
+Dec 23 update: protein spread check per meal against the roughly 0.4 grams per kilogram target.

@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 slant range'
+VERSION='2026-12-23 pass quality'
 COMPASS_POINTS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']
 
 def azimuth_deg(pos,obs_lat,obs_lon):
@@ -91,6 +91,23 @@ def elevation(pos,obs_lat,obs_lon):
     re=6371; rs=re+pos['alt_km']
     return math.degrees(math.atan2(math.cos(central)-re/rs,math.sin(central))) if central>1e-6 else 90
 
+def pass_quality(max_elevation_deg, duration_minutes):
+    """Rate how good a pass is to watch, from peak height and duration.
+
+    A high pass stays in clear sky longer and the satellite is closer,
+    so it looks brighter and crosses more of the sky. A low pass can
+    hide behind trees and houses even when the times are right. This
+    rates geometry only. It says nothing about clouds or sunlight,
+    which decide whether you actually see it.
+    """
+    if max_elevation_deg >= 60 and duration_minutes >= 5:
+        return 'excellent, high and long, the one to go outside for'
+    if max_elevation_deg >= 40:
+        return 'good, well clear of most rooftops and trees'
+    if max_elevation_deg >= 25:
+        return 'fair, check your horizon in that direction first'
+    return 'low, easy to lose behind trees and houses'
+
 def track(name,obs_lat,obs_lon):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
@@ -110,6 +127,8 @@ def track(name,obs_lat,obs_lon):
                 'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
                 'start_direction':direction(p['start_pos'],obs_lat,obs_lon),
                 'peak_direction':direction(p['max_pos'],obs_lat,obs_lon),
+                'duration_minutes':round((end_dt-p['start']).total_seconds()/60,1),
+                'quality':pass_quality(p['max_el'],(end_dt-p['start']).total_seconds()/60),
                 'end_direction':direction(end_pos,obs_lat,obs_lon)}
     ground=[]; passes=[]; in_pass=None
     for minute in range(0,24*60,2):

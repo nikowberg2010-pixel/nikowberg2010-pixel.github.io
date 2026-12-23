@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 4.
+// Air Writing recognizer and pen tracking, version 5.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -328,6 +328,24 @@
     return scored.slice(0, 3).map(function (s, i) {
       return { letter: s.letter, confidence: weights[i] / total, distance: s.distance };
     });
+  }
+
+  // How close the top letter call was. A clear winner can be trusted,
+  // a near tie means the drawing itself is ambiguous and the user
+  // should know the app is guessing between two letters.
+  function letterAmbiguity(results) {
+    if (!results || !results.length)
+      return { label: "no letter read", margin: null, contenders: [] };
+    if (results.length === 1)
+      return { label: "clear", margin: 1, contenders: [results[0].letter] };
+    var margin = Math.round((results[0].confidence - results[1].confidence) * 1000) / 1000;
+    return { margin: margin,
+      contenders: [results[0].letter, results[1].letter],
+      label: margin >= 0.35 ? "clear"
+        : margin >= 0.12 ? "close call between " + results[0].letter +
+            " and " + results[1].letter
+        : "coin flip between " + results[0].letter + " and " +
+            results[1].letter + ", redraw it bigger and slower" };
   }
 
   // ---- Segmentation: strokes in drawing order into letters ----
@@ -810,12 +828,13 @@
 
   global.AirWriting = {
     recognizeLetter: recognizeLetter, recognizeWord: recognizeWord,
+    letterAmbiguity: letterAmbiguity,
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters, templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 4
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 5
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

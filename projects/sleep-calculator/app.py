@@ -68,6 +68,35 @@ def _rested_summary(recent):
             'nights_rested_well':len(well),'nights_rested_poorly':len(poorly),
             'avg_hours_rested_well':avg_well,'avg_hours_rested_poorly':avg_poorly,
             'hours_difference':difference,'note':note}
+def _weekday_weekend(recent):
+    """Compare average hours on weekday nights against weekend nights.
+
+    The logged date decides the group, so Friday and Saturday dates
+    count as weekend nights. A big gap means the weekend is repaying
+    weekday debt, which usually means weekday nights are too short.
+    Needs at least two nights on each side before it compares.
+    """
+    weekday=[r['hours'] for r in recent
+             if datetime.strptime(r['date'],'%Y-%m-%d').weekday()<4]
+    weekend=[r['hours'] for r in recent
+             if datetime.strptime(r['date'],'%Y-%m-%d').weekday()>=4]
+    avg_wd=round(sum(weekday)/len(weekday),2) if weekday else None
+    avg_we=round(sum(weekend)/len(weekend),2) if weekend else None
+    gap=round(avg_we-avg_wd,2) if len(weekday)>=2 and len(weekend)>=2 else None
+    if gap is None:
+        note='Log at least two weekday and two weekend nights to compare them.'
+    elif gap>=1:
+        note=(f'Weekend nights average {gap} hours more than weekday nights. '
+              'That usually means weekday nights are running short and the '
+              'weekend is paying the debt back.')
+    elif gap<=-1:
+        note='Weekend nights are shorter than weekday nights in this log.'
+    else:
+        note='Weekday and weekend nights are close, which keeps your body clock steady.'
+    return {'weekday_nights':len(weekday),'weekend_nights':len(weekend),
+            'avg_weekday_hours':avg_wd,'avg_weekend_hours':avg_we,
+            'weekend_minus_weekday_hours':gap,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -91,7 +120,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'nights_meeting_target':0,'percent_meeting_target':0,'duration_stdev_hours':0,
                 'shortest_hours':None,'longest_hours':None,'consistency':'No nights logged yet',
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
-                'rested':_rested_summary([]),
+                'rested':_rested_summary([]),'weekday_weekend':_weekday_weekend([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -108,7 +137,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'percent_meeting_target':round(100*meeting/n),'duration_stdev_hours':round(stdev,2),
       'shortest_hours':min(hours),'longest_hours':max(hours),'consistency':consistency,
       'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
-      'rested':_rested_summary(recent),
+      'rested':_rested_summary(recent),'weekday_weekend':_weekday_weekend(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []

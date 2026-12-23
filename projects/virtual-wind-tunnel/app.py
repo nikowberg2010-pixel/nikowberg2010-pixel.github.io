@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 best glide angle"
+VERSION = "2026-12-23 reynolds regime"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -22,6 +22,23 @@ SHAPES = {
     "car": {"name": "Car", "cd0": 0.30, "area": 2.20, "length": 4.5},
     "jet": {"name": "F/A-18 style jet", "cd0": 0.025, "area": 37.0, "length": 17.0},
 }
+
+def reynolds_regime(reynolds, shape):
+    """Name the flow regime the Reynolds number puts this run in.
+
+    Reynolds number compares inertia to viscosity. Below about 100,000
+    the boundary layer is mostly laminar and separates easily. Around
+    200,000 to 400,000 a smooth sphere or cylinder hits the drag crisis,
+    where drag drops sharply as the boundary layer turns turbulent, so
+    a single fixed coefficient is least trustworthy right there.
+    """
+    if reynolds < 100000:
+        return "laminar boundary layer, separation comes easily"
+    if reynolds < 500000:
+        if shape in ("sphere", "cylinder"):
+            return "drag crisis range for round shapes, fixed coefficient is shaky here"
+        return "transitional, boundary layer turning turbulent"
+    return "turbulent boundary layer, coefficients are steadier here"
 
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
@@ -77,6 +94,7 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         "drag_n": round(drag, 1), "lift_n": round(lift, 1),
         "drag_kgf": round(drag / 9.81, 1), "lift_kgf": round(lift / 9.81, 1),
         "reynolds": int(reynolds),
+        "reynolds_regime": reynolds_regime(reynolds, shape),
         "mach": round(mach, 3), "speed_of_sound_ms": round(sound, 1),
         "flow_regime": flow_regime,
         # Lift to drag ratio is the efficiency number pilots and designers

@@ -30,3 +30,4 @@ Changelog:
   spherical Earth model as elevation. Overhead the distance equals the
   altitude; near the horizon it is several times larger, which is why low
   passes look dimmer.
+Dec 23 update: each predicted pass gets a quality rating and duration from its peak elevation. Geometry only, clouds and sunlight still decide visibility.

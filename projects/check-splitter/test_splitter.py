@@ -70,3 +70,12 @@ def test_multiple_payers_partial_and_mismatch():
         split_bill({**base,'payments_made':{'Zed':90}})
     with pytest.raises(ValueError):
         split_bill({**base,'payments_made':{'A':100,'B':-10}})
+
+def test_even_split_comparison():
+    result=split_bill({'people':['A','B'],'payer':'A','tax':0,'tip_percent':0,
+      'items':[{'name':'Steak','price':40,'shared_by':['A']},
+               {'name':'Salad','price':10,'shared_by':['B']}]})
+    comp={c['name']:c for c in result['even_split_comparison']}
+    assert comp['A']['even_share']==25.0 and comp['A']['itemized_minus_even']==15.0
+    assert comp['B']['itemized_minus_even']==-15.0
+    assert round(sum(c['itemized_minus_even'] for c in comp.values()),2)==0

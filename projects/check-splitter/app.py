@@ -99,6 +99,14 @@ def split_bill(data):
                  'tip_before_rounding':money(tip_before_rounding),
                  'tip_round_up_dollars':int(round_step),
                  'tip_round_up_amount':money(tip-tip_before_rounding)},
+      # What each person would owe under a plain even split, and the
+      # difference the itemized split makes for them. Positive means
+      # itemizing costs them more than splitting evenly, which is the
+      # number people actually argue about at the table.
+      'even_split_comparison':[
+        {'name':p,'even_share':money(total//len(people)+(1 if i<total%len(people) else 0)),
+         'itemized_minus_even':money(owed[p]-(total//len(people)+(1 if i<total%len(people) else 0)))}
+        for i,p in enumerate(people)],
       'payments':payments}
 
 @app.get('/')

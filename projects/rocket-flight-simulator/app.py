@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 wind drift'
+VERSION = '2026-12-23 rail exit speed'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -17,10 +17,34 @@ def landing_assessment(landing_speed_ms, parachute_area):
         return 'hard landing, damage possible'
     return 'unsafe landing speed, use a bigger parachute'
 
+def rail_exit(p, rail_length_m=1.0):
+    """Speed leaving the launch rail, ignoring drag over that short run.
+
+    Fins only steer once air flows over them, so a slow rail exit means
+    the rocket can weathercock or tip before it is stable. Model rocket
+    guidance commonly aims for roughly 10 m/s or more off the rail.
+    Acceleration along the rail is thrust over mass minus the gravity
+    component along the launch angle.
+    """
+    if not 0.3 <= rail_length_m <= 5:
+        raise ValueError('Rail length must be between 0.3 and 5 metres.')
+    mass = p['dry_mass'] + p['prop_mass']
+    accel = p['thrust'] / mass - 9.81 * math.sin(math.radians(p['angle']))
+    if accel <= 0:
+        return {'rail_length_m': rail_length_m, 'rail_exit_speed_ms': 0.0,
+                'rail_exit_verdict': 'will not leave the rail, thrust cannot beat gravity'}
+    speed = math.sqrt(2 * accel * rail_length_m)
+    verdict = ('healthy rail exit speed' if speed >= 10 else
+               'slow rail exit, weathercock risk in wind, use a longer rail or more thrust'
+               if speed >= 6 else
+               'very slow rail exit, likely to tip or weathercock, do not fly like this')
+    return {'rail_length_m': rail_length_m, 'rail_exit_speed_ms': round(speed, 1),
+            'rail_exit_verdict': verdict}
+
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
     # used to accelerate the rocket to billions of metres).
-    p={**p,'wind_speed_ms':p.get('wind_speed_ms',0)}
+    p={**p,'wind_speed_ms':p.get('wind_speed_ms',0),'rail_length_m':p.get('rail_length_m',1.0)}
     for key in ('dry_mass','prop_mass','thrust','burn_time','diameter','cd','angle','parachute_cd','parachute_area','wind_speed_ms'):
         if not math.isfinite(p[key]): raise ValueError(f'{key} must be a finite number.')
     if not -20<=p['wind_speed_ms']<=20: raise ValueError('Wind speed must be between -20 and 20 m/s (negative blows back toward the pad).')
@@ -85,10 +109,11 @@ def simulate(p):
       # How far sideways the rocket travels from apogee descent start to
       # touchdown. With wind this is the recovery walk downwind.
       'descent_drift_m':round(x-descent_start_x,1) if descent_start_x is not None and landing_speed is not None else None,
-      'thrust_to_weight':round(p['thrust']/((p['dry_mass']+p['prop_mass'])*9.81),2)}}
+      'thrust_to_weight':round(p['thrust']/((p['dry_mass']+p['prop_mass'])*9.81),2),
+      **rail_exit(p,p['rail_length_m'])}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
-          'angle':88,'parachute_cd':1.4,'parachute_area':0.12,'wind_speed_ms':0}
+          'angle':88,'parachute_cd':1.4,'parachute_area':0.12,'wind_speed_ms':0,'rail_length_m':1.0}
 @app.get('/')
 def index(): return HTML
 @app.post('/api/simulate')

@@ -69,3 +69,15 @@ def test_dixon_coles_rho_zero_is_identity():
     for i in range(8):
         for j in range(8):
             assert abs(adj[i][j] - base[i][j]) < 1e-12
+
+def test_win_margin_markets():
+    from app import goal_markets
+    # Hand built matrix: home wins 2-0 half the time, draws 1-1 half.
+    m=[[0.0]*8 for _ in range(8)]; m[2][0]=0.5; m[1][1]=0.5
+    markets=goal_markets(m)
+    assert markets['home_win_by_2_plus_pct']==50.0
+    assert markets['away_win_by_2_plus_pct']==0.0
+    assert markets['one_goal_game_pct']==0.0
+    r=predict('Arsenal','Manchester United')['markets']
+    assert 0<=r['home_win_by_2_plus_pct']<=100
+    assert r['one_goal_game_pct']>0

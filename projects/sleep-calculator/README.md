@@ -24,3 +24,4 @@ Changelog:
   nights meeting target, duration consistency, trend versus the previous
   window, and a capped catch up suggestion. Planning summary only, not a
   medical measure.
+Dec 23 update: weekday against weekend night comparison in the sleep log. Planning summary only, not a medical measure.

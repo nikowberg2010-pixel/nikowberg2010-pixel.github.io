@@ -43,3 +43,4 @@ passes, players involved, duration, and signed net x change. CSV
 export includes possession sequence rows. Net x change is signed pitch
 x only, because attacking direction is not known. Synthetic tests
 only, no real footage result is claimed for v14. See README_V14.txt.
+Dec 23 update: v15 pass thirds, completed passes by starting pitch third and reaching the high x third. See README_V15.txt. Synthetic tested only.

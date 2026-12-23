@@ -187,6 +187,8 @@ function summarizeSet(reps, partials) {
   reps = reps || [];
   if (!reps.length) return { reps: 0, partials: partials || 0, avgScore: null,
     bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null,
+    consistency: { tempoCvPct: null, scoreCvPct: null,
+      label: "Too few reps to judge consistency" },
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" } };
   function avg(rows, key) {
@@ -219,7 +221,27 @@ function summarizeSet(reps, partials) {
       "check that side is not taking over"
     : sided ? "No consistent one sided pattern in this set"
     : "No clear left or right bias recorded";
+  // Consistency: how repeatable the reps are. Coefficient of
+  // variation of tempo and score, so a set where every rep takes the
+  // same time and scores the same reads steadier than one good rep
+  // carrying nine sloppy ones, even at the same average.
+  function cv(key) {
+    var vals = reps.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number" && v > 0; });
+    if (vals.length < 3) return null;
+    var mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+    var sd = Math.sqrt(vals.reduce(function (a, b) {
+      return a + (b - mean) * (b - mean); }, 0) / vals.length);
+    return Math.round(sd / mean * 1000) / 10;
+  }
+  var tempoCv = cv("tempoSec"), scoreCv = cv("score");
+  var consistency = { tempoCvPct: tempoCv, scoreCvPct: scoreCv,
+    label: tempoCv === null ? "Too few reps to judge consistency"
+      : tempoCv <= 10 ? "Very repeatable tempo, every rep looks the same"
+      : tempoCv <= 20 ? "Fairly repeatable tempo"
+      : "Tempo varies a lot rep to rep, slow down and own each rep" };
   return { reps: reps.length, partials: partials || 0, asymmetry: asymmetry,
+    consistency: consistency,
     partialRatePct: Math.round((partials || 0) / (reps.length + (partials || 0)) * 100),
     avgScore: avg(reps, "score"),
     bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
@@ -351,7 +373,7 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet, syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 4 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 5 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -51,3 +51,18 @@ def test_wind_drifts_descent_downwind():
     import pytest
     with pytest.raises(ValueError):
         simulate({**DEFAULTS,'wind_speed_ms':25})
+
+def test_rail_exit_speed():
+    from app import rail_exit
+    fast=rail_exit(DEFAULTS,1.0)
+    assert 9<fast['rail_exit_speed_ms']<10 and 'slow rail exit' in fast['rail_exit_verdict']
+    assert 'healthy' in rail_exit({**DEFAULTS,'thrust':40},1.0)['rail_exit_verdict']
+    longer=rail_exit(DEFAULTS,2.0)
+    assert longer['rail_exit_speed_ms']>fast['rail_exit_speed_ms']
+    weak=rail_exit({**DEFAULTS,'thrust':6},1.0)
+    assert 'slow' in weak['rail_exit_verdict'] or 'will not' in weak['rail_exit_verdict']
+    summary=simulate(DEFAULTS)['summary']
+    assert summary['rail_exit_speed_ms']==fast['rail_exit_speed_ms']
+    import pytest
+    with pytest.raises(ValueError):
+        rail_exit(DEFAULTS,0.1)

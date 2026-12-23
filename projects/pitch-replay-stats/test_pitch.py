@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 14
+    assert result["version"] == 15
     assert result["pass_metrics"]["completed"] == 1
     assert result["pass_metrics"]["completion_pct"] == 100.0
 
@@ -87,3 +87,13 @@ def test_possession_sequences_break_on_turnover_gap_and_sender():
     assert out["single_pass_sequences"] == 4
     assert possession_sequences([])["avg_passes_per_sequence"] is None
     assert possession_sequences([_seq_event(1, 2, 0, outcome="unknown")])["sequence_count"] == 0
+
+def test_pass_thirds_counts_completed_only():
+    from app import pass_thirds
+    def ev(x0,x1,outcome="completed"):
+        return {"outcome":outcome,"path":[{"ball":[x0,34]},{"ball":[x1,34]}]}
+    out=pass_thirds([ev(10,30),ev(40,75),ev(80,90),ev(10,80,outcome="intercepted")])
+    assert out["starts_by_third"]==[1,1,1]
+    assert out["reached_high_x_third"]==2
+    assert out["completed_with_positions"]==3
+    assert pass_thirds([])["starts_pct_by_third"]==[None,None,None]

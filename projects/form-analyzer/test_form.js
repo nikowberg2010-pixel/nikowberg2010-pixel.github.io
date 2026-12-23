@@ -133,6 +133,11 @@ const mixed = F.summarizeSet([
   {score:90, depthAngle:80, tempoSec:2, symmetrySide:"right"}], 0);
 check("mixed sides not flagged", mixed.asymmetry.dominantSide === null);
 check("empty set asymmetry safe", F.summarizeSet([], 0).asymmetry.dominantSide === null);
-check("form version bumped", F.version === 4);
+var steady = F.summarizeSet([1,2,3,4,5].map(function(){return {score:90,tempoSec:2,depthAngle:90};}),0);
+check("steady set consistency", steady.consistency.tempoCvPct === 0 && /repeatable/.test(steady.consistency.label));
+var ragged = F.summarizeSet([{score:90,tempoSec:1},{score:60,tempoSec:3},{score:80,tempoSec:1.2},{score:50,tempoSec:3.4}],0);
+check("ragged set consistency", ragged.consistency.tempoCvPct > 20);
+check("empty consistency safe", F.summarizeSet([],0).consistency.tempoCvPct === null);
+check("form version bumped", F.version === 5);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

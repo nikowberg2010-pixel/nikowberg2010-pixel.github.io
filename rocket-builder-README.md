@@ -19,3 +19,4 @@ Changelog:
 - 2026-12-23 landing estimate: flight computer predicts parachute landing
   speed from dry mass and warns before launch if even a parachute landing
   will be hard or a crash.
+Dec 23 update: the flight computer tracks gravity loss and drag loss and warns when they eat a large share of the delta-v budget.

@@ -63,3 +63,12 @@ def test_best_glide_angle_sweep():
     r=c.post('/api/best-angle',json={'shape':'airfoil','speed_kmh':180}).get_json()
     assert r['angle_deg']==wing['angle_deg']
     assert c.post('/api/best-angle',json={'shape':'banana'}).status_code==400
+
+def test_reynolds_regime_labels():
+    from app import reynolds_regime
+    assert 'laminar' in reynolds_regime(50000,'airfoil')
+    assert 'drag crisis' in reynolds_regime(300000,'sphere')
+    assert 'transitional' in reynolds_regime(300000,'airfoil')
+    assert 'turbulent' in reynolds_regime(2000000,'jet')
+    r=simulate('sphere',60,0)
+    assert r['reynolds_regime']

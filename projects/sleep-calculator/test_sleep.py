@@ -60,3 +60,15 @@ def test_analyze_log_rested_too_few_and_invalid():
     import pytest
     with pytest.raises(ValueError):
         analyze_log([{'date':'2026-12-01','hours':9,'rested':9}],target_hours=9)
+
+def test_weekday_weekend_gap():
+    from app import analyze_log
+    # 2026-12-21 is a Monday. Weekday nights 7h, Fri and Sat nights 10h.
+    rows=[{'date':f'2026-12-{d}','hours':h} for d,h in
+          [(21,7),(22,7),(23,7),(24,7),(25,10),(26,10)]]
+    out=analyze_log(rows,target_hours=9,window=7)['weekday_weekend']
+    assert out['avg_weekday_hours']==7 and out['avg_weekend_hours']==10
+    assert out['weekend_minus_weekday_hours']==3
+    assert 'paying the debt' in out['note']
+    few=analyze_log(rows[:2],target_hours=9)['weekday_weekend']
+    assert few['weekend_minus_weekday_hours'] is None
