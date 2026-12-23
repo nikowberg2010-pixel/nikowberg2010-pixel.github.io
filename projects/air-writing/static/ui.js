@@ -199,6 +199,14 @@
       heightEl.textContent = heightTrend.label;
       suggestEl.appendChild(heightEl);
     }
+    var spacingTrend = AirWriting.letterSpacingTrend(preview.segmentBoxes);
+    if (spacingTrend.verdict === "letters crowding" ||
+        spacingTrend.verdict === "letters spreading") {
+      var spacingTrendEl = document.createElement("div");
+      spacingTrendEl.className = "aw2-muted";
+      spacingTrendEl.textContent = spacingTrend.label;
+      suggestEl.appendChild(spacingTrendEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

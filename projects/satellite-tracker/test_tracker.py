@@ -432,3 +432,53 @@ def test_track_carries_eclipse_fraction(monkeypatch):
     assert current['eclipse_minutes_per_orbit']>=0
     assert -90 <= current['orbit_beta_angle_deg'] <= 90
     assert current['eclipse_season_verdict']
+
+def test_signal_light_time_from_slant_range():
+    import app, pytest
+    # ISS altitude straight overhead: 420 km at light speed is about
+    # 1.4 ms one way, which is why voice contacts feel instant.
+    overhead=app.signal_light_time(420)
+    assert overhead['signal_one_way_ms']==1.4
+    assert overhead['signal_round_trip_ms']==2.8
+    assert 'effectively instant' in overhead['signal_delay_verdict']
+    # Near the horizon the same satellite is over 2000 km away in
+    # slant range, so the delay grows several times over even though
+    # the altitude never changed.
+    obs=(38.8943,-77.4311)
+    low_slant=app.slant_range_km({'lat':obs[0]+20,'lon':obs[1],'alt_km':420},*obs)
+    low=app.signal_light_time(low_slant)
+    assert low['signal_one_way_ms']>5*overhead['signal_one_way_ms']
+    assert 'instant to a human ear' in low['signal_delay_verdict']
+    # Geostationary distance is a different world: about 119 ms one
+    # way and roughly a quarter second round trip, the familiar
+    # satellite link pause, set by light speed and not equipment.
+    geo=app.signal_light_time(35786)
+    assert geo['signal_one_way_ms']==119.37
+    assert geo['signal_round_trip_ms']==238.74
+    assert 'geostationary scale lag' in geo['signal_delay_verdict']
+    # Round trip is always twice one way, and delay scales linearly
+    # with distance because it is just range over c.
+    assert abs(app.signal_light_time(2000)['signal_one_way_ms']
+               -2*app.signal_light_time(1000)['signal_one_way_ms'])<0.02
+    with pytest.raises(ValueError):
+        app.signal_light_time(-1)
+
+def test_track_carries_signal_light_time(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-95+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    assert current['signal_one_way_ms']>0
+    assert abs(current['signal_round_trip_ms']-2*current['signal_one_way_ms'])<0.02
+    assert current['signal_delay_verdict']
+    assert result['passes']
+    peak=result['passes'][0]['peak_signal']
+    # At peak elevation the satellite is closest, so the pass delay
+    # there matches the peak slant range it is reported beside.
+    expected=app.signal_light_time(result['passes'][0]['peak_slant_range_km'])
+    assert peak['signal_one_way_ms']==expected['signal_one_way_ms']

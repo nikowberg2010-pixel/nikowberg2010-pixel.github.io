@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 22
+VERSION = 23
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -910,6 +910,109 @@ def penalty_box_entries(events, attacking_sign_by_team=None):
                          "entries stay unknown instead of being guessed.")
                       + " Dribbles into the box are not counted, and "
                       "ball positions are estimates near the box line.")
+    return result
+
+
+def pass_completion_by_length(events):
+    """Completion rate by pass length bucket (v23).
+
+    Pass length distribution (v18) says what lengths a team
+    completes. This says what lengths it can actually pull off:
+    attempted passes, completed plus intercepted, bucketed short
+    under 10 m, medium 10 to under 20 m, long 20 to under 35 m,
+    and very long 35 m or more, the same buckets as v18 so the
+    two read together. A team can look tidy overall while its
+    long diagonals keep getting picked off, and the drop off from
+    short completion to long plus (20 m or more) completion is
+    that story in one number. Unknown outcome transfers are
+    excluded and counted separately, never guessed into either
+    column, and passes without usable ball positions are skipped.
+    Length is start to end ball distance, an estimate, so a pass
+    near a bucket edge can land either side. Buckets with fewer
+    than five attempts are flagged small sample, because one
+    interception in three attempts is not a 33 percent truth.
+    """
+    bucket_defs = [("short", "short under 10 m", 0.0, 10.0),
+                   ("medium", "medium 10 to under 20 m", 10.0, 20.0),
+                   ("long", "long 20 to under 35 m", 20.0, 35.0),
+                   ("very_long", "very long 35 m or more", 35.0, None)]
+
+    def blank(team=None):
+        row = {"attempted": 0, "completed": 0, "intercepted": 0,
+               "buckets": {name: {"bucket": name, "label": label,
+                                  "min_m": lo, "max_m": hi,
+                                  "attempted": 0, "completed": 0,
+                                  "intercepted": 0}
+                           for name, label, lo, hi in bucket_defs}}
+        if team is not None:
+            row = {"team": team, **row}
+        return row
+
+    total = blank()
+    teams = {t: blank(t) for t in (0, 1)}
+    unknown_excluded = 0
+    for ev in events or []:
+        if ev.get("outcome") not in ("completed", "intercepted"):
+            if ev.get("outcome") == "unknown":
+                unknown_excluded += 1
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2 or not all(
+                isinstance(p, (list, tuple)) and len(p) >= 2
+                and isinstance(p[0], (int, float))
+                and isinstance(p[1], (int, float))
+                and math.isfinite(p[0]) and math.isfinite(p[1])
+                for p in (balls[0], balls[-1])):
+            continue
+        length = math.dist(balls[0][:2], balls[-1][:2])
+        bucket = next(name for name, _label, lo, hi in bucket_defs
+                      if length >= lo and (hi is None or length < hi))
+        for row in [total] + ([teams[ev["from_team"]]]
+                              if ev.get("from_team") in teams else []):
+            row["attempted"] += 1
+            row[ev["outcome"]] += 1
+            brow = row["buckets"][bucket]
+            brow["attempted"] += 1
+            brow[ev["outcome"]] += 1
+
+    def pct(done, tried):
+        return round(100 * done / tried, 1) if tried else None
+
+    def finish(row):
+        buckets = []
+        for name, _label, _lo, _hi in bucket_defs:
+            brow = row["buckets"][name]
+            brow["completion_pct"] = pct(brow["completed"],
+                                         brow["attempted"])
+            brow["small_sample"] = brow["attempted"] < 5
+            buckets.append(brow)
+        row["buckets"] = buckets
+        row["completion_pct"] = pct(row["completed"], row["attempted"])
+        short = buckets[0]
+        long_attempted = buckets[2]["attempted"] + buckets[3]["attempted"]
+        long_completed = buckets[2]["completed"] + buckets[3]["completed"]
+        row["short_attempted"] = short["attempted"]
+        row["short_completion_pct"] = short["completion_pct"]
+        row["long_plus_attempted"] = long_attempted
+        row["long_plus_completed"] = long_completed
+        row["long_plus_completion_pct"] = pct(long_completed,
+                                              long_attempted)
+        row["drop_off_pct_points"] = (
+            round(short["completion_pct"]
+                  - row["long_plus_completion_pct"], 1)
+            if short["completion_pct"] is not None
+            and row["long_plus_completion_pct"] is not None else None)
+        return row
+
+    result = finish(total)
+    result["unknown_excluded"] = unknown_excluded
+    result["teams"] = [finish(teams[t]) for t in (0, 1)]
+    result["note"] = ("Attempted is completed plus intercepted passes "
+                      "with usable ball positions, in the same length "
+                      "buckets as the v18 distribution. Unknown outcome "
+                      "transfers are excluded, not guessed. Length is "
+                      "an estimate, and buckets under five attempts are "
+                      "flagged small sample.")
     return result
 
 
@@ -1844,7 +1947,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_network": pass_network(passes["events"]),
             "pass_tempo": pass_tempo(passes["events"],
                                      clip_duration_s=(info or {}).get("duration")),
-            "penalty_box_entries": penalty_box_entries(passes["events"])}
+            "penalty_box_entries": penalty_box_entries(passes["events"]),
+            "pass_completion_by_length":
+                pass_completion_by_length(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -2170,6 +2275,20 @@ def export():
                              q.get("ended_in_box", ""),
                              q.get("attacking_box_entries", ""),
                              box.get("direction_known", "")])
+    by_length = result.get("pass_completion_by_length") or {}
+    if by_length:
+        writer.writerow([]); writer.writerow(["pass_completion_by_length", "team", "bucket", "attempted", "completed", "intercepted", "completion_pct", "small_sample", "short_completion_pct", "long_plus_attempted", "long_plus_completion_pct", "drop_off_pct_points", "unknown_excluded"])
+        for q in [dict(by_length, team="overall")] + list(by_length.get("teams", [])):
+            for brow in q.get("buckets", []):
+                writer.writerow(["pass_completion_by_length", q.get("team", ""),
+                                 brow.get("bucket", ""), brow.get("attempted", ""),
+                                 brow.get("completed", ""), brow.get("intercepted", ""),
+                                 brow.get("completion_pct", ""), brow.get("small_sample", ""),
+                                 q.get("short_completion_pct", ""),
+                                 q.get("long_plus_attempted", ""),
+                                 q.get("long_plus_completion_pct", ""),
+                                 q.get("drop_off_pct_points", ""),
+                                 by_length.get("unknown_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -2590,8 +2709,9 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
+function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

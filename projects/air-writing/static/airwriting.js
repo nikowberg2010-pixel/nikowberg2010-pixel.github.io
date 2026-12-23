@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 12.
+// Air Writing recognizer and pen tracking, version 13.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -940,6 +940,84 @@
       verdict: verdict, label: label };
   }
 
+  // Letter spacing trend across a word (v13). Spacing fit (v10)
+  // names the single tightest and widest gap, but it does not say
+  // whether the gaps are steadily closing up or opening out as the
+  // word is written, which is what happens when the writer runs
+  // out of room and starts crowding letters together, the exact
+  // path to letters merging into one. Input is the segmentBoxes
+  // list from recognizeWord in drawing order. Each gap is the next
+  // letter left edge minus this letter right edge, as a percent
+  // of the median letter height so the reading holds at any size,
+  // and a straight line fit through the gaps gives the change per
+  // gap and the fitted change across the whole word. A fitted
+  // change of 30 percent of a letter height or more across the
+  // word earns a crowding or spreading callout. Needs at least 4
+  // letters, so at least 3 gaps, since 2 gaps make a trend out of
+  // almost anything. The cutoffs are a heuristic, not a measured
+  // accuracy score, and spacing letters out on purpose will trip
+  // the spreading call.
+  function letterSpacingTrend(boxes) {
+    var clean = (Array.isArray(boxes) ? boxes : []).filter(function (b) {
+      return b && typeof b.minX === "number" && typeof b.maxX === "number" &&
+        typeof b.minY === "number" && typeof b.maxY === "number" &&
+        isFinite(b.minX) && isFinite(b.maxX) &&
+        isFinite(b.minY) && isFinite(b.maxY) && b.maxY > b.minY;
+    });
+    if (clean.length < 4)
+      return { letters: clean.length, medianHeight: null, gapsPct: [],
+        changePerGapPct: null, totalChangePct: null,
+        firstGapPct: null, lastGapPct: null,
+        verdict: "too few letters",
+        label: "Write at least 4 letters before letter spacing trend can be judged." };
+    var heights = clean.map(function (b) { return b.maxY - b.minY; })
+      .sort(function (a, b) { return a - b; });
+    var mid = Math.floor(heights.length / 2);
+    var medianHeight = heights.length % 2 ? heights[mid]
+      : (heights[mid - 1] + heights[mid]) / 2;
+    var gapsPct = [];
+    for (var i = 0; i + 1 < clean.length; i++)
+      gapsPct.push(Math.round((clean[i + 1].minX - clean[i].maxX) /
+        medianHeight * 1000) / 10);
+    var n = gapsPct.length;
+    var meanX = (n - 1) / 2;
+    var meanY = gapsPct.reduce(function (a, g) { return a + g; }, 0) / n;
+    var num = 0, den = 0;
+    gapsPct.forEach(function (g, idx) {
+      num += (idx - meanX) * (g - meanY);
+      den += (idx - meanX) * (idx - meanX);
+    });
+    var slope = den ? num / den : 0;
+    var changePerGapPct = Math.round(slope * 10) / 10;
+    var totalChangePct = Math.round(slope * (n - 1) * 10) / 10;
+    var verdict = totalChangePct <= -30 ? "letters crowding"
+      : totalChangePct >= 30 ? "letters spreading"
+      : "spacing steady";
+    var label = verdict === "letters crowding"
+      ? "Your letters are crowding together as you write, fitted gap " +
+        "shrinks about " + Math.abs(totalChangePct) + " percent of a " +
+        "letter height across the word, last gap about " +
+        gapsPct[n - 1] + " percent. Leave the same clear gap between " +
+        "every letter, crowded letters merge and read as one. " +
+        "Heuristic, not an accuracy score."
+      : verdict === "letters spreading"
+        ? "Your letters are spreading apart as you write, fitted gap " +
+          "grows about " + totalChangePct + " percent of a letter " +
+          "height across the word, last gap about " + gapsPct[n - 1] +
+          " percent. Keep one steady gap, wide late gaps can look " +
+          "like spaces. Heuristic, not an accuracy score."
+        : "Letter spacing trend looks steady, fitted gap change about " +
+          Math.abs(totalChangePct) + " percent of a letter height " +
+          "across " + clean.length + " letters.";
+    return { letters: clean.length,
+      medianHeight: Math.round(medianHeight * 10) / 10,
+      gapsPct: gapsPct,
+      changePerGapPct: changePerGapPct,
+      totalChangePct: totalChangePct,
+      firstGapPct: gapsPct[0], lastGapPct: gapsPct[n - 1],
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1265,11 +1343,12 @@
     suggestCompletions: suggestCompletions, writingPace: writingPace,
     letterSizeFit: letterSizeFit, letterSpacingFit: letterSpacingFit,
     baselineDrift: baselineDrift, letterHeightTrend: letterHeightTrend,
+    letterSpacingTrend: letterSpacingTrend,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 12
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 13
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

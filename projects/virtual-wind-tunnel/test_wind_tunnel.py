@@ -342,3 +342,52 @@ def test_minimum_sink_angle():
     html=Path(__file__).with_name('wind_tunnel.html').read_text()
     assert 'function minSinkAngle(obj,spKmh)' in html
     assert 'Minimum sink angle:' in html and '__wtMinSink' in html
+
+def test_stall_speed_margin():
+    import math, pytest
+    from app import stall_speed_margin
+    # Airfoil at 6 degrees uses cl 0.658 of cl max 1.64, exactly
+    # 40 percent because cl is linear in angle up to the 15 degree
+    # stall, so speed is sqrt(1 / 0.4), about 1.58 times stall.
+    r=simulate('airfoil',180,6)
+    assert r['cl_max']==1.64 and r['cl_used_pct_of_max']==40.0
+    assert r['speed_ratio_vs_stall']==1.58 and r['speed_margin_pct']==58.1
+    assert abs(r['speed_ratio_vs_stall']-math.sqrt(15/6))<0.01
+    assert 'comfortable speed margin' in r['stall_speed_verdict']
+    # Doubling the angle doubles cl used and cuts the margin hard:
+    # 12 degrees is only 1.12 times stall speed, below the usual
+    # 1.3 approach margin, and 14 degrees is nearly stalled in
+    # speed terms even though a degree of angle margin remains.
+    assert simulate('airfoil',180,12)['speed_ratio_vs_stall']==1.12
+    assert 'thin speed margin' in simulate('airfoil',180,12)['stall_speed_verdict']
+    near=simulate('airfoil',180,14)
+    assert near['speed_ratio_vs_stall']==1.04 and near['stall_margin_deg']==1
+    assert 'dangerously close' in near['stall_speed_verdict']
+    # Speed itself does not change the ratio, only the angle does,
+    # because the comparison holds weight fixed and lets speed be
+    # whatever lift equals weight requires.
+    assert simulate('airfoil',60,6)['speed_ratio_vs_stall']==1.58
+    # Jet cl max is 0.08 times its 18 degree stall angle, 1.44, so
+    # 8 degrees uses 44.4 percent and sits at 1.50 times stall.
+    jet=simulate('jet',500,8)
+    assert jet['cl_max']==1.44 and jet['cl_used_pct_of_max']==44.4
+    assert jet['speed_ratio_vs_stall']==1.5
+    # Past stall cl falls, which would fake a bigger margin, so no
+    # ratio is reported. Zero lift and non lifting shapes get none.
+    stalled=simulate('airfoil',180,20)
+    assert stalled['speed_ratio_vs_stall'] is None
+    assert 'stalled' in stalled['stall_speed_verdict']
+    assert simulate('airfoil',180,0)['speed_ratio_vs_stall'] is None
+    for shape in ('sphere','cylinder','box','car'):
+        out=simulate(shape,180,10)
+        assert out['speed_ratio_vs_stall'] is None and out['cl_max'] is None
+    with pytest.raises(ValueError):
+        stall_speed_margin('airfoil',6,float('nan'))
+    # API carries it, and the standalone page has the JS version.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['speed_ratio_vs_stall']==1.58 and 'stall speed margin' in api['note'].lower()
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function stallSpeedMargin(obj,angDeg,cl)' in html
+    assert 'Stall speed margin:' in html and '__wtStallSpeedMargin' in html

@@ -554,6 +554,86 @@ function symmetryTrend(reps) {
     verdict: verdict, label: label };
 }
 
+// Posture trend across a set (v13). The fault profile counts reps
+// where posture broke, but neither it nor the depth and symmetry
+// trends say whether posture is steadily getting worse as the set
+// goes on, which is the classic tired push-up pattern: hips sag a
+// little more every rep while depth still looks fine. For push-ups
+// the posture metric is backDeviation (degrees off a straight
+// shoulder to hip to ankle line, fault cutoff 18), for squats it is
+// torsoLean (degrees from upright, fault cutoff 50). The exercise
+// comes from the caller, or from the reps themselves when every
+// rep carries the same one, and when it is unknown posture is not
+// judged instead of guessed, since the two metrics mean different
+// things. Compares the average in the first half of the set with
+// the second half, names the worst rep, and counts reps over the
+// fault cutoff. A change of 6 degrees or more either way earns a
+// worsening or improving call. Needs at least 4 reps with posture
+// data, middle rep of an odd set sits out both halves. The cutoffs
+// are a plain heuristic on 2D video angles, not a CFA judge and
+// not medical advice.
+function postureTrend(reps, exercise) {
+  reps = reps || [];
+  if (exercise !== "pushup" && exercise !== "squat") {
+    var tagged = reps.map(function (r) { return r.exercise; })
+      .filter(function (e) { return e === "pushup" || e === "squat"; });
+    exercise = tagged.length && tagged.every(function (e) {
+      return e === tagged[0]; }) ? tagged[0] : null;
+  }
+  if (!exercise)
+    return { reps: 0, exercise: null, metric: null,
+      firstHalfDeg: null, secondHalfDeg: null, changeDeg: null,
+      worstRep: null, worstDeg: null, repsOverFaultCutoff: null,
+      faultCutoffDeg: null, verdict: "exercise-unknown",
+      label: "Exercise not supplied, so posture trend was not judged" };
+  var key = exercise === "squat" ? "torsoLean" : "backDeviation";
+  var cutoff = exercise === "squat" ? 50 : 18;
+  var metricName = exercise === "squat" ? "torso lean" : "back deviation";
+  var rows = reps.filter(function (r) {
+    return typeof r[key] === "number" && r[key] >= 0; });
+  if (rows.length < 4)
+    return { reps: rows.length, exercise: exercise, metric: key,
+      firstHalfDeg: null, secondHalfDeg: null, changeDeg: null,
+      worstRep: null, worstDeg: null, repsOverFaultCutoff: null,
+      faultCutoffDeg: cutoff, verdict: "too-few-reps",
+      label: "Too few reps with " + metricName + " data to judge " +
+        "posture trend, need at least 4 reps" };
+  function avg(list) {
+    return Math.round(list.reduce(function (a, r) {
+      return a + r[key]; }, 0) / list.length * 10) / 10;
+  }
+  var half = Math.floor(rows.length / 2);
+  var first = avg(rows.slice(0, half));
+  var second = avg(rows.slice(rows.length - half));
+  var change = Math.round((second - first) * 10) / 10;
+  var worst = rows[0];
+  rows.forEach(function (r) { if (r[key] > worst[key]) worst = r; });
+  var worstRep = typeof worst.n === "number"
+    ? worst.n : reps.indexOf(worst) + 1;
+  var over = rows.filter(function (r) { return r[key] > cutoff; }).length;
+  var verdict = change >= 6 ? "worsening"
+    : change <= -6 ? "improving" : "holding";
+  var detail = "average " + metricName + " goes from " + first +
+    " degrees in the first half to " + second +
+    " degrees in the second half, worst rep " + worstRep + " at " +
+    worst[key] + " degrees, " + over + " of " + rows.length +
+    " reps over the " + cutoff + " degree fault cutoff";
+  var cue = exercise === "squat"
+    ? "chest up, or end the set before lean takes over"
+    : "squeeze glutes and brace, or end the set before hips sag";
+  var label = verdict === "worsening"
+    ? "Posture worsening as the set goes on, " + detail + ", " + cue
+    : verdict === "improving"
+      ? "Posture improving as the set goes on, " + detail +
+        ", you are settling into a straighter line"
+      : "Posture holding through the set, " + detail;
+  return { reps: rows.length, exercise: exercise, metric: key,
+    firstHalfDeg: first, secondHalfDeg: second, changeDeg: change,
+    worstRep: worstRep, worstDeg: worst[key],
+    repsOverFaultCutoff: over, faultCutoffDeg: cutoff,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -569,6 +649,7 @@ function summarizeSet(reps, partials, exercise) {
     cleanStreak: cleanStreak([]), faultProfile: faultProfile([], exercise),
     rangeConsistency: rangeConsistency([]),
     symmetryTrend: symmetryTrend([]),
+    postureTrend: postureTrend([], exercise),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -630,6 +711,7 @@ function summarizeSet(reps, partials, exercise) {
     cleanStreak: cleanStreak(reps), faultProfile: faultProfile(reps, exercise),
     rangeConsistency: rangeConsistency(reps),
     symmetryTrend: symmetryTrend(reps),
+    postureTrend: postureTrend(reps, exercise),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -803,11 +885,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
             tempoTrend: tempoTrend, cleanStreak: cleanStreak,
             faultProfile: faultProfile, rangeConsistency: rangeConsistency,
-            symmetryTrend: symmetryTrend,
+            symmetryTrend: symmetryTrend, postureTrend: postureTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 12 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 13 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

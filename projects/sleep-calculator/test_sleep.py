@@ -342,3 +342,37 @@ def test_core_sleep_window_midnight_no_overlap_and_too_few():
     assert few['timed_nights']==2 and few['nights_without_times']==1
     assert few['core_minutes'] is None and few['verdict'] is None
     assert analyze_log([])['core_sleep_window']['verdict'] is None
+
+def test_duration_distribution_median_quartiles_and_bands():
+    from app import analyze_log
+    # Sorted hours are 5.5, 6, 6.5, 7, 8, 9, 10. The median is 7,
+    # quartiles by linear interpolation are 6.25 and 8.5, and nights
+    # exactly on 6 and 9 hours count in the higher band.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':h}
+          for i,h in enumerate([7,5.5,9,6,10,8,6.5])]
+    dist=analyze_log(rows,target_hours=9)['duration_distribution']
+    assert dist['nights']==7 and dist['median_hours']==7
+    assert dist['q1_hours']==6.25 and dist['q3_hours']==8.5
+    assert dist['iqr_hours']==2.25
+    assert [(b['label'],b['nights'],b['percent']) for b in dist['bands']]==[
+        ('Under 6 hours',1,14.3),('6 to under 7 hours',2,28.6),
+        ('7 to under 8 hours',1,14.3),('8 to under 9 hours',1,14.3),
+        ('9 hours or more',2,28.6)]
+    assert dist['verdict']=='Typical night is more than an hour under the target'
+    assert 'not a medical measure' in dist['note']
+
+def test_duration_distribution_verdict_and_too_few():
+    from app import analyze_log
+    # Five nights from 6 to 10 hours: median 8, quartiles 7 and 9,
+    # so the typical night sits within an hour of a 9 hour target.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':h}
+          for i,h in enumerate([6,7,8,9,10])]
+    dist=analyze_log(rows,target_hours=9)['duration_distribution']
+    assert dist['median_hours']==8 and dist['iqr_hours']==2
+    assert dist['verdict']=='Typical night is within an hour of the target'
+    # Four nights is below the threshold, so no quartiles or verdict.
+    few=analyze_log(rows[:4],target_hours=9)['duration_distribution']
+    assert few['nights']==4 and few['median_hours'] is None
+    assert few['bands']==[] and few['verdict'] is None
+    assert 'at least 5 nights' in few['note']
+    assert analyze_log([],target_hours=9)['duration_distribution']['nights']==0

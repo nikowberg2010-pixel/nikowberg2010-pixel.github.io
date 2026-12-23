@@ -25,7 +25,11 @@ correctly. It also intersects the bed to wake windows to
 find the core stretch every timed night shares, as hours and as a
 percent of the average window, with midnight handled correctly and
 bedtimes before noon treated as after midnight. The core window is
-time in bed, not proven time asleep. Planning summary
+time in bed, not proven time asleep. It also reports the sleep
+duration distribution: median night, the middle half from first to
+third quartile, and how many nights fall in each hourly band from
+under 6 hours to 9 hours or more, so one long catch up night cannot
+hide a short typical night. Planning summary
 only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
@@ -34,9 +38,18 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.9.0
+Version: 1.10.0
 
 Changelog:
+- 2026-12-23 (1.10.0): Sleep log now reports the sleep duration
+  distribution: median night, first and third quartiles with the
+  interquartile range, and counts and percents in descriptive hour
+  bands (under 6, 6 to under 7, 7 to under 8, 8 to under 9, and
+  9 hours or more), with a plain verdict on the typical night
+  against the target. Nights exactly on a boundary count in the
+  higher band. Needs at least 5 nights. The bands are descriptive
+  only, not health thresholds. Planning summary only, not a
+  medical measure.
 - 2026-12-23 (1.9.0): Sleep log now reports the core sleep window,
   the stretch every timed night shares, from intersecting the bed to
   wake windows on a noon to noon timeline so midnight needs no
@@ -97,3 +110,4 @@ Dec 23 update: sleep efficiency estimate from timed log nights, share of time in
 Dec 23 update: sleep timing drift in the sleep log, minutes per day the sleep midpoint is sliding earlier or later, with the trend extended a week. Planning summary only, not a medical measure.
 Dec 23 update: bedtime regularity in the sleep log, with typical bedtime, swing in minutes, and earliest to latest spread across midnight. Planning summary only, not a medical measure.
 Dec 23 update: core sleep window in the sleep log, the stretch every timed night shares, across midnight. Planning summary only, not a medical measure.
+Dec 23 update: sleep duration distribution in the sleep log, with median night, quartiles, and hour bands so a long catch up night cannot hide a short typical night. Planning summary only, not a medical measure.

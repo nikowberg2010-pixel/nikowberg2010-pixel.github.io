@@ -6,7 +6,11 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (stability margin): flight computer now
+<!-- Changelog 2026-12-23 (orbital speed share): flight computer now
+     compares peak estimated speed with circular orbit speed at
+     apogee altitude, because reaching high is not the same as
+     staying up, and orbit is mostly sideways speed.
+     Changelog 2026-12-23 (stability margin): flight computer now
      estimates static stability margin in calibers from center of
      gravity versus center of pressure, at liftoff and at burnout.
      Changelog 2026-12-23 (payload fraction): flight computer now
@@ -395,6 +399,7 @@
           <div class="bigNum"><small>EST. MAX-Q</small><b id="stMaxQ">0 kPa</b></div>
           <div class="bigNum"><small>EST. PEAK MACH</small><b id="stPeakMach">0</b></div>
           <div class="bigNum"><small>EST. PEAK NOSE HEAT</small><b id="stPeakHeat">0 °C</b></div>
+          <div class="bigNum"><small>ORBIT SPEED SHARE</small><b id="stOrbitalShare">0%</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -528,6 +533,25 @@ function stabilityMarginVerdict(cal){
   if (cal <= 2) return "stable, in the one to two caliber range model rockets aim for";
   return "overstable, more than two calibers, she will weathercock hard into the wind";
 }
+function circularOrbitSpeed(altM){
+  /* Circular orbit speed at an altitude, sqrt(mu over Earth radius
+     plus altitude), with mu 398600 km3/s2 and radius 6371 km. It
+     barely falls across the altitudes this game reaches, staying
+     near 7.9 km/s, which is the point: orbit is not about getting
+     high, it is about going sideways fast enough to keep missing
+     the ground. */
+  return 1000 * Math.sqrt(398600.4418 / (6371 + Math.max(0, altM) / 1000));
+}
+function orbitalShareVerdict(frac){
+  /* Peak speed as a share of circular orbit speed at apogee. Even a
+     space shot past the Karman line is nowhere near orbit on speed,
+     because a sounding rocket goes up and comes back, while an
+     orbital rocket spends most of its delta-v going sideways. */
+  if (frac < 0.15) return "a sounding rocket flight, high but nowhere near orbital speed";
+  if (frac < 0.4) return "fast, but still well short of the sideways speed orbit needs";
+  if (frac < 0.8) return "a large share of orbital speed, staging and a gravity turn would be next";
+  return "near orbital speed at this altitude, direction is now the hard part";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -648,6 +672,7 @@ function estimateFlight(c){
      speed of sound drops with altitude, a rocket can go supersonic
      up high at a speed that would be subsonic on the pad. */
   var peakMach=0, peakMachAlt=0, machOneAlt=null;
+  var peakSpeed=0, peakSpeedAlt=0;
   /* Peak nose heating can hit before peak Mach, because lower air is
      warmer even at a slightly lower Mach number, so track it on its
      own instead of reading it off the peak Mach point. Only supersonic
@@ -684,6 +709,7 @@ function estimateFlight(c){
     }
     if (y > maxY) maxY = y;
     if (v > 0){ var q = 0.5 * rho * v * v; if (q > maxQ){ maxQ = q; maxQAlt = y; } }
+    if (v > peakSpeed){ peakSpeed = v; peakSpeedAlt = y; }
     if (v > 0){
       var mach = v / speedOfSound(y);
       if (mach > peakMach){ peakMach = mach; peakMachAlt = y; }
@@ -696,7 +722,15 @@ function estimateFlight(c){
     if (v < 0 && fuel <= 0) break;
     if (y < 0) break;
   }
+  /* Orbital speed share: peak speed against circular orbit speed at
+     apogee altitude. Null for a build that never leaves the pad,
+     instead of a fake share of an orbit it never approached. */
+  var orbitSpeed = maxY > 0 ? circularOrbitSpeed(maxY) : null;
+  var orbitalShare = orbitSpeed ? peakSpeed / orbitSpeed : null;
   return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss,
+          peakSpeed:peakSpeed, peakSpeedAlt:peakSpeedAlt,
+          orbitSpeedAtApogee:orbitSpeed, orbitalShare:orbitalShare,
+          orbitalShareVerdict:orbitalShare === null ? null : orbitalShareVerdict(orbitalShare),
           propellantFraction:d.propellantFraction, massRatio:d.massRatio,
           payloadKg:d.payloadKg, payloadFraction:d.payloadFraction,
           payloadVerdict:d.payloadVerdict,
@@ -822,6 +856,18 @@ function refreshStats(){
   } else if (flightEst.peakMach > 0){
     document.getElementById("nDrag").textContent += " Flight computer predicts it stays subsonic, peaking near Mach " +
       flightEst.peakMach.toFixed(2) + ". Straight line estimate.";
+  }
+  document.getElementById("stOrbitalShare").textContent =
+    flightEst.orbitalShare === null ? "no liftoff" :
+    (flightEst.orbitalShare * 100).toFixed(1) + "%";
+  if (flightEst.orbitalShare !== null){
+    document.getElementById("nDv").textContent += " Peak estimated speed is about " +
+      fmtNum(flightEst.peakSpeed) + " m/s, only " +
+      (flightEst.orbitalShare * 100).toFixed(1) + "% of the " +
+      (flightEst.orbitSpeedAtApogee / 1000).toFixed(2) +
+      " km/s circular orbit speed at apogee altitude, " +
+      flightEst.orbitalShareVerdict +
+      ". Orbit is mostly sideways speed, not height, and this straight line estimate never turns sideways.";
   }
   document.getElementById("stBurnoutSpeed").textContent =
     flightEst.burnoutSpeed === null ? "no liftoff" :

@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 landing energy'
+VERSION = '2026-12-23 max-Q'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -214,6 +214,36 @@ def landing_energy(dry_mass_kg, landing_speed_ms):
             'landing_equivalent_drop_m':round(drop,2),
             'landing_energy_verdict':verdict}
 
+def max_q_summary(max_q_pa, max_q_altitude_m, max_q_time_s):
+    """Peak dynamic pressure on ascent, where air loads are worst.
+
+    Dynamic pressure is one half air density times speed relative to
+    the air squared. It is the pressure scale the nose, fins and body
+    tube have to push through, so it sets fin flutter and airframe
+    load risk in a way top speed alone does not: the same speed low
+    down, where air is dense, loads the rocket far harder than it
+    would higher up. For a model rocket the peak usually comes near
+    burnout, while the motor is still pushing speed up in thick air.
+    Bands here are a rough guide for a light model airframe, not a
+    structural rating, because fin material and attachment decide
+    what a real rocket survives. Ascent only: a parachute descent is
+    slow, and a no parachute fall is already covered by the landing
+    verdicts.
+    """
+    empty={'max_q_kpa':None,'max_q_altitude_m':None,'max_q_time_s':None,
+           'max_q_verdict':None}
+    if max_q_pa is None or max_q_pa<=0:
+        return empty
+    verdict=('gentle air loads, a light model airframe should shrug this off'
+             if max_q_pa<5000 else
+             'firm air loads, fins and nose cone will feel this, check fin attachment'
+             if max_q_pa<15000 else
+             'severe air loads for a model airframe, fin flutter or a stripped fin is a real risk, use a gentler motor')
+    return {'max_q_kpa':round(max_q_pa/1000,2),
+            'max_q_altitude_m':round(max_q_altitude_m,1),
+            'max_q_time_s':round(max_q_time_s,2),
+            'max_q_verdict':verdict}
+
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
     # used to accelerate the rocket to billions of metres).
@@ -238,6 +268,7 @@ def simulate(p):
     rows=[]; apogee=max_speed=0; phase='powered'; landing_speed=None; landing_vertical=None; descent_start_x=None
     apogee_time=None; deploy_time=None; deploy_speed=None; deploy_altitude=None
     burnout_altitude=None; burnout_speed=None
+    max_q_pa=0.0; max_q_altitude=None; max_q_time=None
     while t < 300:
         # No propellant means no thrust, however long the burn time says.
         thrust=p['thrust'] if (t < p['burn_time'] and p['prop_mass']>0) else 0
@@ -260,6 +291,11 @@ def simulate(p):
         cd=p['cd'] if phase!='descent' else p['parachute_cd']
         ref_area=area if phase!='descent' else p['parachute_area']
         drag=0.5*rho*rel_speed*rel_speed*cd*ref_area
+        # Max-Q on ascent only, before deployment, using speed
+        # relative to the air so wind counts the way the fins feel it.
+        if phase!='descent':
+            q=0.5*rho*rel_speed*rel_speed
+            if q>max_q_pa: max_q_pa=q; max_q_altitude=y; max_q_time=t
         ux,uy=(rel_vx/rel_speed,vy/rel_speed) if rel_speed>0.1 else (math.cos(angle),math.sin(angle))
         # Thrust follows launch direction early, then velocity direction.
         tx,ty=(math.cos(angle),math.sin(angle)) if speed<20 else (vx/speed,vy/speed)
@@ -316,6 +352,7 @@ def simulate(p):
       **delta_v_budget(p,max_speed),
       **motor_class(p),
       **landing_energy(p['dry_mass'],landing_speed),
+      **max_q_summary(max_q_pa if apogee>0 else None,max_q_altitude,max_q_time),
       **rail_exit(p,p['rail_length_m'])}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
@@ -354,7 +391,7 @@ let result=null;document.getElementById('fields').innerHTML=Object.entries(defau
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Descent duration',(s.descent_duration_s===null?'n/a':s.descent_duration_s+' s ('+s.descent_share_of_flight_pct+'% of flight, ascent '+s.ascent_time_s+' s)')],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Motor class',(s.motor_class===null?'n/a, no propellant':s.motor_class+' class, '+s.total_impulse_ns+' N s total impulse ('+s.motor_class_range_ns+' N s), each letter doubles the push')],['Ideal delta-v (rocket equation estimate)',(s.ideal_delta_v_ms===null?'n/a, no propellant':s.ideal_delta_v_ms+' m/s, implied specific impulse about '+s.implied_specific_impulse_s+' s')],['Delta-v kept as speed',(s.delta_v_efficiency_pct===null?'n/a':s.delta_v_efficiency_pct+'%, gravity, drag and launch angle cost about '+s.delta_v_loss_ms+' m/s')],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Touchdown energy estimate',(s.landing_energy_j===null?'n/a':s.landing_energy_j+' J, like dropping it from '+s.landing_equivalent_drop_m+' m, '+s.landing_energy_verdict)],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Recommended parachute for '+s.parachute_target_ms+' m/s landing',(s.recommended_parachute_area_m2===null?'n/a, set a parachute drag coefficient':s.recommended_parachute_area_m2+' m2, about '+s.recommended_parachute_diameter_m+' m across if round, at sea level air density'+(s.parachute_meets_target?', current canopy already meets it':', current canopy is smaller than this'))],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Max-Q (peak air pressure on ascent)',(s.max_q_kpa===null?'n/a, no liftoff':s.max_q_kpa+' kPa at '+s.max_q_altitude_m+' m, '+s.max_q_time_s+' s in, '+s.max_q_verdict+' (rough guide, not a structural rating)')],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Descent duration',(s.descent_duration_s===null?'n/a':s.descent_duration_s+' s ('+s.descent_share_of_flight_pct+'% of flight, ascent '+s.ascent_time_s+' s)')],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Motor class',(s.motor_class===null?'n/a, no propellant':s.motor_class+' class, '+s.total_impulse_ns+' N s total impulse ('+s.motor_class_range_ns+' N s), each letter doubles the push')],['Ideal delta-v (rocket equation estimate)',(s.ideal_delta_v_ms===null?'n/a, no propellant':s.ideal_delta_v_ms+' m/s, implied specific impulse about '+s.implied_specific_impulse_s+' s')],['Delta-v kept as speed',(s.delta_v_efficiency_pct===null?'n/a':s.delta_v_efficiency_pct+'%, gravity, drag and launch angle cost about '+s.delta_v_loss_ms+' m/s')],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Touchdown energy estimate',(s.landing_energy_j===null?'n/a':s.landing_energy_j+' J, like dropping it from '+s.landing_equivalent_drop_m+' m, '+s.landing_energy_verdict)],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Recommended parachute for '+s.parachute_target_ms+' m/s landing',(s.recommended_parachute_area_m2===null?'n/a, set a parachute drag coefficient':s.recommended_parachute_area_m2+' m2, about '+s.recommended_parachute_diameter_m+' m across if round, at sea level air density'+(s.parachute_meets_target?', current canopy already meets it':', current canopy is smaller than this'))],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

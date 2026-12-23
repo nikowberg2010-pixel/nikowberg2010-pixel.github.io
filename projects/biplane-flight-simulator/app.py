@@ -25,7 +25,12 @@ throttle to hold height. Landing distance over a 15 m obstacle uses a 1.3 x stal
 estimates fade the excess power climb with altitude as air thins, and stop
 at a 3000 m model cap instead of extrapolating a light model to absurd
 altitudes, because battery, cooling, radio range, visibility, and airspace
-rules bite long before physics does.</p>
+rules bite long before physics does. Crosswind crab angle is the nose
+into wind angle needed to hold the runway track at 1.3 x stall approach
+speed, with ground speed along the track and the crosswind that gives a
+15 degree crab as a rule of thumb, not a published limit. If the
+crosswind matches approach speed it reports that the track cannot be
+held instead of a fake angle.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

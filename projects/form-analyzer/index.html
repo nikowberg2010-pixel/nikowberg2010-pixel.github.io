@@ -65,6 +65,7 @@ a{color:#7db4ff}
 <p id="depthTrend" aria-live="polite"></p>
 <p id="qualityStreak" aria-live="polite"></p>
 <p id="symmetryTrend" aria-live="polite"></p>
+<p id="postureTrend" aria-live="polite"></p>
 
 <div class="row">
 <button id="saveSet">Save set</button>
@@ -122,11 +123,12 @@ function drawSkeleton(lm,mirror){
 }
 function renderReps(){
   $("repBadge").textContent="REPS "+counter.reps.length+(counter.partials?"  (+"+counter.partials+" partial)":"");
-  if(!counter.reps.length){$("repTable").textContent="No reps yet.";$("depthTrend").textContent="";$("qualityStreak").textContent="";$("symmetryTrend").textContent="";return;}
-  var summary=FormAnalyzer.summarizeSet(counter.reps,counter.partials);
+  if(!counter.reps.length){$("repTable").textContent="No reps yet.";$("depthTrend").textContent="";$("qualityStreak").textContent="";$("symmetryTrend").textContent="";$("postureTrend").textContent="";return;}
+  var summary=FormAnalyzer.summarizeSet(counter.reps,counter.partials,exercise);
   $("depthTrend").textContent="Depth trend: "+summary.depthTrend.label+".";
   $("qualityStreak").textContent="Clean streak: "+summary.cleanStreak.label+".";
   $("symmetryTrend").textContent="Symmetry trend: "+summary.symmetryTrend.label+".";
+  $("postureTrend").textContent="Posture trend: "+summary.postureTrend.label+".";
   var rows=counter.reps.map(function(r){return "<tr><td>"+r.n+"</td><td>"+r.score+"</td><td>"+r.depthAngle+"&deg;</td><td>"+r.rangeOfMotion+"&deg;</td><td>"+r.backDeviation+"&deg;</td><td>"+r.symmetry+"&deg;</td><td>"+r.tempoSec+"s</td><td>"+r.feedback.join("; ")+"</td></tr>";}).join("");
   $("repTable").innerHTML="<table><tr><th>Rep</th><th>Score</th><th>Depth</th><th>ROM</th><th>Back dev</th><th>Symmetry</th><th>Tempo</th><th>Feedback</th></tr>"+rows+"</table>";
 }

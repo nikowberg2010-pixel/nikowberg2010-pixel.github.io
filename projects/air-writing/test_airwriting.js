@@ -467,6 +467,65 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterHeightTrend(null).letters === 0 &&
         AW.letterHeightTrend(['x', NaN, null]).medianHeight === null);
 })();
-check('version bumped', AW.version === 12);
+
+// Letter spacing trend across a word. Letters are 100 px tall and
+// 70 px wide unless stated, so a gap in px reads directly as a
+// percent of letter height.
+(function () {
+  function boxes(gaps, h) {
+    h = h || 100;
+    var out = [{ minX: 0, maxX: 70 * h / 100, minY: 0, maxY: h }];
+    gaps.forEach(function (g) {
+      var x = out[out.length - 1].maxX + g * h / 100;
+      out.push({ minX: x, maxX: x + 70 * h / 100, minY: 0, maxY: h });
+    });
+    return out;
+  }
+  const crowding = AW.letterSpacingTrend(boxes([50, 35, 20, 5]));
+  check('spacing trend crowding named',
+        crowding.verdict === 'letters crowding' &&
+        crowding.letters === 5 && crowding.medianHeight === 100 &&
+        crowding.changePerGapPct === -15 &&
+        crowding.totalChangePct === -45 &&
+        crowding.firstGapPct === 50 && crowding.lastGapPct === 5 &&
+        /crowding together/.test(crowding.label) &&
+        /Heuristic/.test(crowding.label), JSON.stringify(crowding));
+  const spreading = AW.letterSpacingTrend(boxes([5, 20, 35, 50]));
+  check('spacing trend spreading named',
+        spreading.verdict === 'letters spreading' &&
+        spreading.totalChangePct === 45 &&
+        /spreading apart/.test(spreading.label),
+        JSON.stringify(spreading));
+  const steady = AW.letterSpacingTrend(boxes([30, 30, 30, 30]));
+  check('spacing trend steady', steady.verdict === 'spacing steady' &&
+        steady.totalChangePct === 0, JSON.stringify(steady));
+  // One tight gap in the middle with no steady trend stays steady,
+  // spacing fit is the check that names single tight pairs.
+  const dip = AW.letterSpacingTrend(boxes([40, 5, 40]));
+  check('spacing trend single tight gap not a trend',
+        dip.verdict === 'spacing steady' && dip.letters === 4,
+        JSON.stringify(dip));
+  // Boundary: exactly 30 percent fitted change counts as crowding,
+  // just under does not.
+  check('spacing trend boundaries',
+        AW.letterSpacingTrend(boxes([45, 35, 25, 15])).verdict ===
+          'letters crowding' &&
+        AW.letterSpacingTrend(boxes([40, 31, 22, 13])).verdict ===
+          'spacing steady');
+  // Heights scale the reading: double size letters with double px
+  // gaps give the same percentages.
+  const big = AW.letterSpacingTrend(boxes([50, 35, 20, 5], 200));
+  check('spacing trend scales with height',
+        big.verdict === 'letters crowding' &&
+        big.totalChangePct === -45 && big.medianHeight === 200,
+        JSON.stringify(big));
+  check('spacing trend too few safe',
+        AW.letterSpacingTrend(boxes([10, 10])).verdict ===
+          'too few letters' &&
+        AW.letterSpacingTrend(null).letters === 0 &&
+        AW.letterSpacingTrend(['x', null, { minX: 0 }]).medianHeight ===
+          null);
+})();
+check('version bumped', AW.version === 13);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

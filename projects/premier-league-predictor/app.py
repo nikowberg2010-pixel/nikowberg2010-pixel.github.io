@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=11
+VERSION=12
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -287,6 +287,49 @@ def total_goals_distribution(matrix):
   "low_scoring_0_or_1_pct":pct(low),
   "high_scoring_4_plus_pct":pct(high),
   "label":f"Total goals: expected {round(expected,2):.2f} goals in the match, most likely total is {best_total} at {best_pct} percent. Low scoring (0 or 1 goal) {pct(low)} percent, 5 or more goals {dist['5_plus']} percent, and 4 or more goals {pct(high)} percent."}
+def result_type_breakdown(matrix):
+ """Result type breakdown, splitting wins and draws by clean sheets.
+
+ Headline win draw loss and both teams to score each hide a split
+ that matters for reading a match: a home win can be a shutout or a
+ shootout, and a draw can be goalless or a score draw. This buckets
+ every scoreline into home win to nil, home win conceding, goalless
+ draw, score draw, away win conceding, and away win to nil, which
+ add to exactly 100 percent, and reports the single most likely
+ result type plus the shutout win share for each side. Read off the
+ same Dixon-Coles corrected matrix as the other markets, before the
+ logistic blend, so the win and draw totals here can differ
+ slightly from the headline percentages. No accuracy claim, not
+ betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ keys=('home_win_to_nil','home_win_conceding','goalless_draw',
+       'score_draw','away_win_conceding','away_win_to_nil')
+ raw={k:0.0 for k in keys}
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   if i>j:
+    key='home_win_to_nil' if j==0 else 'home_win_conceding'
+   elif i<j:
+    key='away_win_to_nil' if i==0 else 'away_win_conceding'
+   else:
+    key='goalless_draw' if i==0 else 'score_draw'
+   raw[key]+=v
+ pct=lambda v: round(v*100,1)
+ dist={k:pct(raw[k]) for k in keys}
+ biggest=max(keys,key=lambda k: raw[k])
+ dist[biggest]=round(dist[biggest]+100.0-sum(dist.values()),1)
+ names={'home_win_to_nil':'a home win to nil',
+  'home_win_conceding':'a home win conceding',
+  'goalless_draw':'a goalless draw','score_draw':'a score draw',
+  'away_win_conceding':'an away win conceding',
+  'away_win_to_nil':'an away win to nil'}
+ return {"distribution_pct":dist,
+  "most_likely_result_type":biggest,
+  "most_likely_result_type_pct":dist[biggest],
+  "shutout_win_pct":pct(raw['home_win_to_nil']+raw['away_win_to_nil']),
+  "label":f"Result type: most likely is {names[biggest]} at {dist[biggest]} percent. Home win to nil {dist['home_win_to_nil']} percent, home win conceding {dist['home_win_conceding']} percent, goalless draw {dist['goalless_draw']} percent, score draw {dist['score_draw']} percent, away win conceding {dist['away_win_conceding']} percent, away win to nil {dist['away_win_to_nil']} percent."}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -325,7 +368,8 @@ def predict(home,away):
  "home_advantage":home_advantage_sensitivity(home,away),"goal_timing":goal_timing(xg_h,xg_a),
  "half_time_full_time":half_time_full_time(xg_h,xg_a),
  "goal_difference":goal_difference_distribution(matrix),
- "total_goals":total_goals_distribution(matrix),"home_features":h,"away_features":a,
+ "total_goals":total_goals_distribution(matrix),
+ "result_type":result_type_breakdown(matrix),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -374,6 +418,7 @@ def home():
   <div class=xg>Half time to full time: {p['half_time_full_time']['label']}</div>
   <div class=xg>{p['goal_difference']['label']}</div>
   <div class=xg>{p['total_goals']['label']}</div>
+  <div class=xg>{p['result_type']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

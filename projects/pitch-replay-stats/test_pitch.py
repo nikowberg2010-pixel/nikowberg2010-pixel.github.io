@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 22
+    assert result["version"] == 23
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 22
+    assert VERSION == 23
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 22
+    assert VERSION == 23
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -461,3 +461,76 @@ def test_penalty_box_entries_attacking_direction_and_edges():
     assert messy["completed_with_positions"] == 1
     assert messy["entries"] == 1 and messy["high_x_entries"] == 1
     assert [t["completed"] for t in messy["teams"]] == [0, 0]
+
+
+def test_pass_completion_by_length_synthetic():
+    from app import pass_completion_by_length, VERSION
+    assert VERSION == 23
+    def ev(team, length, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
+    events = []
+    events += [ev(0, 5)] * 5 + [ev(0, 6, "intercepted")]
+    events += [ev(0, 15)] * 3 + [ev(0, 15, "intercepted")]
+    events += [ev(0, 25)] * 2 + [ev(0, 28, "intercepted")] * 2
+    events += [ev(0, 40), ev(0, 45, "intercepted")]
+    events += [ev(1, 5)] * 2 + [ev(1, 15, "intercepted"), ev(1, 25)]
+    events += [ev(0, 5, "unknown"), ev(1, 40, "unknown")]
+    out = pass_completion_by_length(events)
+    # Unknown outcomes are excluded, never guessed, so attempted
+    # is 20 known outcome passes, not 22 transfers.
+    assert out["attempted"] == 20 and out["unknown_excluded"] == 2
+    assert out["completed"] == 14 and out["intercepted"] == 6
+    assert out["completion_pct"] == 70.0
+    buckets = {b["bucket"]: b for b in out["buckets"]}
+    assert buckets["short"]["completion_pct"] == 87.5
+    assert buckets["medium"]["completion_pct"] == 60.0
+    assert buckets["long"]["completion_pct"] == 60.0
+    assert buckets["very_long"]["completion_pct"] == 50.0
+    # Two very long attempts is a small sample and says so.
+    assert buckets["very_long"]["small_sample"] is True
+    assert buckets["short"]["small_sample"] is False
+    assert out["long_plus_attempted"] == 7
+    assert out["long_plus_completion_pct"] == 57.1
+    assert out["drop_off_pct_points"] == 30.4
+    team0, team1 = out["teams"]
+    # Team 0 looks tidy short, 83.3 percent, but only half its
+    # long passes arrive, a 33.3 point drop off overall stats hide.
+    assert team0["completion_pct"] == 68.8
+    assert team0["short_completion_pct"] == 83.3
+    assert team0["long_plus_completion_pct"] == 50.0
+    assert team0["drop_off_pct_points"] == 33.3
+    assert team1["attempted"] == 4 and team1["completion_pct"] == 75.0
+    assert "small sample" in out["note"]
+
+
+def test_pass_completion_by_length_edges():
+    from app import pass_completion_by_length, demo_result
+    empty = pass_completion_by_length([])
+    assert empty["attempted"] == 0 and empty["completion_pct"] is None
+    assert empty["drop_off_pct_points"] is None
+    assert all(b["completion_pct"] is None for b in empty["buckets"])
+    # Bucket edges match v18: exactly 10 m is medium, 20 m is
+    # long, 35 m is very long. Malformed and positionless passes
+    # are skipped, unknown team counts overall only.
+    def ev(team, length, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
+    out = pass_completion_by_length([
+        ev(0, 10), ev(0, 20), ev(0, 35), ev(None, 5),
+        {"outcome": "completed", "from_team": 0, "path": []},
+        {"outcome": "intercepted", "from_team": 0,
+         "path": [{"ball": [0, 34]}, {"ball": [float("nan"), 34]}]},
+    ])
+    buckets = {b["bucket"]: b for b in out["buckets"]}
+    assert out["attempted"] == 4
+    assert buckets["short"]["attempted"] == 1
+    assert buckets["medium"]["attempted"] == 1
+    assert buckets["long"]["attempted"] == 1
+    assert buckets["very_long"]["attempted"] == 1
+    assert out["teams"][0]["attempted"] == 3
+    # The demo result carries the new stat end to end.
+    demo = demo_result()
+    assert demo["version"] == 23
+    assert "pass_completion_by_length" in demo
+    assert demo["pass_completion_by_length"]["attempted"] >= 0

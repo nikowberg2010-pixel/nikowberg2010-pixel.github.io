@@ -314,3 +314,53 @@ def test_ceiling_estimate_edge_cases():
             ceiling_estimate(*args)
     with pytest.raises(ValueError):
         ceiling_estimate(3.05, 10, max_altitude_m=0)
+
+
+def test_crosswind_crab_angle():
+    import math
+    from physics import crosswind_estimate
+    r = analyse()
+    # Default wind is a pure 2 m/s headwind, so no crab is needed
+    # and track ground speed is approach speed minus the headwind.
+    assert r["crab_angle_deg"] == 0.0
+    assert r["crab_approach_kmh"] == r["approach_kmh"] == 41.1
+    assert r["track_ground_speed_kmh"] == 33.9
+    assert r["max_crosswind_15deg_ms"] == 3.0
+    # A pure 4 m/s crosswind at 41.1 km/h approach (11.4 m/s) needs
+    # asin(4 / 11.4), about 20.5 degrees of crab, past the rule of
+    # thumb, and the warning says so with the 15 degree limit.
+    cross = analyse(wind_ms=4, wind_dir_deg=90)
+    assert cross["crab_angle_deg"] == 20.5
+    assert cross["crab_angle_deg"] == pytest.approx(
+        math.degrees(math.asin(4 / (41.1 / 3.6))), abs=0.2)
+    assert cross["track_ground_speed_kmh"] == 38.5
+    assert "past the 15 degree rule of thumb" in cross["crosswind_verdict"]
+    assert any("Crab angle 20.5 degrees" in w for w in cross["warnings"])
+    # Half the crosswind needs roughly half the crab, and a heavier
+    # model approaches faster so the same crosswind needs less crab
+    # and allows more crosswind at 15 degrees.
+    assert analyse(wind_ms=2, wind_dir_deg=90)["crab_angle_deg"] == 10.1
+    heavy = analyse(bottles=8, wind_ms=4, wind_dir_deg=90)
+    assert heavy["crab_angle_deg"] == 14.4
+    assert heavy["crab_angle_deg"] < cross["crab_angle_deg"]
+    assert heavy["max_crosswind_15deg_ms"] > cross["max_crosswind_15deg_ms"]
+    # Direct call agrees with analyse at the same weight and wind.
+    direct = crosswind_estimate(r["mass_kg"], crosswind_ms=4.0)
+    assert direct["crab_angle_deg"] == cross["crab_angle_deg"]
+
+
+def test_crosswind_crab_edge_cases():
+    from physics import crosswind_estimate
+    # Crosswind at or above approach speed cannot hold the track,
+    # so no angle or ground speed is reported instead of a fake one.
+    blown = analyse(wind_ms=12, wind_dir_deg=90)
+    assert blown["crab_angle_deg"] is None
+    assert blown["track_ground_speed_kmh"] is None
+    assert "cannot hold the runway track" in blown["crosswind_verdict"]
+    assert any("cannot hold the runway track" in w
+               for w in blown["warnings"])
+    for args in [(0, 2), (-1, 2), (3.05, -1), (3.05, float("nan"))]:
+        with pytest.raises(ValueError):
+            crosswind_estimate(*args)
+    with pytest.raises(ValueError):
+        crosswind_estimate(3.05, 2, headwind_ms=float("inf"))

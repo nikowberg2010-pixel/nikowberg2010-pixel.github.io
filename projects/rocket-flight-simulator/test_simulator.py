@@ -266,3 +266,30 @@ def test_landing_energy_and_equivalent_drop():
     assert landing_energy(0,5)['landing_energy_j'] is None
     grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
     assert grounded['landing_energy_j'] is None
+
+def test_max_q_peak_air_pressure():
+    from app import max_q_summary
+    s=simulate(DEFAULTS)['summary']
+    # Default rocket peaks at burnout, 1.6 s in at about 57 m, where
+    # speed is highest and the air is still thick: about 2.94 kPa.
+    assert s['max_q_kpa']==2.94
+    assert s['max_q_altitude_m']==56.9
+    assert s['max_q_time_s']==1.6
+    assert s['max_q_verdict'].startswith('gentle')
+    # Q is one half rho v squared, so it tracks the square of speed:
+    # a much stronger motor multiplies air loads far faster than it
+    # multiplies top speed, and trips the severe band.
+    strong=simulate({**DEFAULTS,'thrust':80})['summary']
+    assert strong['max_q_kpa']==22.04
+    assert strong['max_q_verdict'].startswith('severe')
+    assert strong['max_q_kpa']/s['max_q_kpa']>5
+    # A gentler motor and a draggier body both lower the peak, even
+    # though the draggier body flies the same motor.
+    assert simulate({**DEFAULTS,'thrust':15})['summary']['max_q_kpa']<1
+    assert simulate({**DEFAULTS,'cd':1.5})['summary']['max_q_kpa']<s['max_q_kpa']
+    # Bands on round numbers, and no liftoff means no max-Q to report.
+    assert max_q_summary(4000,50,1)['max_q_verdict'].startswith('gentle')
+    assert max_q_summary(10000,50,1)['max_q_verdict'].startswith('firm')
+    assert max_q_summary(20000,50,1)['max_q_verdict'].startswith('severe')
+    assert max_q_summary(None,None,None)['max_q_kpa'] is None
+    assert simulate({**DEFAULTS,'prop_mass':0})['summary']['max_q_kpa'] is None

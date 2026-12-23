@@ -396,6 +396,54 @@ def plan(data):
                 'the one step swing is large, trust weigh in trends '
                 'over the multiplier and adjust from what actually '
                 'happens.')}
+    # Weekly grocery scale readout. Daily grams are hard to picture at
+    # the store, so the plan is also shown as one week of food. The
+    # weekly totals are exactly 7 times the reported daily calories
+    # and rounded grams, so they reconcile with the daily plan by
+    # construction. The training day and rest day split keeps the
+    # same weekly average within rounding, so it does not change the
+    # weekly grocery total. The food equivalents are rough scale
+    # illustrations only, using round label style assumptions: cooked
+    # chicken breast at about 31 g protein per 100 g, dry rice at
+    # about 80 g carbs per 100 g, and olive oil at about 14 g fat per
+    # tablespoon. They answer "how much food is this, roughly" if one
+    # food supplied a whole macro, which is not a shopping list and
+    # not a suggestion to eat that way. Real foods vary, labels vary,
+    # and a varied diet spreads each macro across many foods.
+    # General information only, not medical advice.
+    weekly_protein_g=protein_g*7; weekly_carbs_g=carb_g*7
+    weekly_fat_g=fat_g*7; weekly_calories=actual_calories*7
+    chicken_kg=weekly_protein_g/31*100/1000
+    dry_rice_kg=weekly_carbs_g/80*100/1000
+    olive_oil_tbsp=weekly_fat_g/14
+    weekly_grocery={
+        'days':7,'calories':weekly_calories,
+        'protein_g':weekly_protein_g,'carbs_g':weekly_carbs_g,
+        'fat_g':weekly_fat_g,'fiber_g':fiber_g*7,
+        'equivalents':{
+            'cooked_chicken_breast_kg':round(chicken_kg,2),
+            'cooked_chicken_breast_lb':round(chicken_kg*2.20462,1),
+            'dry_rice_kg':round(dry_rice_kg,2),
+            'dry_rice_lb':round(dry_rice_kg*2.20462,1),
+            'olive_oil_tablespoons':round(olive_oil_tbsp,1),
+            'olive_oil_cups':round(olive_oil_tbsp/16,1)},
+        'assumptions':{
+            'cooked_chicken_breast_protein_g_per_100g':31,
+            'dry_rice_carbs_g_per_100g':80,
+            'olive_oil_fat_g_per_tablespoon':14},
+        'reconciles':(weekly_calories==weekly_protein_g*4
+                      +weekly_carbs_g*4+weekly_fat_g*9),
+        'note':('General information only, not medical advice. Weekly '
+                'totals are exactly 7 times the reported daily '
+                'calories and grams. The food equivalents are rough '
+                'estimates for scale only, as if one food supplied a '
+                'whole macro: cooked chicken breast at about 31 g '
+                'protein per 100 g, dry rice at about 80 g carbs per '
+                '100 g, and olive oil at about 14 g fat per '
+                'tablespoon. That is not a shopping list and not a '
+                'suggestion to eat one food per macro. Real foods '
+                'and labels vary, so spread each macro across varied '
+                'foods and check labels.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -425,7 +473,7 @@ def plan(data):
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'calorie_split':calorie_split,'meal_split':meal_split,
       'dynamic_projection':dynamic_projection,'rate_assessment':rate_assessment,
-      'activity_sensitivity':activity_sensitivity,
+      'activity_sensitivity':activity_sensitivity,'weekly_grocery':weekly_grocery,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -506,6 +554,26 @@ def export():
                         level['carbs_g']])
             w.writerow([f"activity_{level['activity']}_delta_vs_current_plan",
                         level['delta_vs_current_plan']])
+    if r.get('weekly_grocery'):
+        wg=r['weekly_grocery']; eq=wg['equivalents']
+        w.writerow(['weekly_calories',wg['calories']])
+        w.writerow(['weekly_protein_g',wg['protein_g']])
+        w.writerow(['weekly_carbs_g',wg['carbs_g']])
+        w.writerow(['weekly_fat_g',wg['fat_g']])
+        w.writerow(['weekly_fiber_g',wg['fiber_g']])
+        w.writerow(['weekly_protein_as_cooked_chicken_breast_kg_rough_estimate',
+                    eq['cooked_chicken_breast_kg']])
+        w.writerow(['weekly_protein_as_cooked_chicken_breast_lb_rough_estimate',
+                    eq['cooked_chicken_breast_lb']])
+        w.writerow(['weekly_carbs_as_dry_rice_kg_rough_estimate',
+                    eq['dry_rice_kg']])
+        w.writerow(['weekly_carbs_as_dry_rice_lb_rough_estimate',
+                    eq['dry_rice_lb']])
+        w.writerow(['weekly_fat_as_olive_oil_tablespoons_rough_estimate',
+                    eq['olive_oil_tablespoons']])
+        w.writerow(['weekly_fat_as_olive_oil_cups_rough_estimate',
+                    eq['olive_oil_cups']])
+        w.writerow(['weekly_grocery_reconciles',wg['reconciles']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -556,6 +624,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein, ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
+ ${result.weekly_grocery?`<p>Weekly grocery scale: one week of this plan is <b>${result.weekly_grocery.calories} calories</b>, <b>${result.weekly_grocery.protein_g} g protein</b>, <b>${result.weekly_grocery.carbs_g} g carbs</b>, <b>${result.weekly_grocery.fat_g} g fat</b> and about <b>${result.weekly_grocery.fiber_g} g fiber</b>. For rough scale only, that protein is about <b>${result.weekly_grocery.equivalents.cooked_chicken_breast_kg} kg (${result.weekly_grocery.equivalents.cooked_chicken_breast_lb} lb) of cooked chicken breast</b>, the carbs are about <b>${result.weekly_grocery.equivalents.dry_rice_kg} kg (${result.weekly_grocery.equivalents.dry_rice_lb} lb) of dry rice</b>, and the fat is about <b>${result.weekly_grocery.equivalents.olive_oil_tablespoons} tablespoons (${result.weekly_grocery.equivalents.olive_oil_cups} cups) of olive oil</b>, as if one food supplied each whole macro.</p><p class="muted">${result.weekly_grocery.note}</p>`:''}
  ${result.dynamic_projection.equilibrium_weight_lb!==null?`<p>Dynamic projection: the ${result.dynamic_projection.linear_weeks_to_target} week timeline assumes calories adjust as maintenance moves. At today's fixed ${result.calories} calories it would take about <b>${result.dynamic_projection.fixed_calorie_weeks_to_target===null?'longer than the plan allows, progress stalls near '+result.dynamic_projection.equilibrium_weight_lb+' lb':result.dynamic_projection.fixed_calorie_weeks_to_target+' weeks'}</b>, reaching about <b>${result.dynamic_projection.weight_after_12_weeks_fixed_calories} lb</b> after 12 weeks, because the gap to maintenance shrinks as weight changes.${result.dynamic_projection.milestones.length?' Check in milestones: '+result.dynamic_projection.milestones.map(m=>`at ${m.weight_lb} lb maintenance is about ${m.maintenance_calories} calories, so about <b>${m.calories_to_keep_rate} calories</b> keeps the planned rate (${m.change_from_current_plan>=0?'+':''}${m.change_from_current_plan} from today)`).join('; ')+'.':''}</p><p class="muted">${result.dynamic_projection.note}</p>`:''}
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});

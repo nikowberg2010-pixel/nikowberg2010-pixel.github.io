@@ -20,6 +20,7 @@ def split_bill(data):
     if len(people)<2: raise ValueError('Add at least two people.')
     if len(set(people))!=len(people): raise ValueError('Each person needs a different name.')
     subtotal={p:0 for p in people}; item_rows=[]
+    solo_subtotal={p:0 for p in people}; shared_subtotal={p:0 for p in people}
     for item in data.get('items',[]):
         price=cents(item['price']); qty=int(item.get('quantity',1)); total=price*qty
         if price<0: raise ValueError('Item prices cannot be negative.')
@@ -29,7 +30,12 @@ def split_bill(data):
         shared=list(dict.fromkeys(raw_shared)) or people
         share,extra=divmod(total,len(shared))
         for i,person in enumerate(shared):
-            subtotal[person]+=share+(1 if i<extra else 0)
+            amount=share+(1 if i<extra else 0)
+            subtotal[person]+=amount
+            # Track solo versus shared cents with the same exact split,
+            # so the two parts always add back up to the subtotal.
+            if len(shared)==1: solo_subtotal[person]+=amount
+            else: shared_subtotal[person]+=amount
         item_rows.append({'name':item.get('name','Item'),'quantity':qty,'price':money(price),
                           'total':money(total),'shared_by':shared})
     items_total=sum(subtotal.values())
@@ -280,6 +286,43 @@ def split_bill(data):
       'note':('Fewest US bills and coins for each settle up payment, '
               'figured in exact cents. It assumes exact change is on '
               'hand, and it never changes who owes what.')}
+    # Item sharing concentration. Some checks are mostly solo orders
+    # with one shared appetizer, and some are family style where
+    # almost everything is shared, and that changes how much the
+    # shared by taps matter. This splits each person's subtotal into
+    # solo items (only them) and shared items (two or more people),
+    # using the same exact cent split as the subtotal itself, so the
+    # two parts always add back up to what they ordered. It also
+    # names whose order leans most on shared items. Readout only,
+    # it never changes what anyone owes.
+    shared_items_total=sum(cents(row['total']) for row in item_rows
+                           if len(row['shared_by'])>1)
+    solo_items_total=items_total-shared_items_total
+    def shared_percent(person):
+        if subtotal[person]<=0: return None
+        return round(100*shared_subtotal[person]/subtotal[person],1)
+    sharing_per_person=[{'name':p,'solo':money(solo_subtotal[p]),
+                         'shared':money(shared_subtotal[p]),
+                         'subtotal':money(subtotal[p]),
+                         'shared_percent_of_subtotal':shared_percent(p),
+                         'reconciles':solo_subtotal[p]+shared_subtotal[p]==subtotal[p]}
+                        for p in people]
+    rated=[p for p in people if shared_percent(p) is not None]
+    most_shared=max(rated,key=lambda p:shared_percent(p)) if rated else None
+    sharing_concentration={
+      'per_person':sharing_per_person,
+      'solo_items_total':money(solo_items_total),
+      'shared_items_total':money(shared_items_total),
+      'shared_percent_of_items_total':round(100*shared_items_total/items_total,1),
+      'solo_item_count':sum(1 for row in item_rows if len(row['shared_by'])==1),
+      'shared_item_count':sum(1 for row in item_rows if len(row['shared_by'])>1),
+      'most_shared_dependent':most_shared,
+      'most_shared_percent':shared_percent(most_shared) if most_shared else None,
+      'note':('Solo means an item only that person shared, shared means '
+              'two or more people split it. The two parts add up to '
+              'each subtotal in exact cents. A high shared percent '
+              'means that share depends most on the shared by taps '
+              'being right.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -305,6 +348,7 @@ def split_bill(data):
       'tip_ladder':tip_ladder,'tip_ladder_note':tip_ladder_note,
       'whole_dollar_shares':whole_dollar_shares,
       'cash_breakdown':cash_breakdown,
+      'sharing_concentration':sharing_concentration,
       'payments':payments}
 
 @app.get('/')
@@ -356,6 +400,18 @@ def export():
                         '; '.join(f"{piece['count']} x {piece['denomination']}"
                                   for piece in p['pieces']),
                         p['total_pieces']])
+    if result.get('sharing_concentration'):
+        scn=result['sharing_concentration']
+        w.writerow([]); w.writerow(['sharing_solo_items_total',scn['solo_items_total']])
+        w.writerow(['sharing_shared_items_total',scn['shared_items_total']])
+        w.writerow(['sharing_shared_percent_of_items_total',
+                    scn['shared_percent_of_items_total']])
+        w.writerow(['sharing_most_shared_dependent',scn['most_shared_dependent']])
+        w.writerow(['sharing_person','solo','shared','subtotal',
+                    'shared_percent_of_subtotal'])
+        for p in scn['per_person']:
+            w.writerow([p['name'],p['solo'],p['shared'],p['subtotal'],
+                        p['shared_percent_of_subtotal']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -382,7 +438,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -429,6 +485,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('wholeDollars').innerHTML=wd?`<h3>Whole dollar shares</h3><p>Paying back in whole dollars: ${wd.per_person.map(p=>`${p.name} <b>$${p.whole_dollar_total}</b> (exact $${p.exact_total.toFixed(2)}, ${p.difference>=0?'+':''}$${p.difference.toFixed(2)})`).join(', ')}. Together that is $${wd.rounded_total.toFixed(2)}, ${wd.rounding_difference===0?'exactly the check total':(wd.rounding_difference>0?'$'+wd.rounding_difference.toFixed(2)+' over':'$'+Math.abs(wd.rounding_difference).toFixed(2)+' under')+' the real total'}.</p><p class="muted">${wd.note}</p>`:'';
  const cb=result.cash_breakdown;
  $('cashBreakdown').innerHTML=cb&&cb.payments.length?`<h3>Paying in cash</h3>`+cb.payments.map(p=>`<p><b>${p.from}</b> hands <b>${p.to}</b> $${p.amount.toFixed(2)} as ${p.pieces.map(piece=>`${piece.count} x ${piece.denomination}`).join(', ')} (${p.total_pieces} pieces).</p>`).join('')+`<p class="muted">${cb.note} Total cash moved: $${cb.total_cash_moved.toFixed(2)} in ${cb.total_pieces} pieces.</p>`:'';
+ const sh=result.sharing_concentration;
+ $('sharingConcentration').innerHTML=sh?`<h3>Solo versus shared items</h3><p>Shared items are $${sh.shared_items_total.toFixed(2)} of the $${result.summary.items_total.toFixed(2)} food total (${sh.shared_percent_of_items_total}%), across ${sh.shared_item_count} shared and ${sh.solo_item_count} solo items. Most dependent on shared items: <b>${sh.most_shared_dependent}</b> at ${sh.most_shared_percent}% of their subtotal.</p>`+sh.per_person.map(p=>`<p>${p.name}: $${p.solo.toFixed(2)} solo plus $${p.shared.toFixed(2)} shared = $${p.subtotal.toFixed(2)} subtotal${p.shared_percent_of_subtotal===null?' (sharing nothing)':` (${p.shared_percent_of_subtotal}% shared)`}.</p>`).join('')+`<p class="muted">${sh.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

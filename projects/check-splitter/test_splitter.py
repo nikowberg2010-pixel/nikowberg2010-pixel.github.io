@@ -377,3 +377,56 @@ def test_cash_breakdown_penny_exact_bill_and_nothing_owed():
     cb=settled['cash_breakdown']
     assert cb['payments']==[] and cb['combined_pieces']==[]
     assert cb['total_cash_moved']==0 and cb['total_pieces']==0
+
+def test_sharing_concentration_default_check():
+    # Solo items are the burger, pasta and salad. The fries (9.00)
+    # and sodas (10.50) are shared three ways, so each person has
+    # 6.50 of shared food. Sam has the smallest subtotal, so the
+    # same 6.50 is the largest percent of it.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko','tax':4.80,
+      'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries to share','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    sh=result['sharing_concentration']
+    assert [p['solo'] for p in sh['per_person']]==[16.50,18.0,13.0]
+    assert [p['shared'] for p in sh['per_person']]==[6.50,6.50,6.50]
+    assert [p['subtotal'] for p in sh['per_person']]==[23.0,24.50,19.50]
+    assert [p['shared_percent_of_subtotal'] for p in sh['per_person']]==[28.3,26.5,33.3]
+    assert all(p['reconciles'] for p in sh['per_person'])
+    assert sh['solo_items_total']==47.50 and sh['shared_items_total']==19.50
+    assert sh['shared_percent_of_items_total']==29.1
+    assert sh['solo_item_count']==3 and sh['shared_item_count']==2
+    assert sh['most_shared_dependent']=='Sam' and sh['most_shared_percent']==33.3
+    # Readout only: the grand total is still items plus tax plus tip.
+    assert result['summary']['grand_total']==83.86
+
+def test_sharing_concentration_all_shared_all_solo_and_ghost():
+    # Everything shared, with an odd cent: 10.00 split three ways is
+    # 3.34, 3.33 and 3.33, all of it shared, and it still reconciles.
+    shared=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10,'shared_by':['A','B','C']}]})
+    sh=shared['sharing_concentration']
+    assert [p['shared'] for p in sh['per_person']]==[3.34,3.33,3.33]
+    assert [p['solo'] for p in sh['per_person']]==[0,0,0]
+    assert [p['shared_percent_of_subtotal'] for p in sh['per_person']]==[100.0,100.0,100.0]
+    assert sh['shared_percent_of_items_total']==100.0
+    assert sh['solo_item_count']==0 and sh['shared_item_count']==1
+    # Nothing shared: every percent is zero, not an error.
+    solo=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10,'shared_by':['A']},
+               {'name':'y','price':30,'shared_by':['B']}]})
+    sh=solo['sharing_concentration']
+    assert [p['shared_percent_of_subtotal'] for p in sh['per_person']]==[0.0,0.0]
+    assert sh['shared_items_total']==0 and sh['shared_percent_of_items_total']==0.0
+    # A person sharing nothing has no subtotal to rate, so the
+    # percent is None and they are never named most shared dependent.
+    ghost=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10,'shared_by':['A','B']}]})
+    sh=ghost['sharing_concentration']
+    assert sh['per_person'][2]['subtotal']==0
+    assert sh['per_person'][2]['shared_percent_of_subtotal'] is None
+    assert sh['most_shared_dependent'] in ('A','B')

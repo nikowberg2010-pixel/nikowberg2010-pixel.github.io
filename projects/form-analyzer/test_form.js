@@ -386,6 +386,76 @@ check("symmetry trend too few safe",
       F.symmetryTrend(symReps([5, 6, 25])).verdict === "too-few-reps" &&
       F.symmetryTrend(null).firstHalfGapDeg === null &&
       F.summarizeSet([], 0).symmetryTrend.verdict === "too-few-reps");
-check("form version bumped", F.version === 12);
+
+// Posture trend: back deviation (push-up) or torso lean (squat)
+// worsening or improving across the set.
+function postureReps(vals, key, exercise) {
+  return vals.map(function (v, i) {
+    var r = { n: i + 1, score: 90, tempoSec: 2, depthAngle: 85 };
+    r[key] = v;
+    if (exercise) r.exercise = exercise;
+    return r; });
+}
+var sagging = F.postureTrend(
+  postureReps([6, 8, 7, 16, 20, 19], "backDeviation"), "pushup");
+check("posture trend pushup worsening named",
+      sagging.verdict === "worsening" && sagging.metric === "backDeviation" &&
+      sagging.firstHalfDeg === 7 && sagging.secondHalfDeg === 18.3 &&
+      sagging.changeDeg === 11.3 && sagging.worstRep === 5 &&
+      sagging.worstDeg === 20 && sagging.repsOverFaultCutoff === 2 &&
+      sagging.faultCutoffDeg === 18 &&
+      /hips sag/.test(sagging.label), sagging.label);
+var straightening = F.summarizeSet(
+  postureReps([20, 19, 8, 7], "backDeviation"), 0, "pushup").postureTrend;
+check("posture trend improving named",
+      straightening.verdict === "improving" &&
+      straightening.firstHalfDeg === 19.5 &&
+      straightening.secondHalfDeg === 7.5 &&
+      straightening.changeDeg === -12, straightening.label);
+var leaning = F.postureTrend(
+  postureReps([30, 32, 44, 52], "torsoLean"), "squat");
+check("posture trend squat uses torso lean",
+      leaning.verdict === "worsening" && leaning.metric === "torsoLean" &&
+      leaning.faultCutoffDeg === 50 && leaning.repsOverFaultCutoff === 1 &&
+      /torso lean/.test(leaning.label), leaning.label);
+var holdingPosture = F.postureTrend(
+  postureReps([10, 11, 12, 12], "backDeviation"), "pushup");
+check("posture trend holding",
+      holdingPosture.verdict === "holding" &&
+      holdingPosture.changeDeg === 1.5, holdingPosture.label);
+// Boundaries: a change of exactly 6 degrees counts as worsening,
+// exactly minus 6 as improving.
+check("posture trend boundaries",
+      F.postureTrend(postureReps([10, 10, 16, 16], "backDeviation"),
+        "pushup").verdict === "worsening" &&
+      F.postureTrend(postureReps([16, 16, 10, 10], "backDeviation"),
+        "pushup").verdict === "improving" &&
+      F.postureTrend(postureReps([10, 10, 15, 15], "backDeviation"),
+        "pushup").verdict === "holding");
+// Exercise can come from the reps themselves, and is not guessed
+// when neither the caller nor the reps say which exercise it was.
+check("posture trend exercise from reps or not judged",
+      F.postureTrend(postureReps([6, 8, 16, 20], "backDeviation", "pushup"))
+        .exercise === "pushup" &&
+      F.postureTrend(postureReps([6, 8, 16, 20], "backDeviation"))
+        .verdict === "exercise-unknown" &&
+      /not judged/.test(F.postureTrend(
+        postureReps([6, 8, 16, 20], "backDeviation")).label));
+// Reps without posture data are skipped, worst rep still points at
+// the right rep in the full set.
+var gappyPosture = F.postureTrend([
+  { n: 1, score: 90 }, { n: 2, backDeviation: 6 },
+  { n: 3, backDeviation: 7 }, { n: 4, backDeviation: 19 },
+  { n: 5, backDeviation: 20 }], "pushup");
+check("posture trend skips missing posture",
+      gappyPosture.reps === 4 && gappyPosture.worstRep === 5 &&
+      gappyPosture.verdict === "worsening", gappyPosture.label);
+check("posture trend too few safe",
+      F.postureTrend(postureReps([6, 8, 20], "backDeviation"), "pushup")
+        .verdict === "too-few-reps" &&
+      F.postureTrend(null, "pushup").firstHalfDeg === null &&
+      F.summarizeSet([], 0, "pushup").postureTrend.verdict === "too-few-reps" &&
+      F.summarizeSet([], 0).postureTrend.verdict === "exercise-unknown");
+check("form version bumped", F.version === 13);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

@@ -351,3 +351,64 @@ def test_activity_sensitivity_edges_and_cut():
     chosen=[level for level in sens['levels'] if level['is_chosen']][0]
     assert chosen['calories']==cut['calories']
     assert sens['one_step_swing_calories']>0
+
+def test_weekly_grocery_scale_default_plan():
+    # Default plan is 3349 calories with 158 g protein, 470 g carbs,
+    # 93 g fat and 47 g fiber a day, so one week is exactly 7 times
+    # each reported daily number.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete',
+                 'gain_rate_lb_week':0.35,'meals':4,
+                 'training_days_per_week':5})
+    wg=result['weekly_grocery']
+    assert wg['days']==7
+    assert wg['calories']==result['calories']*7==23443
+    assert wg['protein_g']==result['protein_g']*7==1106
+    assert wg['carbs_g']==result['carbs_g']*7==3290
+    assert wg['fat_g']==result['fat_g']*7==651
+    assert wg['fiber_g']==result['fiber_water']['fiber_g']*7==329
+    # Rough food equivalents from the stated assumptions, for scale
+    # only: chicken breast at 31 g protein per 100 g cooked, dry
+    # rice at 80 g carbs per 100 g, olive oil at 14 g fat per
+    # tablespoon.
+    assert wg['assumptions']=={
+        'cooked_chicken_breast_protein_g_per_100g':31,
+        'dry_rice_carbs_g_per_100g':80,
+        'olive_oil_fat_g_per_tablespoon':14}
+    assert wg['equivalents']=={
+        'cooked_chicken_breast_kg':3.57,
+        'cooked_chicken_breast_lb':7.9,
+        'dry_rice_kg':4.11,'dry_rice_lb':9.1,
+        'olive_oil_tablespoons':46.5,'olive_oil_cups':2.9}
+    assert wg['reconciles'] is True
+    assert wg['calories']==wg['protein_g']*4+wg['carbs_g']*4+wg['fat_g']*9
+    assert 'rough estimates' in wg['note']
+    assert 'not a shopping list' in wg['note']
+    assert 'not medical advice' in wg['note']
+
+def test_weekly_grocery_scale_cut_and_maintenance():
+    base={'sex':'male','age':16,'weight_lb':160,'height_in':70,
+          'activity':'athlete','gain_rate_lb_week':0.35,'meals':4}
+    gain=plan({**base,'target_lb':175})['weekly_grocery']
+    # Zero surplus maintenance still has a real weekly grocery
+    # total, smaller than the gain plan, and it still reconciles.
+    same=plan({**base,'target_lb':160})
+    assert same['surplus_calories']==0
+    assert same['weekly_grocery']['calories']==same['calories']*7==22176
+    assert same['weekly_grocery']['calories']<gain['calories']
+    assert same['weekly_grocery']['reconciles'] is True
+    # A cut scales down the same way, with smaller equivalents.
+    cut=plan({**base,'target_lb':150})
+    assert cut['surplus_calories']<0
+    assert cut['weekly_grocery']['calories']==cut['calories']*7==20447
+    assert cut['weekly_grocery']['calories']<same['weekly_grocery']['calories']
+    assert (cut['weekly_grocery']['equivalents']['dry_rice_kg']
+            <gain['equivalents']['dry_rice_kg'])
+    # Equivalents always follow the stated assumptions from the
+    # weekly grams, whatever the plan shape.
+    for result in (same,cut):
+        wg=result['weekly_grocery']; eq=wg['equivalents']
+        assert eq['cooked_chicken_breast_kg']==round(wg['protein_g']/31*100/1000,2)
+        assert eq['dry_rice_kg']==round(wg['carbs_g']/80*100/1000,2)
+        assert eq['olive_oil_tablespoons']==round(wg['fat_g']/14,1)
+        assert wg['reconciles'] is True

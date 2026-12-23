@@ -351,3 +351,56 @@ console.log("rocket-builder aerodynamic heating tests passed",
       chaosCal: Number(chaos.stabilityMarginCal.toFixed(2)),
       heavyCal: Number(derive(preset("Heavy lifter")).stabilityMarginCal.toFixed(2)) });
 }
+
+// Orbital speed share: peak speed against circular orbit speed at
+// apogee altitude. Getting high is not staying up, because orbit is
+// mostly sideways speed near 7.9 km/s at these altitudes.
+{
+  const api = eval(html.slice(start, end) +
+    "\n;({ circularOrbitSpeed, orbitalShareVerdict })");
+  // Circular orbit speed barely falls across game altitudes, and at
+  // ISS altitude near 420 km it is about 7.66 km/s.
+  assert(Math.abs(api.circularOrbitSpeed(0) - 7910) < 5);
+  assert(Math.abs(api.circularOrbitSpeed(420000) - 7661) < 5);
+  assert(api.circularOrbitSpeed(100000) < api.circularOrbitSpeed(0),
+    "orbit speed falls slowly with altitude");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+    const est = estimateFlight(preset(name));
+    assert(est.peakSpeed > 0 && est.peakSpeedAlt <= est.apogee,
+      name + " peak speed on the way up");
+    assert(Math.abs(est.orbitSpeedAtApogee -
+      api.circularOrbitSpeed(est.apogee)) < 1e-9,
+      name + " orbit speed taken at apogee altitude");
+    assert(Math.abs(est.orbitalShare -
+      est.peakSpeed / est.orbitSpeedAtApogee) < 1e-12,
+      name + " share is peak over orbit speed");
+    // Every preset is a sounding rocket flight on speed, even the
+    // one named Speed demon. That gap is the lesson of the readout.
+    assert(est.orbitalShare < 0.15, name + " well short of orbital speed");
+    assert(est.orbitalShareVerdict.startsWith("a sounding rocket"));
+  }
+  // Balanced peaks near 623 m/s at burnout, about 7.9 percent of the
+  // roughly 7.89 km/s orbit speed at its 32 km apogee.
+  assert(Math.abs(balanced.peakSpeed - balanced.burnoutSpeed) < 1,
+    "peak speed arrives at burnout for Balanced");
+  assert(balanced.orbitalShare > 0.07 && balanced.orbitalShare < 0.09,
+    "balanced share near 7.9 percent, got " + balanced.orbitalShare);
+  assert(speed.orbitalShare > balanced.orbitalShare,
+    "speed demon closes a little of the gap");
+  assert(heavy.orbitalShare < balanced.orbitalShare,
+    "gentle heavy lifter is farther from orbit on speed");
+  // Less fuel means less peak speed and a smaller share.
+  assert(lowFuelEst.orbitalShare < balanced.orbitalShare);
+  // No liftoff means no share to report, not a fake zero percent.
+  assert.strictEqual(ionEst.orbitalShare, null);
+  assert.strictEqual(ionEst.orbitSpeedAtApogee, null);
+  assert(api.orbitalShareVerdict(0.08).startsWith("a sounding rocket"));
+  assert(api.orbitalShareVerdict(0.3).startsWith("fast"));
+  assert(api.orbitalShareVerdict(0.6).startsWith("a large share"));
+  assert(api.orbitalShareVerdict(0.95).startsWith("near orbital speed"));
+  console.log("rocket-builder orbital speed share tests passed",
+    { balancedSharePct: Number((balanced.orbitalShare * 100).toFixed(1)),
+      balancedPeakMs: Math.round(balanced.peakSpeed),
+      orbitSpeedKms: Number((balanced.orbitSpeedAtApogee / 1000).toFixed(2)),
+      speedSharePct: Number((speed.orbitalShare * 100).toFixed(1)) });
+}

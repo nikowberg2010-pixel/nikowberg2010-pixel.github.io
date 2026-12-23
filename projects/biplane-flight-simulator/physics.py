@@ -340,6 +340,73 @@ def ceiling_estimate(mass_kg, thrust_n, max_altitude_m=3000.0,
     }
 
 
+def crosswind_estimate(mass_kg, crosswind_ms=0.0, headwind_ms=0.0):
+    """Crab angle needed to hold the runway track on approach.
+
+    A crosswind pushes the model sideways, so the nose must point
+    into the wind by the crab angle, asin(crosswind over approach
+    airspeed), for the ground track to stay on the runway line.
+    Approach speed here is 1.3 x stall, the same margin the landing
+    estimate uses, which is why a slow model needs a big crab in a
+    crosswind a faster airplane would shrug off: the angle depends
+    on crosswind as a fraction of approach speed, not on the
+    crosswind alone. Ground speed along the track is what is left
+    of approach speed after the crab, minus the headwind component.
+    The 15 degree reference is a rule of thumb for a comfortable
+    crab in a model, not a published limit for this airframe, and
+    the maximum crosswind at that crab is reported so the trade is
+    visible before flying. If the crosswind matches or beats
+    approach speed the model cannot hold the track at all, and no
+    angle is reported instead of a fake one. Estimate only: steady
+    wind, no gust correction, and the de-crab or slip at touchdown
+    is pilot technique this model does not score.
+    """
+    for name, v in [("mass_kg", mass_kg), ("crosswind_ms", crosswind_ms),
+                    ("headwind_ms", headwind_ms)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if crosswind_ms < 0:
+        raise ValueError("crosswind_ms must be >= 0")
+    weight_n = mass_kg * G
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    approach_ms = 1.3 * stall_ms
+    max_crosswind_15_ms = approach_ms * math.sin(math.radians(15.0))
+    if crosswind_ms >= approach_ms:
+        crab_deg = None
+        track_ground_ms = None
+        verdict = ("crosswind matches or beats approach speed, the model "
+                   "cannot hold the runway track, do not fly or land "
+                   "across the wind")
+    else:
+        crab_deg = math.degrees(math.asin(crosswind_ms / approach_ms))
+        track_ground_ms = math.sqrt(approach_ms ** 2 - crosswind_ms ** 2) \
+            - headwind_ms
+        if crab_deg < 5:
+            verdict = "small crab angle, easy to hold the runway track"
+        elif crab_deg < 10:
+            verdict = ("noticeable crab angle, point the nose into the "
+                       "wind and expect drift if you do not")
+        elif crab_deg <= 15:
+            verdict = ("large crab angle near the 15 degree rule of "
+                       "thumb, touchdown alignment will take care")
+        else:
+            verdict = ("crab angle past the 15 degree rule of thumb, "
+                       "this crosswind is a lot for a slow model, "
+                       "consider waiting or using a cross runway")
+    return {
+        "crosswind_ms": round(crosswind_ms, 1),
+        "crab_angle_deg": None if crab_deg is None else round(crab_deg, 1),
+        "crab_approach_kmh": round(approach_ms * 3.6, 1),
+        "track_ground_speed_kmh": (None if track_ground_ms is None
+                                   else round(track_ground_ms * 3.6, 1)),
+        "max_crosswind_15deg_ms": round(max_crosswind_15_ms, 1),
+        "crosswind_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
@@ -443,6 +510,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # current throttle and motor state, capped where the simple
     # model stops being believable for a model aircraft.
     ceiling = ceiling_estimate(mass, thrust_n)
+    # Crab angle to hold the runway track on approach in the
+    # current crosswind component, at the 1.3 x stall approach speed.
+    crosswind_est = crosswind_estimate(mass, crosswind_ms=crosswind,
+                                       headwind_ms=headwind)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -481,6 +552,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append("Landing roll does not stop at this brake setting in this tailwind. Land into wind.")
     elif headwind < -2:
         warnings.append(f"Tailwind landing: touchdown ground speed {landing['touchdown_ground_kmh']:.1f} km/h and landing roll about {landing['landing_roll_m']:.1f} m. Turn around if you can.")
+    if crosswind_est["crab_angle_deg"] is None:
+        warnings.append(f"Crosswind {crosswind:.1f} m/s matches or beats approach speed. The model cannot hold the runway track.")
+    elif crosswind_est["crab_angle_deg"] > 15:
+        warnings.append(f"Crab angle {crosswind_est['crab_angle_deg']:.1f} degrees to hold the runway track, past the 15 degree rule of thumb. Max crosswind at 15 degrees is about {crosswind_est['max_crosswind_15deg_ms']:.1f} m/s at this weight.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -533,6 +608,11 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "ceiling_model_cap_m": ceiling["ceiling_model_cap_m"],
         "climb_at_ceiling_cap_ms": ceiling["climb_at_ceiling_cap_ms"],
         "ceiling_verdict": ceiling["ceiling_verdict"],
+        "crab_angle_deg": crosswind_est["crab_angle_deg"],
+        "crab_approach_kmh": crosswind_est["crab_approach_kmh"],
+        "track_ground_speed_kmh": crosswind_est["track_ground_speed_kmh"],
+        "max_crosswind_15deg_ms": crosswind_est["max_crosswind_15deg_ms"],
+        "crosswind_verdict": crosswind_est["crosswind_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

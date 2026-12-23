@@ -466,6 +466,60 @@ def _core_sleep_window(recent):
             'earliest_wake_time':_fmt_minutes(core_end),
             'verdict':verdict,'note':note}
 
+def _percentile(ordered,fraction):
+    """Percentile by linear interpolation between closest ranks."""
+    rank=fraction*(len(ordered)-1)
+    low=math.floor(rank); high=math.ceil(rank)
+    if low==high: return ordered[low]
+    return ordered[low]+(ordered[high]-ordered[low])*(rank-low)
+def _duration_distribution(recent,target_hours=9):
+    """Median, quartiles and hour bands for logged sleep duration.
+
+    The average can be pulled up by one long catch up night, so the
+    median shows the typical night and the middle half (first to
+    third quartile) shows where most nights land. The bands are
+    descriptive only, not health thresholds: under 6 hours, then
+    hourly bands up to 9 hours or more, with a night exactly on a
+    boundary counted in the higher band. Needs at least 5 nights,
+    because quartiles from fewer nights say very little. Planning
+    summary only, not a medical measure.
+    """
+    hours=sorted(r['hours'] for r in recent); n=len(hours)
+    if n<5:
+        return {'nights':n,'median_hours':None,'q1_hours':None,
+                'q3_hours':None,'iqr_hours':None,'bands':[],
+                'verdict':None,
+                'note':'Log at least 5 nights to see the distribution '
+                       'of sleep duration.'}
+    median=_percentile(hours,0.5); q1=_percentile(hours,0.25)
+    q3=_percentile(hours,0.75)
+    edges=[(None,6,'Under 6 hours'),(6,7,'6 to under 7 hours'),
+           (7,8,'7 to under 8 hours'),(8,9,'8 to under 9 hours'),
+           (9,None,'9 hours or more')]
+    bands=[]
+    for low,high,label in edges:
+        count=sum(1 for h in hours
+                  if (low is None or h>=low) and (high is None or h<high))
+        bands.append({'label':label,'nights':count,
+                      'percent':round(100*count/n,1)})
+    if median>=float(target_hours):
+        verdict='Typical night meets the target'
+    elif median>=float(target_hours)-1:
+        verdict='Typical night is within an hour of the target'
+    else:
+        verdict='Typical night is more than an hour under the target'
+    note=(f'Half of these {n} nights were {round(median,2)} hours or '
+          f'less, and the middle half ran from {round(q1,2)} to '
+          f'{round(q3,2)} hours. The median is the typical night, so '
+          'one long catch up night cannot pull it up the way it can '
+          'pull the average. The hour bands are descriptive only, '
+          'not health thresholds. Planning summary only, not a '
+          'medical measure.')
+    return {'nights':n,'median_hours':round(median,2),
+            'q1_hours':round(q1,2),'q3_hours':round(q3,2),
+            'iqr_hours':round(q3-q1,2),'bands':bands,
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -500,6 +554,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'bedtime_regularity':_bedtime_regularity([]),
                 'sleep_efficiency':_sleep_efficiency([]),'sleep_timing_drift':_sleep_timing_drift([]),
                 'core_sleep_window':_core_sleep_window([]),
+                'duration_distribution':_duration_distribution([],target_hours),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -522,6 +577,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'sleep_efficiency':_sleep_efficiency(recent),
       'sleep_timing_drift':_sleep_timing_drift(recent),
       'core_sleep_window':_core_sleep_window(recent),
+      'duration_distribution':_duration_distribution(recent,target_hours),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -597,6 +653,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.sleep_efficiency&&a.sleep_efficiency.efficiency_percent!==null?`<p>Sleep efficiency: <b>${a.sleep_efficiency.efficiency_percent}%</b> of time in bed asleep (${a.sleep_efficiency.avg_hours_asleep} of ${a.sleep_efficiency.avg_time_in_bed_hours} hours, about ${a.sleep_efficiency.avg_awake_in_bed_minutes} minutes awake in bed a night over ${a.sleep_efficiency.timed_nights} timed nights). ${a.sleep_efficiency.verdict}.</p><p class="muted">${a.sleep_efficiency.note}</p>`:`<p class="muted">${a.sleep_efficiency?a.sleep_efficiency.note:''}</p>`}
  ${a.sleep_timing_drift&&a.sleep_timing_drift.drift_minutes_per_day!==null?`<p>Sleep timing drift: <b>${a.sleep_timing_drift.verdict}</b>, about <b>${Math.abs(a.sleep_timing_drift.drift_minutes_per_day)} minutes a day</b> over ${a.sleep_timing_drift.span_days} days (latest midpoint ${a.sleep_timing_drift.latest_midpoint}, trend extended a week sits near ${a.sleep_timing_drift.projected_midpoint_in_7_days}).</p><p class="muted">${a.sleep_timing_drift.note}</p>`:`<p class="muted">${a.sleep_timing_drift?a.sleep_timing_drift.note:''}</p>`}
  ${a.core_sleep_window&&a.core_sleep_window.core_minutes?`<p>Core sleep window: <b>${a.core_sleep_window.verdict}</b>. Every timed night shares <b>${a.core_sleep_window.core_start} to ${a.core_sleep_window.core_end}</b>, about <b>${a.core_sleep_window.core_hours} hours</b> (${a.core_sleep_window.percent_of_average}% of the average ${a.core_sleep_window.average_window_hours} hour window over ${a.core_sleep_window.timed_nights} timed nights).</p><p class="muted">${a.core_sleep_window.note}</p>`:`<p class="muted">${a.core_sleep_window?a.core_sleep_window.note:''}</p>`}
+ ${a.duration_distribution&&a.duration_distribution.median_hours!==null?`<p>Sleep duration distribution: <b>${a.duration_distribution.verdict}</b>. Median night <b>${a.duration_distribution.median_hours} hours</b>, middle half from <b>${a.duration_distribution.q1_hours} to ${a.duration_distribution.q3_hours} hours</b> over ${a.duration_distribution.nights} nights. ${a.duration_distribution.bands.map(b=>`${b.label}: ${b.nights} (${b.percent}%)`).join(', ')}.</p><p class="muted">${a.duration_distribution.note}</p>`:`<p class="muted">${a.duration_distribution?a.duration_distribution.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

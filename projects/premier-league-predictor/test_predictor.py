@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 11
+    assert VERSION == 12
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -323,3 +323,47 @@ def test_total_goals_distribution():
     assert 'expected' in g['label'] and 'most likely total' in g['label']
     with pytest.raises(ValueError):
         total_goals_distribution([])
+
+
+def test_result_type_breakdown():
+    from app import result_type_breakdown, VERSION
+    assert VERSION == 12
+    # Hand built matrix: 2-0 half, 1-1 a quarter, 0-1 a quarter.
+    m = [[0.0] * 8 for _ in range(8)]
+    m[2][0] = 0.5; m[1][1] = 0.25; m[0][1] = 0.25
+    g = result_type_breakdown(m)
+    assert g['distribution_pct'] == {
+        'home_win_to_nil': 50.0, 'home_win_conceding': 0.0,
+        'goalless_draw': 0.0, 'score_draw': 25.0,
+        'away_win_conceding': 0.0, 'away_win_to_nil': 25.0}
+    assert g['most_likely_result_type'] == 'home_win_to_nil'
+    assert g['most_likely_result_type_pct'] == 50.0
+    assert g['shutout_win_pct'] == 75.0
+    # Certain 0-0 pins the goalless draw bucket.
+    zero = [[0.0] * 8 for _ in range(8)]; zero[0][0] = 1.0
+    gz = result_type_breakdown(zero)
+    assert gz['distribution_pct']['goalless_draw'] == 100.0
+    assert gz['shutout_win_pct'] == 0.0
+    # Real prediction: buckets add to exactly 100, and they rebuild
+    # the clean sheet and both teams to score markets, since a home
+    # clean sheet is a home win to nil plus a goalless draw, and
+    # both teams scoring is a conceding win either way plus a score
+    # draw.
+    r = predict('Arsenal', 'Manchester United')
+    g = r['result_type']; d = g['distribution_pct']
+    assert round(sum(d.values()), 1) == 100.0
+    assert abs(d['home_win_to_nil'] + d['goalless_draw']
+               - r['markets']['home_clean_sheet_pct']) <= 0.11
+    assert abs(d['away_win_to_nil'] + d['goalless_draw']
+               - r['markets']['away_clean_sheet_pct']) <= 0.11
+    assert abs(d['home_win_conceding'] + d['score_draw']
+               + d['away_win_conceding']
+               - r['markets']['both_teams_to_score_pct']) <= 0.11
+    assert g['most_likely_result_type'] == 'home_win_to_nil'
+    assert d['home_win_to_nil'] > d['away_win_to_nil']
+    assert 'home win to nil' in g['label']
+    # A weak home side flips the shutout win to the away side.
+    weak = predict('Crystal Palace', 'Arsenal')['result_type']
+    assert weak['most_likely_result_type'] == 'away_win_to_nil'
+    with pytest.raises(ValueError):
+        result_type_breakdown([])

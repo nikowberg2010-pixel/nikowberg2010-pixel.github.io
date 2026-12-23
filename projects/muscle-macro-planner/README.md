@@ -26,8 +26,13 @@ so the same lb per week reads differently at different body weights.
 It also prices the same plan at every
 activity level, since the activity multiplier is the roughest input,
 with protein and fat held fixed and carbs absorbing the difference,
-so the one step swing shows the size of that guess. General
-information only, not medical advice.
+so the one step swing shows the size of that guess. It also shows
+the weekly grocery scale: one week of calories, protein, carbs, fat
+and fiber at exactly 7 times the reported daily numbers, plus rough
+food equivalents for scale only, such as the weekly protein as
+cooked chicken breast, the carbs as dry rice, and the fat as olive
+oil, clearly labeled as rough estimates and not a shopping list.
+General information only, not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -41,9 +46,20 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.9.0
+Version: 1.10.0
 
 Changelog:
+- 2026-12-23 (1.10.0): Added a weekly grocery scale readout. One
+  week of the plan is shown at exactly 7 times the reported daily
+  calories, protein, carbs, fat and fiber, so it reconciles with
+  the daily plan. Rough food equivalents put that scale in plain
+  terms, as if one food supplied each whole macro: cooked chicken
+  breast at about 31 g protein per 100 g, dry rice at about 80 g
+  carbs per 100 g, and olive oil at about 14 g fat per tablespoon.
+  The equivalents are rough estimates for scale only, not a
+  shopping list and not a suggestion to eat one food per macro. It
+  shows in the results and the CSV export. General information
+  only, not medical advice.
 - 2026-12-23 (1.9.0): Added an activity level sensitivity check. The
   same plan is priced at every activity level with protein and fat
   held fixed and carbs absorbing the difference, showing maintenance,
@@ -106,3 +122,4 @@ Dec 23 update: meal by meal split template with even protein and meal size carbs
 Dec 23 update: dynamic projection with 5 lb check in milestones, fixed calorie timeline, and equilibrium weight where progress stalls. General information only, not medical advice.
 Dec 23 update: rate of change verdict as a percent of body weight per week against a general sensible range. General information only, not medical advice.
 Dec 23 update: activity level sensitivity check pricing the same plan at every activity level, with the one step swing as the uncertainty band. General information only, not medical advice.
+Dec 23 update: weekly grocery scale readout with weekly totals at 7 times the daily plan and rough food equivalents for scale only, not a shopping list. General information only, not medical advice.
