@@ -191,6 +191,14 @@
       driftEl.textContent = driftFit.label;
       suggestEl.appendChild(driftEl);
     }
+    var heightTrend = AirWriting.letterHeightTrend(preview.segmentBoxes);
+    if (heightTrend.verdict === "letters shrinking" ||
+        heightTrend.verdict === "letters growing") {
+      var heightEl = document.createElement("div");
+      heightEl.className = "aw2-muted";
+      heightEl.textContent = heightTrend.label;
+      suggestEl.appendChild(heightEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

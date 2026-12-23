@@ -225,3 +225,44 @@ def test_motor_class_from_total_impulse():
     # No propellant means no motor class, not a fake letter.
     none=simulate({**DEFAULTS,'prop_mass':0})['summary']
     assert none['total_impulse_ns'] is None and none['motor_class'] is None
+
+def test_landing_energy_and_equivalent_drop():
+    from app import landing_energy
+    s=simulate(DEFAULTS)['summary']
+    # Default rocket touches down at 6.6 m/s with 0.45 kg dry mass, so
+    # the ground has to absorb about 9.7 joules, the same speed it
+    # would reach dropped from about 2.2 m in still air.
+    assert s['landing_energy_j']==9.7
+    assert s['landing_equivalent_drop_m']==2.19
+    assert s['landing_energy_verdict'].startswith('firm')
+    # A bigger canopy cuts speed, and energy falls with speed squared,
+    # so the drop height more than halves.
+    big=simulate({**DEFAULTS,'parachute_area':0.30})['summary']
+    assert big['landing_energy_j']==3.9
+    assert big['landing_equivalent_drop_m']<1
+    assert big['landing_energy_verdict'].startswith('gentle')
+    # No parachute is not a bit worse, it is about a hundred times the
+    # energy, which is the square law doing its work.
+    none=simulate({**DEFAULTS,'parachute_area':0})['summary']
+    assert none['landing_energy_j']>90*s['landing_energy_j']
+    assert none['landing_energy_verdict'].startswith('severe')
+    # Wind barely changes vertical descent rate, but total touchdown
+    # speed rises, so touchdown energy more than doubles. That is why
+    # this readout uses total speed while the landing verdict judges
+    # the vertical part a bigger canopy can fix.
+    wind=simulate({**DEFAULTS,'wind_speed_ms':8})['summary']
+    assert abs(wind['landing_vertical_ms']-s['landing_vertical_ms'])<0.5
+    assert wind['landing_energy_j']>2*s['landing_energy_j']
+    # Same speed, twice the mass, twice the energy, same drop height.
+    light=landing_energy(0.5,6)
+    heavy=landing_energy(1.0,6)
+    assert heavy['landing_energy_j']==2*light['landing_energy_j']
+    assert heavy['landing_equivalent_drop_m']==light['landing_equivalent_drop_m']
+    # Helper math on round numbers: 1 kg at 10 m/s is 50 joules and a
+    # drop of about 5.1 m. No landing means no energy, not fake zeros.
+    h=landing_energy(1,10)
+    assert h['landing_energy_j']==50.0 and h['landing_equivalent_drop_m']==5.1
+    assert landing_energy(0.45,None)['landing_energy_j'] is None
+    assert landing_energy(0,5)['landing_energy_j'] is None
+    grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert grounded['landing_energy_j'] is None

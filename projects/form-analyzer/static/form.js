@@ -493,6 +493,67 @@ function rangeConsistency(reps) {
     shortestRatioPct: shortestRatioPct, verdict: verdict, label: label };
 }
 
+// Symmetry trend across a set (v12). The asymmetry summary says
+// which side bent more on most reps, and the fault profile counts
+// reps where one side bent more, but neither says whether the
+// left to right gap is growing as the set goes on. A gap that
+// widens late usually means the stronger side is taking over as
+// the weaker side tires, which is worth catching before it becomes
+// the habit. This compares the average symmetry gap (degrees
+// between the left and right joint angles at the bottom) in the
+// first half of the set with the second half, names the worst
+// rep, and counts reps over the 20 degree fault cutoff. A change
+// of 8 degrees or more either way earns a worsening or improving
+// call, smaller moves read as holding. Needs at least 4 reps with
+// symmetry data, middle rep of an odd set sits out both halves.
+// The cutoffs are a plain heuristic on 2D video angles, not a CFA
+// judge and not medical advice.
+function symmetryTrend(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.symmetry === "number" && r.symmetry >= 0; });
+  if (rows.length < 4)
+    return { reps: rows.length, firstHalfGapDeg: null,
+      secondHalfGapDeg: null, gapChangeDeg: null, worstRep: null,
+      worstGapDeg: null, repsOverFaultCutoff: null,
+      faultCutoffDeg: 20, verdict: "too-few-reps",
+      label: "Too few reps with symmetry data to judge symmetry " +
+        "trend, need at least 4 reps" };
+  function avg(list) {
+    return Math.round(list.reduce(function (a, r) {
+      return a + r.symmetry; }, 0) / list.length * 10) / 10;
+  }
+  var half = Math.floor(rows.length / 2);
+  var firstGap = avg(rows.slice(0, half));
+  var secondGap = avg(rows.slice(rows.length - half));
+  var change = Math.round((secondGap - firstGap) * 10) / 10;
+  var worst = rows[0];
+  rows.forEach(function (r) {
+    if (r.symmetry > worst.symmetry) worst = r; });
+  var worstRep = typeof worst.n === "number"
+    ? worst.n : reps.indexOf(worst) + 1;
+  var over = rows.filter(function (r) { return r.symmetry > 20; }).length;
+  var verdict = change >= 8 ? "worsening"
+    : change <= -8 ? "improving" : "holding";
+  var detail = "average left to right gap goes from " + firstGap +
+    " degrees in the first half to " + secondGap +
+    " degrees in the second half, worst rep " + worstRep + " at " +
+    worst.symmetry + " degrees, " + over + " of " + rows.length +
+    " reps over the 20 degree fault cutoff";
+  var label = verdict === "worsening"
+    ? "Symmetry worsening as the set goes on, " + detail +
+      ", one side is taking over, rest or end the set"
+    : verdict === "improving"
+      ? "Symmetry improving as the set goes on, " + detail +
+        ", both sides are sharing the work better"
+      : "Symmetry holding through the set, " + detail;
+  return { reps: rows.length, firstHalfGapDeg: firstGap,
+    secondHalfGapDeg: secondGap, gapChangeDeg: change,
+    worstRep: worstRep, worstGapDeg: worst.symmetry,
+    repsOverFaultCutoff: over, faultCutoffDeg: 20,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -507,6 +568,7 @@ function summarizeSet(reps, partials, exercise) {
     depthTrend: depthTrend([]), tempoTrend: tempoTrend([]),
     cleanStreak: cleanStreak([]), faultProfile: faultProfile([], exercise),
     rangeConsistency: rangeConsistency([]),
+    symmetryTrend: symmetryTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -567,6 +629,7 @@ function summarizeSet(reps, partials, exercise) {
     depthTrend: depthTrend(reps), tempoTrend: tempoTrend(reps),
     cleanStreak: cleanStreak(reps), faultProfile: faultProfile(reps, exercise),
     rangeConsistency: rangeConsistency(reps),
+    symmetryTrend: symmetryTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -740,10 +803,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
             tempoTrend: tempoTrend, cleanStreak: cleanStreak,
             faultProfile: faultProfile, rangeConsistency: rangeConsistency,
+            symmetryTrend: symmetryTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 11 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 12 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -248,6 +248,38 @@ def split_bill(data):
               'difference is what the group as a whole would overpay '
               'or underpay against the real total, at most 50 cents. '
               'Exact cent shares above are still the real amounts.')}
+    # Cash breakdown for settling in person. Each settle up payment is
+    # broken into US bills and coins with a greedy largest first pass,
+    # which gives the fewest pieces for these denominations, so the
+    # payer knows exactly what to hand over instead of guessing at
+    # change. Amounts are handled in exact cents and every breakdown
+    # adds back up to its payment. Readout only, it assumes exact
+    # change is available and never changes who owes what.
+    denominations=[(10000,'$100 bill'),(5000,'$50 bill'),(2000,'$20 bill'),
+                   (1000,'$10 bill'),(500,'$5 bill'),(100,'$1 bill'),
+                   (25,'quarter'),(10,'dime'),(5,'nickel'),(1,'penny')]
+    cash_payments=[]; combined={label:0 for _value,label in denominations}
+    for payment in payments:
+        remaining=cents(payment['amount']); pieces=[]
+        for value,label in denominations:
+            count,remaining=divmod(remaining,value)
+            if count:
+                pieces.append({'denomination':label,'count':count,
+                               'subtotal':money(count*value)})
+                combined[label]+=count
+        cash_payments.append({'from':payment['from'],'to':payment['to'],
+          'amount':payment['amount'],'pieces':pieces,
+          'total_pieces':sum(p['count'] for p in pieces),
+          'reconciles':sum(cents(p['subtotal']) for p in pieces)==cents(payment['amount'])})
+    cash_breakdown={
+      'payments':cash_payments,
+      'combined_pieces':[{'denomination':label,'count':combined[label]}
+                         for _value,label in denominations if combined[label]],
+      'total_cash_moved':money(sum(cents(p['amount']) for p in payments)),
+      'total_pieces':sum(p['total_pieces'] for p in cash_payments),
+      'note':('Fewest US bills and coins for each settle up payment, '
+              'figured in exact cents. It assumes exact change is on '
+              'hand, and it never changes who owes what.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -272,6 +304,7 @@ def split_bill(data):
       'tip_tax_basis':tip_tax_basis,
       'tip_ladder':tip_ladder,'tip_ladder_note':tip_ladder_note,
       'whole_dollar_shares':whole_dollar_shares,
+      'cash_breakdown':cash_breakdown,
       'payments':payments}
 
 @app.get('/')
@@ -313,6 +346,16 @@ def export():
         w.writerow(['whole_dollar_person','exact_total','whole_dollar_total','difference'])
         for p in wd['per_person']:
             w.writerow([p['name'],p['exact_total'],p['whole_dollar_total'],p['difference']])
+    if result.get('cash_breakdown'):
+        cb=result['cash_breakdown']
+        w.writerow([]); w.writerow(['cash_total_moved',cb['total_cash_moved']])
+        w.writerow(['cash_total_pieces',cb['total_pieces']])
+        w.writerow(['cash_from','cash_to','amount','pieces','total_pieces'])
+        for p in cb['payments']:
+            w.writerow([p['from'],p['to'],p['amount'],
+                        '; '.join(f"{piece['count']} x {piece['denomination']}"
+                                  for piece in p['pieces']),
+                        p['total_pieces']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -339,7 +382,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -384,6 +427,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('tipLadder').innerHTML=ladder&&ladder.length?'<h3>Tip ladder</h3>'+ladder.map(r=>`<p><b>${r.tip_percent}%</b>${r.is_chosen?' (chosen)':''}: tip $${r.tip.toFixed(2)}, check total $${r.grand_total.toFixed(2)} (${r.per_person.map(p=>`${p.name} $${p.total.toFixed(2)}`).join(', ')})</p>`).join('')+`<p class="muted">${result.tip_ladder_note}</p>`:'';
  const wd=result.whole_dollar_shares;
  $('wholeDollars').innerHTML=wd?`<h3>Whole dollar shares</h3><p>Paying back in whole dollars: ${wd.per_person.map(p=>`${p.name} <b>$${p.whole_dollar_total}</b> (exact $${p.exact_total.toFixed(2)}, ${p.difference>=0?'+':''}$${p.difference.toFixed(2)})`).join(', ')}. Together that is $${wd.rounded_total.toFixed(2)}, ${wd.rounding_difference===0?'exactly the check total':(wd.rounding_difference>0?'$'+wd.rounding_difference.toFixed(2)+' over':'$'+Math.abs(wd.rounding_difference).toFixed(2)+' under')+' the real total'}.</p><p class="muted">${wd.note}</p>`:'';
+ const cb=result.cash_breakdown;
+ $('cashBreakdown').innerHTML=cb&&cb.payments.length?`<h3>Paying in cash</h3>`+cb.payments.map(p=>`<p><b>${p.from}</b> hands <b>${p.to}</b> $${p.amount.toFixed(2)} as ${p.pieces.map(piece=>`${piece.count} x ${piece.denomination}`).join(', ')} (${p.total_pieces} pieces).</p>`).join('')+`<p class="muted">${cb.note} Total cash moved: $${cb.total_cash_moved.toFixed(2)} in ${cb.total_pieces} pieces.</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

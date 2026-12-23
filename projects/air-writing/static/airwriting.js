@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 11.
+// Air Writing recognizer and pen tracking, version 12.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -870,6 +870,76 @@
       verdict: verdict, label: label };
   }
 
+  // Letter height trend across a word (v12). Size fit (v9) says
+  // how much letter heights vary and baseline drift (v11) says
+  // where the bottoms sit, but neither says whether letters are
+  // steadily shrinking or growing as the word is written, which
+  // is what happens when the arm tires or the writer runs out of
+  // room and starts squeezing letters in. Input is the
+  // segmentBoxes list from recognizeWord in drawing order, or
+  // plain heights. A straight line fit through the heights gives
+  // the change per letter and the fitted change across the whole
+  // word, both as a percent of the median letter height so the
+  // reading holds at any size. A fitted change of 30 percent of a
+  // letter height or more across the word earns a shrinking or
+  // growing callout. Needs at least 4 letters, since 3 points
+  // make a trend out of almost anything. The cutoffs are a
+  // heuristic, not a measured accuracy score, and shrinking
+  // letters on purpose to fit a word in will trip it.
+  function letterHeightTrend(boxes) {
+    var heights = (Array.isArray(boxes) ? boxes : []).map(function (b) {
+      if (typeof b === "number") return b;
+      if (!b) return NaN;
+      if (typeof b.h === "number") return b.h;
+      if (typeof b.maxY === "number" && typeof b.minY === "number")
+        return b.maxY - b.minY;
+      return NaN;
+    }).filter(function (h) { return isFinite(h) && h > 0; });
+    if (heights.length < 4)
+      return { letters: heights.length, medianHeight: null,
+        changePerLetterPct: null, totalChangePct: null,
+        firstHeight: null, lastHeight: null,
+        verdict: "too few letters",
+        label: "Write at least 4 letters before letter height trend can be judged." };
+    var sorted = heights.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(sorted.length / 2);
+    var medianHeight = sorted.length % 2 ? sorted[mid]
+      : (sorted[mid - 1] + sorted[mid]) / 2;
+    var n = heights.length;
+    var meanX = (n - 1) / 2;
+    var meanY = heights.reduce(function (a, b) { return a + b; }, 0) / n;
+    var num = 0, den = 0;
+    heights.forEach(function (h, i) {
+      num += (i - meanX) * (h - meanY);
+      den += (i - meanX) * (i - meanX);
+    });
+    var slope = den ? num / den : 0;
+    var changePerLetterPct = Math.round(slope / medianHeight * 1000) / 10;
+    var totalChangePct = Math.round(slope * (n - 1) / medianHeight * 1000) / 10;
+    var verdict = totalChangePct <= -30 ? "letters shrinking"
+      : totalChangePct >= 30 ? "letters growing"
+      : "height steady";
+    var label = verdict === "letters shrinking"
+      ? "Your letters are shrinking as you write, fitted height drops about " +
+        Math.abs(totalChangePct) + " percent of a letter height across " +
+        "the word. Keep every letter the same size, small late letters " +
+        "are easy to misread. Heuristic, not an accuracy score."
+      : verdict === "letters growing"
+        ? "Your letters are growing as you write, fitted height rises about " +
+          totalChangePct + " percent of a letter height across the word. " +
+          "Pick one letter size and hold it. Heuristic, not an accuracy score."
+        : "Letter height looks steady, fitted change about " +
+          Math.abs(totalChangePct) + " percent of a letter height across " +
+          n + " letters.";
+    return { letters: n,
+      medianHeight: Math.round(medianHeight * 10) / 10,
+      changePerLetterPct: changePerLetterPct,
+      totalChangePct: totalChangePct,
+      firstHeight: Math.round(heights[0] * 10) / 10,
+      lastHeight: Math.round(heights[n - 1] * 10) / 10,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1194,12 +1264,12 @@
     suggestFromLetters: suggestFromLetters,
     suggestCompletions: suggestCompletions, writingPace: writingPace,
     letterSizeFit: letterSizeFit, letterSpacingFit: letterSpacingFit,
-    baselineDrift: baselineDrift,
+    baselineDrift: baselineDrift, letterHeightTrend: letterHeightTrend,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 11
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 12
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -23,7 +23,11 @@ rate there, plus a fixed calorie simulation showing how progress slows
 and where it would stall. It also judges the planned rate of change as
 a percent of body weight per week against a general sensible range,
 so the same lb per week reads differently at different body weights.
-General information only, not medical advice.
+It also prices the same plan at every
+activity level, since the activity multiplier is the roughest input,
+with protein and fat held fixed and carbs absorbing the difference,
+so the one step swing shows the size of that guess. General
+information only, not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -37,9 +41,16 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.8.0
+Version: 1.9.0
 
 Changelog:
+- 2026-12-23 (1.9.0): Added an activity level sensitivity check. The
+  same plan is priced at every activity level with protein and fat
+  held fixed and carbs absorbing the difference, showing maintenance,
+  calories and the change from the current plan at each level, plus
+  the one step swing as the rough uncertainty in the activity guess.
+  It shows in the results and the CSV export. General information
+  only, not medical advice.
 - 2026-12-23 (1.8.0): Added a rate of change verdict. The planned
   rate is shown in lb per week and per month and as a percent of
   body weight per week, now and at target weight, and judged against
@@ -94,3 +105,4 @@ Dec 23 update: calorie split percent by macro with a sanity check that macro cal
 Dec 23 update: meal by meal split template with even protein and meal size carbs and fat, reconciling exactly to daily totals. General information only, not medical advice.
 Dec 23 update: dynamic projection with 5 lb check in milestones, fixed calorie timeline, and equilibrium weight where progress stalls. General information only, not medical advice.
 Dec 23 update: rate of change verdict as a percent of body weight per week against a general sensible range. General information only, not medical advice.
+Dec 23 update: activity level sensitivity check pricing the same plan at every activity level, with the one step swing as the uncertainty band. General information only, not medical advice.

@@ -354,6 +354,48 @@ def plan(data):
         'position':rate_position,'verdict':rate_verdict,
         'implied_daily_calorie_change':round(surplus),
         'note':rate_note}
+    # Activity level sensitivity. The activity multiplier is the
+    # roughest input in the whole plan, and picking one level too
+    # high or low moves maintenance by hundreds of calories, far
+    # more than rounding does. This prices the same plan at every
+    # activity level so the size of that guess is visible: same
+    # surplus or deficit, protein and fat held fixed, carbs absorb
+    # the difference. The one step swing is the honest uncertainty
+    # band around the chosen level, and it is why weigh in trends
+    # beat any multiplier. General information only, not medical
+    # advice.
+    chosen_activity=data.get('activity','athlete')
+    activity_levels=[]
+    for name,multiplier in ACTIVITY.items():
+        level_maintenance=bmr*multiplier
+        level_target=int(round((level_maintenance+surplus)/10)*10)
+        level_carbs=int(round(max(0,level_target-protein_g*4-fat_g*9)/4))
+        level_calories=protein_g*4+fat_g*9+level_carbs*4
+        activity_levels.append({
+            'activity':name,'multiplier':multiplier,
+            'maintenance_calories':round(level_maintenance),
+            'calories':level_calories,'carbs_g':level_carbs,
+            'delta_vs_current_plan':level_calories-actual_calories,
+            'is_chosen':name==chosen_activity})
+    chosen_index=list(ACTIVITY).index(chosen_activity)
+    one_step_down=(activity_levels[chosen_index-1]
+                   if chosen_index>0 else None)
+    one_step_up=(activity_levels[chosen_index+1]
+                 if chosen_index<len(activity_levels)-1 else None)
+    adjacent=[level for level in (one_step_down,one_step_up) if level]
+    activity_sensitivity={
+        'chosen_activity':chosen_activity,
+        'levels':activity_levels,
+        'one_step_down':one_step_down,'one_step_up':one_step_up,
+        'one_step_swing_calories':max(
+            abs(level['delta_vs_current_plan']) for level in adjacent),
+        'note':('General information only, not medical advice. The '
+                'activity multiplier is a rough estimate, so the same '
+                'plan is priced at every level with protein and fat '
+                'held fixed and carbs absorbing the difference. If '
+                'the one step swing is large, trust weigh in trends '
+                'over the multiplier and adjust from what actually '
+                'happens.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -383,6 +425,7 @@ def plan(data):
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'calorie_split':calorie_split,'meal_split':meal_split,
       'dynamic_projection':dynamic_projection,'rate_assessment':rate_assessment,
+      'activity_sensitivity':activity_sensitivity,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -449,6 +492,20 @@ def export():
                     if ra['sensible_range_lb_week'] else ''])
         w.writerow(['rate_position',ra['position']])
         w.writerow(['rate_verdict',ra['verdict']])
+    if r.get('activity_sensitivity'):
+        sens=r['activity_sensitivity']
+        w.writerow(['activity_chosen',sens['chosen_activity']])
+        w.writerow(['activity_one_step_swing_calories',
+                    sens['one_step_swing_calories']])
+        for level in sens['levels']:
+            w.writerow([f"activity_{level['activity']}_maintenance_calories",
+                        level['maintenance_calories']])
+            w.writerow([f"activity_{level['activity']}_calories",
+                        level['calories']])
+            w.writerow([f"activity_{level['activity']}_carbs_g",
+                        level['carbs_g']])
+            w.writerow([f"activity_{level['activity']}_delta_vs_current_plan",
+                        level['delta_vs_current_plan']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -494,6 +551,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Per kg of body weight (${result.macros_per_kg.body_weight_kg} kg): protein <b>${result.macros_per_kg.protein_g_per_kg} g/kg</b>, carbs <b>${result.macros_per_kg.carbs_g_per_kg} g/kg</b>, fat <b>${result.macros_per_kg.fat_g_per_kg} g/kg</b>. Protein sits <b>${result.macros_per_kg.protein_position}</b> the general 1.6 to 2.2 g/kg guidance range.</p><p class="muted">${result.macros_per_kg.note}</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  ${result.rate_assessment&&result.rate_assessment.sensible_range_lb_week?`<p>Rate check: <b>${result.rate_assessment.verdict}</b>. The planned ${result.rate_assessment.planned_rate_lb_week} lb a week is about <b>${result.rate_assessment.percent_body_weight_per_week}% of body weight a week</b> (${result.rate_assessment.planned_rate_lb_month} lb a month, ${result.rate_assessment.percent_at_target_weight}% a week by target weight), against a general sensible range of ${result.rate_assessment.sensible_range_lb_week[0]} to ${result.rate_assessment.sensible_range_lb_week[1]} lb a week at your current weight.</p><p class="muted">${result.rate_assessment.note}</p>`:''}
+ ${result.activity_sensitivity?`<p>Activity level sensitivity: at the chosen <b>${result.activity_sensitivity.chosen_activity}</b> level the plan is <b>${result.calories} calories</b>. One level ${result.activity_sensitivity.one_step_down?`down (${result.activity_sensitivity.one_step_down.activity}) it would be <b>${result.activity_sensitivity.one_step_down.calories} calories</b> (${result.activity_sensitivity.one_step_down.delta_vs_current_plan} from today, ${result.activity_sensitivity.one_step_down.carbs_g} g carbs)`:''}${result.activity_sensitivity.one_step_down&&result.activity_sensitivity.one_step_up?', and one level ':''}${result.activity_sensitivity.one_step_up?`up (${result.activity_sensitivity.one_step_up.activity}) it would be <b>${result.activity_sensitivity.one_step_up.calories} calories</b> (+${result.activity_sensitivity.one_step_up.delta_vs_current_plan} from today, ${result.activity_sensitivity.one_step_up.carbs_g} g carbs)`:''}. That one step swing of about <b>${result.activity_sensitivity.one_step_swing_calories} calories</b> is the rough uncertainty in the activity guess.</p><p class="muted">${result.activity_sensitivity.note}</p>`:''}
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
  <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein, ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>

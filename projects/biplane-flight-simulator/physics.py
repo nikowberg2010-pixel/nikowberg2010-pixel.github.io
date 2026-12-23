@@ -237,6 +237,109 @@ def landing_estimate(mass_kg, headwind_ms=0.0, brake_mu=0.20):
     }
 
 
+def ceiling_estimate(mass_kg, thrust_n, max_altitude_m=3000.0,
+                     service_climb_ms=0.5):
+    """Service and absolute ceiling style estimate from excess power.
+
+    Climb rate at altitude uses the same excess power method as
+    analyse, flown at 1.3 x stall. Thinner air raises true stall
+    and climb speed by 1 over sqrt(density ratio), dynamic pressure
+    at that speed is unchanged so drag is unchanged, but propeller
+    thrust is scaled by the density ratio and the speed falloff
+    uses true speed, so excess power shrinks until climb fades.
+    Density follows exp(-h / 8500), the same scale height style
+    approximation used elsewhere in this portfolio. The service
+    ceiling is where climb falls to service_climb_ms (0.5 m/s,
+    about the 100 ft/min convention), and the absolute ceiling is
+    where it reaches zero, both found by bisection.
+
+    The search stops at max_altitude_m on purpose. A light model
+    with strong motors extrapolates to absurd altitudes in this
+    simple model, and battery endurance, motor cooling, radio
+    range, visibility, and airspace rules all bite long before
+    physics does. Above the cap the honest answer is above the
+    cap, with the climb rate at the cap shown, not a fake precise
+    ceiling. Estimate only, not a clearance to fly high.
+    """
+    for name, v in [("mass_kg", mass_kg), ("thrust_n", thrust_n),
+                    ("max_altitude_m", max_altitude_m),
+                    ("service_climb_ms", service_climb_ms)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if thrust_n < 0:
+        raise ValueError("thrust_n must be >= 0")
+    if max_altitude_m <= 0:
+        raise ValueError("max_altitude_m must be > 0")
+    if service_climb_ms < 0:
+        raise ValueError("service_climb_ms must be >= 0")
+    weight_n = mass_kg * G
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    v_climb_sea = 1.3 * stall_ms
+    cl = 2 * weight_n / (RHO * v_climb_sea ** 2 * WING_AREA)
+    cd = CD0 + cl ** 2 / (math.pi * ASPECT_RATIO * OSWALD_E)
+    drag_n = 0.5 * RHO * v_climb_sea ** 2 * WING_AREA * cd
+
+    def climb_at(altitude_m):
+        sigma = math.exp(-altitude_m / 8500.0)
+        v_true = v_climb_sea / math.sqrt(sigma)
+        thrust = sigma * thrust_n * max(0.0, 1.0 - v_true / 45.0)
+        return (thrust - drag_n) * v_true / weight_n
+
+    def altitude_for(target_ms):
+        # Climb falls with altitude in this model, so bisection on
+        # the bracket is safe once the cap value is below target.
+        if climb_at(0.0) <= target_ms:
+            return 0.0
+        if climb_at(max_altitude_m) > target_ms:
+            return None
+        lo, hi = 0.0, float(max_altitude_m)
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if climb_at(mid) > target_ms:
+                lo = mid
+            else:
+                hi = mid
+        return round((lo + hi) / 2)
+
+    sea_climb = climb_at(0.0)
+    cap_climb = climb_at(max_altitude_m)
+    if sea_climb <= 0:
+        service_ceiling = None
+        absolute_ceiling = None
+        verdict = ("cannot climb at sea level at this weight and "
+                   "thrust, so there is no ceiling to report")
+    else:
+        service_ceiling = altitude_for(service_climb_ms)
+        absolute_ceiling = altitude_for(0.0)
+        if service_ceiling is None:
+            verdict = (f"still climbing at {cap_climb:.2f} m/s at the "
+                       f"{max_altitude_m:.0f} m model cap, so the service "
+                       "ceiling is above the cap and not reported as a "
+                       "fake precise number")
+        elif service_ceiling == 0:
+            verdict = ("climb at sea level is already at or below the "
+                       "service climb rate, so the service ceiling is "
+                       "effectively the ground")
+        elif service_ceiling < 500:
+            verdict = ("low service ceiling, climb fades quickly with "
+                       "altitude at this weight and thrust")
+        else:
+            verdict = ("service ceiling inside the model cap, climb "
+                       "fades to the service rate there")
+    return {
+        "sea_level_climb_ms": round(sea_climb, 2),
+        "service_ceiling_m": service_ceiling,
+        "absolute_ceiling_m": absolute_ceiling,
+        "ceiling_model_cap_m": max_altitude_m,
+        "climb_at_ceiling_cap_ms": round(cap_climb, 2),
+        "service_climb_ms": service_climb_ms,
+        "ceiling_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
@@ -336,6 +439,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # same headwind component helps or hurts the landing too.
     landing = landing_estimate(mass, headwind_ms=headwind,
                                brake_mu=landing_brake_mu)
+    # Ceiling from the same excess power climb, with thrust at the
+    # current throttle and motor state, capped where the simple
+    # model stops being believable for a model aircraft.
+    ceiling = ceiling_estimate(mass, thrust_n)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -367,6 +474,9 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append(f"Bank {bank_angle_deg:.0f} degrees raises stall speed to {turn['turn_stall_kmh']:.1f} km/h at {turn['load_factor_g']:.2f} g. Fly at least {turn['turn_speed_kmh']:.1f} km/h in the turn to keep a 1.3 stall margin.")
     if glide_altitude_m > 0 and glide["glide_range_ground_m"] <= 0:
         warnings.append("Engine-out glide drifts backwards over the ground in this headwind. A landing spot ahead is out of reach on this heading.")
+    if ceiling["service_ceiling_m"] is not None and \
+            0 < ceiling["service_ceiling_m"] < 500:
+        warnings.append(f"Low service ceiling about {ceiling['service_ceiling_m']} m in this model. Climb fades quickly with altitude, stay low and light.")
     if landing["landing_roll_m"] is None:
         warnings.append("Landing roll does not stop at this brake setting in this tailwind. Land into wind.")
     elif headwind < -2:
@@ -418,6 +528,11 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "landing_roll_m": landing["landing_roll_m"],
         "landing_total_m": landing["landing_total_m"],
         "landing_verdict": landing["landing_verdict"],
+        "service_ceiling_m": ceiling["service_ceiling_m"],
+        "absolute_ceiling_m": ceiling["absolute_ceiling_m"],
+        "ceiling_model_cap_m": ceiling["ceiling_model_cap_m"],
+        "climb_at_ceiling_cap_ms": ceiling["climb_at_ceiling_cap_ms"],
+        "ceiling_verdict": ceiling["ceiling_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

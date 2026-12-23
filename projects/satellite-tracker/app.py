@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 sub-satellite point'
+VERSION='2026-12-23 eclipse fraction'
 # ISS amateur voice downlink. Used as the reference frequency for every
 # satellite unless the caller picks another, so the shift stays comparable.
 DEFAULT_DOWNLINK_MHZ=145.8
@@ -307,6 +307,74 @@ def visibility_assessment(pos,dt,obs_lat,obs_lon,elevation_deg=None):
     return {'observer_sun_elevation_deg':sun_el,'sky_darkness':darkness,
             'likely_visible':likely,'visibility_verdict':verdict}
 
+def orbit_beta_angle_deg(line2,dt):
+    """Angle between the Sun direction and the orbit plane, in degrees.
+
+    Beta angle decides eclipse season. When the Sun lies in the orbit
+    plane (beta near zero) the satellite passes through the deepest
+    part of Earth shadow every orbit. When beta is large the orbit
+    plane is tilted away from the Sun and the satellite can miss the
+    shadow entirely, staying in sunlight all the way around, which
+    matters for solar power and heating on real spacecraft. Inclination
+    and right ascension come from TLE line 2 fixed columns, and the
+    orbit normal is built from them in inertial coordinates to compare
+    with the same low precision Sun direction as the shadow check.
+    """
+    try:
+        inclination=float(line2[8:16]); raan=float(line2[17:25])
+    except (TypeError,ValueError,IndexError) as exc:
+        raise ValueError('TLE line 2 does not carry readable inclination and node.') from exc
+    if not (0<=inclination<=180 and 0<=raan<360):
+        raise ValueError('TLE inclination must be 0 to 180 and node 0 to 360 degrees.')
+    inc,node=math.radians(inclination),math.radians(raan)
+    normal=(math.sin(inc)*math.sin(node),-math.sin(inc)*math.cos(node),math.cos(inc))
+    sun=sun_direction_eci(dt)
+    return round(math.degrees(math.asin(max(-1,min(1,sum(a*b for a,b in zip(normal,sun)))))),1)
+
+def eclipse_fraction_estimate(alt_km,beta_deg=None):
+    """Share of each orbit spent in Earth shadow, cylindrical shadow.
+
+    The eclipse status check says whether the satellite is in shadow
+    right now. This says how much of every orbit is shadow, which is
+    the number that sets battery sizing and how often a pass can be
+    sunlit at all. For a circular orbit the shadow arc depends on
+    altitude and on beta angle, the Sun angle out of the orbit plane:
+    fraction is arccos of sqrt(r squared minus Re squared) over r cos
+    beta, divided by pi, on the same spherical Earth as the rest of
+    this app. At ISS altitude with beta near zero that is about 39
+    percent of a 93 minute orbit, roughly 36 minutes of darkness every
+    orbit. Past a beta of about 70 degrees at that altitude the
+    argument passes 1 and there is no eclipse at all. Without a beta
+    angle it reports the maximum possible for the altitude, labeled
+    as such. Estimate only: it assumes a circular orbit and a
+    cylindrical shadow with no penumbra, same as the shadow check.
+    """
+    if not math.isfinite(alt_km) or alt_km<0:
+        raise ValueError('Altitude must be a finite number at or above zero.')
+    if beta_deg is not None and not -90<=beta_deg<=90:
+        raise ValueError('Beta angle must be between -90 and 90 degrees.')
+    re=6371; radius=re+alt_km
+    shadow_term=math.sqrt(max(0.0,radius*radius-re*re))/radius
+    max_fraction=math.acos(min(1.0,shadow_term))/math.pi
+    if beta_deg is None:
+        fraction=max_fraction
+        verdict='maximum possible for this altitude, when the Sun lies in the orbit plane'
+    else:
+        argument=shadow_term/math.cos(math.radians(beta_deg))
+        fraction=0.0 if argument>=1 else math.acos(argument)/math.pi
+        if fraction==0:
+            verdict='no eclipse at this beta angle, the satellite stays in sunlight all the way around'
+        elif fraction>=0.9*max_fraction:
+            verdict='near maximum eclipse season, the Sun is nearly in the orbit plane'
+        else:
+            verdict='partial eclipse season, the Sun angled out of the orbit plane shortens each eclipse'
+    period_min=orbital_period_estimate(alt_km)['orbital_period_min']
+    return {'eclipse_fraction_pct':round(100*fraction,1),
+            'eclipse_minutes_per_orbit':round(fraction*period_min,1),
+            'max_eclipse_fraction_pct':round(100*max_fraction,1),
+            'orbit_beta_angle_deg':beta_deg,
+            'eclipse_season_verdict':verdict}
+
 def sub_satellite_point(pos,obs_lat,obs_lon):
     """The point on Earth directly below the satellite, and how far it is.
 
@@ -368,6 +436,13 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     current.update(orbital_period_estimate(current['alt_km']))
     current.update(eclipse_status(current,now))
     current.update(visibility_assessment(current,now,obs_lat,obs_lon,current['elevation_deg']))
+    try:
+        beta_deg=orbit_beta_angle_deg(line2,now)
+    except ValueError:
+        # A TLE whose plane cannot be read still gives a position, so
+        # report the labeled maximum eclipse share instead of failing.
+        beta_deg=None
+    current.update(eclipse_fraction_estimate(current['alt_km'],beta_deg))
     current.update(sub_satellite_point(current,obs_lat,obs_lon))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
@@ -442,7 +517,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
  document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km, over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}

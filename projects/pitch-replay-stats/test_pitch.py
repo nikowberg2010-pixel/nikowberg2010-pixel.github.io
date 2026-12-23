@@ -39,12 +39,16 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 21
+    assert result["version"] == 22
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
     assert result["pass_tempo"]["median_gap_s"] is None
     assert result["pass_tempo"]["clip_passes_per_min"] == 60.0
+    # v22 box entries ride along: that pass ends at y 10, wide of
+    # the penalty box, so it is not a box entry.
+    assert result["penalty_box_entries"]["completed_with_positions"] == 1
+    assert result["penalty_box_entries"]["entries"] == 0
     assert result["switch_of_play_passes"]["switches"] == 0
     # The one synthetic completed pass travels 20 m, so it lands in
     # the long bucket at 100 percent of the distribution.
@@ -363,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 21
+    assert VERSION == 22
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -389,3 +393,71 @@ def test_pass_tempo_empty_single_and_no_duration():
     assert out["teams"][0]["completed_timed"] == 2
     assert out["teams"][1]["completed_timed"] == 0
     assert out["clip_passes_per_min"] == 6.0
+
+
+def test_penalty_box_entries_count_completed_only():
+    from app import penalty_box_entries
+    def ev(team, start, end, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": start}, {"ball": end}]}
+    out = penalty_box_entries([
+        ev(0, [75, 34], [95, 34]),    # high x box entry
+        ev(0, [80, 10], [92, 20]),    # high x box entry from wide
+        ev(0, [95, 34], [100, 30]),   # inside to inside, not an entry
+        ev(0, [50, 34], [60, 34]),    # midfield pass
+        ev(1, [30, 34], [10, 34]),    # low x box entry
+        ev(1, [75, 5], [95, 5]),      # ends wide of the box, no entry
+        ev(1, [75, 34], [95, 34], "intercepted"),  # never counts
+        ev(0, [88.5, 13.84], [88.5, 13.84]),  # on the line, inside
+    ])
+    assert out["completed_with_positions"] == 7
+    assert out["entries"] == 3
+    assert out["low_x_entries"] == 1 and out["high_x_entries"] == 2
+    assert out["ended_in_box"] == 5
+    assert out["entry_share_pct"] == 42.9
+    team0, team1 = out["teams"]
+    assert team0["entries"] == 2 and team0["entry_share_pct"] == 40.0
+    assert team1["entries"] == 1 and team1["low_x_entries"] == 1
+    # Attacking direction unknown, so attacking entries stay None
+    # and the note says entries are by pitch end.
+    assert out["attacking_box_entries"] is None
+    assert team0["attacking_box_entries"] is None
+    assert "by pitch end" in out["note"]
+    assert "Dribbles" in out["note"]
+
+
+def test_penalty_box_entries_attacking_direction_and_edges():
+    from app import penalty_box_entries, VERSION
+    assert VERSION == 22
+    def ev(team, start, end, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": start}, {"ball": end}]}
+    events = [ev(0, [75, 34], [95, 34]), ev(0, [30, 34], [10, 34]),
+              ev(1, [30, 34], [10, 34]), ev(1, [75, 34], [95, 34])]
+    # Team 0 attacks high x, team 1 attacks low x, so each has one
+    # attacking entry and one entry into its own end box.
+    out = penalty_box_entries(events, attacking_sign_by_team={0: 1, 1: -1})
+    assert out["direction_known"] is True
+    assert out["entries"] == 4 and out["attacking_box_entries"] == 2
+    assert [t["attacking_box_entries"] for t in out["teams"]] == [1, 1]
+    # Empty, missing path, malformed and unknown team passes never
+    # crash and never invent an entry.
+    empty = penalty_box_entries([])
+    assert empty["entries"] == 0 and empty["entry_share_pct"] is None
+    assert empty["teams"][0]["completed"] == 0
+    messy = penalty_box_entries([
+        {"outcome": "completed", "from_team": 0, "path": []},
+        {"outcome": "completed", "from_team": 0,
+         "path": [{"ball": [75, 34]}]},
+        {"outcome": "completed", "from_team": None,
+         "path": [{"ball": [75, 34]}, {"ball": [95, 34]}]},
+        {"outcome": "completed", "from_team": 0,
+         "path": [{"ball": [75, 34]}, {"ball": [float("nan"), 34]}]},
+        {"outcome": "unknown", "from_team": 0,
+         "path": [{"ball": [75, 34]}, {"ball": [95, 34]}]},
+    ])
+    # Only the unknown team pass has usable positions, and it
+    # counts overall but for neither team.
+    assert messy["completed_with_positions"] == 1
+    assert messy["entries"] == 1 and messy["high_x_entries"] == 1
+    assert [t["completed"] for t in messy["teams"]] == [0, 0]

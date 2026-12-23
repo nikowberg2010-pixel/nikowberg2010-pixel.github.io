@@ -11,9 +11,9 @@ const html = fs.readFileSync(path.join(__dirname, "rocket-builder.html"), "utf8"
 const start = html.indexOf("var NOSES");
 const end = html.indexOf("function fmtAlt");
 assert(start >= 0 && end > start, "could not find builder math in rocket-builder.html");
-const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound, ambientTempK, stagnationTempC, heatingVerdict } =
+const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound, ambientTempK, stagnationTempC, heatingVerdict, stabilityMarginVerdict } =
   eval(html.slice(start, end) +
-    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound, ambientTempK, stagnationTempC, heatingVerdict })");
+    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound, ambientTempK, stagnationTempC, heatingVerdict, stabilityMarginVerdict })");
 
 function preset(name) {
   const p = PRESETS.find((x) => x.name === name);
@@ -282,4 +282,72 @@ console.log("rocket-builder aerodynamic heating tests passed",
   console.log("rocket-builder payload fraction tests passed",
     { balancedPct: Number((dBalanced.payloadFraction * 100).toFixed(1)),
       capsulePct: Number((dCapsule.payloadFraction * 100).toFixed(1)) });
+}
+
+// Static stability margin in calibers: center of pressure behind
+// center of gravity, measured in body diameters. Game scale
+// component estimate, not a Barrowman calculation.
+{
+  // Three presets sit in the 1 to 2 caliber band model rockets aim
+  // for. Solid chaos has no fins, so its pressure center is far ahead
+  // of its gravity center and the margin is deeply negative.
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter"]) {
+    const d = derive(preset(name));
+    assert(d.stabilityMarginCal >= 1 && d.stabilityMarginCal <= 2,
+      name + " margin in the stable band, got " + d.stabilityMarginCal);
+    assert(d.cpFromNosePct > d.cgFromNosePct,
+      name + " pressure center behind gravity center");
+    assert(d.stabilityMarginVerdict.startsWith("stable"), name + " verdict stable");
+    const est = estimateFlight(preset(name));
+    assert.strictEqual(est.stabilityMarginCal, d.stabilityMarginCal);
+    assert.strictEqual(est.stabilityMarginBurnoutCal, d.stabilityMarginBurnoutCal);
+  }
+  assert(Math.abs(dBalanced.stabilityMarginCal - 1.18) < 0.02,
+    "balanced margin near 1.18 calibers, got " + dBalanced.stabilityMarginCal);
+  const chaos = derive(preset("Solid chaos"));
+  assert(chaos.stabilityMarginCal < -2, "finless margin deeply negative");
+  assert(chaos.cpFromNosePct < chaos.cgFromNosePct,
+    "finless pressure center ahead of gravity center");
+  assert(chaos.stabilityMarginVerdict.startsWith("unstable"));
+  // Fins are what pull the pressure center aft: removing them from
+  // Balanced flips the margin negative, delta fins raise it.
+  const noFins = preset("Balanced"); noFins.fins = "none";
+  assert(derive(noFins).stabilityMarginCal < 0, "no fins, negative margin");
+  const delta = preset("Balanced"); delta.fins = "delta";
+  assert(derive(delta).stabilityMarginCal > dBalanced.stabilityMarginCal,
+    "bigger fins, bigger margin");
+  assert(derive(delta).cpFromNosePct > dBalanced.cpFromNosePct,
+    "bigger fins pull pressure center aft");
+  // A wide body measures the same physical gap in bigger calibers,
+  // so the margin number drops into the marginal band even though
+  // nothing about the fins changed.
+  const wide = preset("Balanced"); wide.body = "wide";
+  const dWide = derive(wide);
+  assert(dWide.stabilityMarginCal < 1 && dWide.stabilityMarginCal > 0,
+    "wide body margin marginal, got " + dWide.stabilityMarginCal);
+  assert(dWide.stabilityMarginVerdict.startsWith("marginal"));
+  // Burning fuel moves the gravity center, so liftoff and burnout
+  // margins differ, and with no fuel loaded they must agree.
+  assert(Math.abs(dBalanced.stabilityMarginCal -
+    dBalanced.stabilityMarginBurnoutCal) > 0.01,
+    "fuel burn shifts the margin");
+  const dryTank = preset("Balanced"); dryTank.fuel = 0;
+  const dDryTank = derive(dryTank);
+  assert(Math.abs(dDryTank.stabilityMarginCal -
+    dDryTank.stabilityMarginBurnoutCal) < 1e-9,
+    "no fuel, liftoff margin equals burnout margin");
+  // A long body with delta fins overshoots into overstable.
+  const longDelta = preset("Balanced");
+  longDelta.body = "long"; longDelta.fins = "delta";
+  assert(derive(longDelta).stabilityMarginCal > 2, "long delta overstable");
+  assert(derive(longDelta).stabilityMarginVerdict.startsWith("overstable"));
+  assert(stabilityMarginVerdict(-0.5).startsWith("unstable"));
+  assert(stabilityMarginVerdict(0.5).startsWith("marginal"));
+  assert(stabilityMarginVerdict(1.5).startsWith("stable"));
+  assert(stabilityMarginVerdict(2.5).startsWith("overstable"));
+  console.log("rocket-builder stability margin tests passed",
+    { balancedCal: Number(dBalanced.stabilityMarginCal.toFixed(2)),
+      balancedBurnoutCal: Number(dBalanced.stabilityMarginBurnoutCal.toFixed(2)),
+      chaosCal: Number(chaos.stabilityMarginCal.toFixed(2)),
+      heavyCal: Number(derive(preset("Heavy lifter")).stabilityMarginCal.toFixed(2)) });
 }

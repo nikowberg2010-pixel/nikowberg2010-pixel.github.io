@@ -360,3 +360,75 @@ def test_track_carries_subpoint(monkeypatch):
     peak=result['passes'][0]['peak_subpoint']
     assert peak['ground_distance_to_subpoint_km']>=0
     assert '°' in peak['subpoint_formatted']
+
+def test_eclipse_fraction_per_orbit():
+    import app, pytest
+    # ISS altitude with the Sun in the orbit plane: about 39 percent
+    # of each 93 minute orbit is darkness, roughly 36 minutes. That is
+    # the battery sizing number behind the right now shadow check.
+    iss=app.eclipse_fraction_estimate(420,0)
+    assert iss['eclipse_fraction_pct']==38.7
+    assert iss['eclipse_minutes_per_orbit']==36.0
+    assert iss['max_eclipse_fraction_pct']==38.7
+    assert 'near maximum' in iss['eclipse_season_verdict']
+    # Tilting the Sun out of the orbit plane shortens each eclipse,
+    # and past about 70 degrees of beta at this altitude the satellite
+    # misses the shadow entirely and stays sunlit all the way around.
+    assert app.eclipse_fraction_estimate(420,30)['eclipse_fraction_pct']==36.9
+    partial=app.eclipse_fraction_estimate(420,60)
+    assert partial['eclipse_fraction_pct']==25.7
+    assert 'partial' in partial['eclipse_season_verdict']
+    none=app.eclipse_fraction_estimate(420,75)
+    assert none['eclipse_fraction_pct']==0.0
+    assert none['eclipse_minutes_per_orbit']==0.0
+    assert 'no eclipse' in none['eclipse_season_verdict']
+    # Higher orbits spend a smaller share in shadow, but each eclipse
+    # lasts longer in minutes because the orbit itself is longer.
+    # Geostationary altitude is under 5 percent, yet about 69 minutes.
+    geo=app.eclipse_fraction_estimate(35786,0)
+    assert geo['eclipse_fraction_pct']==4.8
+    assert 65 < geo['eclipse_minutes_per_orbit'] < 75
+    # Skimming the surface would be half the orbit in shadow.
+    assert app.eclipse_fraction_estimate(0,0)['eclipse_fraction_pct']==50.0
+    # No beta angle means the labeled maximum, not a silent guess.
+    unknown=app.eclipse_fraction_estimate(420)
+    assert unknown['eclipse_fraction_pct']==unknown['max_eclipse_fraction_pct']
+    assert unknown['orbit_beta_angle_deg'] is None
+    assert 'maximum possible' in unknown['eclipse_season_verdict']
+    with pytest.raises(ValueError):
+        app.eclipse_fraction_estimate(-10,0)
+    with pytest.raises(ValueError):
+        app.eclipse_fraction_estimate(420,120)
+
+def test_orbit_beta_angle_from_tle_plane():
+    import app, pytest
+    from datetime import datetime, timezone
+    def line2(inclination,raan):
+        return f"2 25544 {inclination:8.4f} {raan:8.4f} 0006703  69.9862  25.2906 15.49560532    10"
+    # An equatorial orbit plane contains the equator, so beta is just
+    # the Sun declination: about plus 23 degrees at June solstice and
+    # minus 23 at December solstice.
+    june=app.orbit_beta_angle_deg(line2(0,0),datetime(2026,6,21,12,tzinfo=timezone.utc))
+    dec=app.orbit_beta_angle_deg(line2(0,0),datetime(2026,12,21,12,tzinfo=timezone.utc))
+    assert 22 < june < 24
+    assert -24 < dec < -22
+    # The sample ISS plane sits at a large beta magnitude on these
+    # dates, so its eclipse share is well under the maximum.
+    beta=app.orbit_beta_angle_deg(app.SAMPLE_TLE[1],datetime(2024,1,1,12,tzinfo=timezone.utc))
+    assert beta==-68.6
+    share=app.eclipse_fraction_estimate(420,beta)
+    assert 0 < share['eclipse_fraction_pct'] < share['max_eclipse_fraction_pct']/2
+    with pytest.raises(ValueError):
+        app.orbit_beta_angle_deg('not a tle line',datetime(2026,12,23,tzinfo=timezone.utc))
+
+def test_track_carries_eclipse_fraction(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    assert current['max_eclipse_fraction_pct']==38.7
+    assert 0 <= current['eclipse_fraction_pct'] <= current['max_eclipse_fraction_pct']
+    assert current['eclipse_minutes_per_orbit']>=0
+    assert -90 <= current['orbit_beta_angle_deg'] <= 90
+    assert current['eclipse_season_verdict']

@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 21
+VERSION = 22
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -798,6 +798,118 @@ def pass_tempo(events, clip_duration_s=None):
                       "per minute divides by the whole clip, "
                       "stoppages included. Gaps run across turnovers, "
                       "so this is clip tempo, not in possession speed.")
+    return result
+
+
+def penalty_box_entries(events, attacking_sign_by_team=None):
+    """Completed passes received inside a penalty box (v22).
+
+    Pass thirds say where play happens, box entries say whether a
+    team actually gets the ball into the area chances come from.
+    The penalty box on the 105 by 68 m pitch is 16.5 m deep and
+    40.32 m wide, so it runs from x 0 to 16.5 at the low x end and
+    x 88.5 to 105 at the high x end, with y from 13.84 to 54.16.
+    An entry is a completed pass that starts outside a box and is
+    received inside that same box. A pass that starts and ends
+    inside the box is reported separately as ended in box, not as
+    a new entry, so recycling the ball inside the area does not
+    inflate the count. Only completed passes count, so an
+    intercepted cross into the box is not an entry, and a dribble
+    into the box is not counted at all because this only sees
+    passes.
+
+    Attacking direction is not known from a clip by default, so
+    entries are reported by pitch end, low x box and high x box,
+    never as attacking entries. When the caller knows which way
+    each team attacks, pass attacking_sign_by_team like
+    {0: 1, 1: -1} and attacking box entries are filled in per
+    team and overall. Without signs they stay None instead of
+    being guessed. Ball positions are estimates, so a reception
+    right on the box line can be classed either way.
+    """
+    signs = attacking_sign_by_team or {}
+    direction_known = all(signs.get(t) in (1, -1) for t in (0, 1))
+    box_depth_m = 16.5
+    box_y_min, box_y_max = 13.84, 54.16
+
+    def box_of(pos):
+        if not (isinstance(pos, (list, tuple)) and len(pos) >= 2):
+            return None
+        x, y = pos[0], pos[1]
+        if not (isinstance(x, (int, float)) and isinstance(y, (int, float))
+                and math.isfinite(x) and math.isfinite(y)):
+            return None
+        if not box_y_min <= y <= box_y_max:
+            return None
+        if x <= box_depth_m:
+            return "low_x"
+        if x >= PITCH_W - box_depth_m:
+            return "high_x"
+        return None
+
+    def blank(team=None):
+        row = {"completed": 0, "entries": 0, "low_x_entries": 0,
+               "high_x_entries": 0, "ended_in_box": 0}
+        if team is not None:
+            row = {"team": team, **row}
+        return row
+
+    total = blank()
+    teams = {t: blank(t) for t in (0, 1)}
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2:
+            continue
+        start, end = balls[0], balls[-1]
+        if not all(isinstance(p, (list, tuple)) and len(p) >= 2
+                   and isinstance(p[0], (int, float))
+                   and isinstance(p[1], (int, float))
+                   and math.isfinite(p[0]) and math.isfinite(p[1])
+                   for p in (start, end)):
+            continue
+        end_box = box_of(end)
+        is_entry = end_box is not None and box_of(start) != end_box
+        for row in [total] + ([teams[ev["from_team"]]]
+                              if ev.get("from_team") in teams else []):
+            row["completed"] += 1
+            if end_box is not None:
+                row["ended_in_box"] += 1
+            if is_entry:
+                row["entries"] += 1
+                row[end_box + "_entries"] += 1
+
+    def finish(row, team=None):
+        row["entry_share_pct"] = (round(100 * row["entries"] / row["completed"], 1)
+                                  if row["completed"] else None)
+        if direction_known and team is not None:
+            key = "high_x_entries" if signs[team] == 1 else "low_x_entries"
+            row["attacking_box_entries"] = row[key]
+        elif direction_known:
+            row["attacking_box_entries"] = sum(
+                teams[t]["high_x_entries" if signs[t] == 1 else "low_x_entries"]
+                for t in (0, 1))
+        else:
+            row["attacking_box_entries"] = None
+        return row
+
+    result = {"direction_known": direction_known,
+              "box_depth_m": box_depth_m,
+              "box_y_range_m": [box_y_min, box_y_max],
+              "completed_with_positions": total["completed"]}
+    result.update({k: v for k, v in finish(total).items()
+                   if k != "completed"})
+    result["teams"] = [finish(teams[t], team=t) for t in (0, 1)]
+    result["note"] = ("Entries are completed passes received inside "
+                      "a penalty box after starting outside it. "
+                      + ("Attacking box entries are toward each team "
+                         "attacking end." if direction_known else
+                         "Attacking direction is not known, so entries "
+                         "are reported by pitch end and attacking box "
+                         "entries stay unknown instead of being guessed.")
+                      + " Dribbles into the box are not counted, and "
+                      "ball positions are estimates near the box line.")
     return result
 
 
@@ -1731,7 +1843,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_direction_split": pass_direction_split(passes["events"]),
             "pass_network": pass_network(passes["events"]),
             "pass_tempo": pass_tempo(passes["events"],
-                                     clip_duration_s=(info or {}).get("duration"))}
+                                     clip_duration_s=(info or {}).get("duration")),
+            "penalty_box_entries": penalty_box_entries(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -2047,6 +2160,16 @@ def export():
                              q.get("median_tempo_passes_per_min", ""),
                              q.get("clip_passes_per_min", ""),
                              tempo.get("clip_duration_s", "")])
+    box = result.get("penalty_box_entries") or {}
+    if box:
+        writer.writerow([]); writer.writerow(["penalty_box_entries", "team", "completed", "entries", "entry_share_pct", "low_x_entries", "high_x_entries", "ended_in_box", "attacking_box_entries", "direction_known"])
+        for q in [dict(box, team="overall", completed=box.get("completed_with_positions"))] + list(box.get("teams", [])):
+            writer.writerow(["penalty_box_entries", q.get("team", ""), q.get("completed", ""),
+                             q.get("entries", ""), q.get("entry_share_pct", ""),
+                             q.get("low_x_entries", ""), q.get("high_x_entries", ""),
+                             q.get("ended_in_box", ""),
+                             q.get("attacking_box_entries", ""),
+                             box.get("direction_known", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -2467,7 +2590,8 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}</p></div>`).join('');}
+function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

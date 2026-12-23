@@ -32,6 +32,10 @@ Features:
   remainder, so they add up to the check total rounded to the nearest
   dollar instead of drifting a dollar or two over or under. The small
   rounding difference against the real total is shown.
+- Cash breakdown: each settle up payment broken into the fewest US
+  bills and coins, in exact cents, with the combined pieces and total
+  cash moved. It assumes exact change is on hand and never changes
+  who owes what.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -47,9 +51,15 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.8.0
+Version: 1.9.0
 
 Changelog:
+- 2026-12-23 (1.9.0): Added a cash breakdown for settling in person.
+  Each settle up payment is broken into the fewest US bills and coins
+  with a greedy largest first pass in exact cents, with combined
+  pieces across payments and total cash moved, in the results and the
+  CSV export. It assumes exact change is available and never changes
+  who owes what.
 - 2026-12-23 (1.8.0): Added whole dollar shares. The grand total is
   rounded to the nearest dollar and whole dollars are handed out by
   largest remainder, so the shares add up to that rounded total
@@ -99,3 +109,4 @@ Dec 23 update: tip fairness check comparing each proportional tip share with an 
 Dec 23 update: tip before or after tax check showing the tip on tax difference per person in exact cents.
 Dec 23 update: tip ladder pricing the standard 15, 18, 20 and 25 percent tips per person in exact cents, with the card surcharge figured again on each rung.
 Dec 23 update: whole dollar shares by largest remainder, adding up to the check total rounded to the nearest dollar, with the rounding difference shown.
+Dec 23 update: cash breakdown giving the fewest US bills and coins for each settle up payment in exact cents.

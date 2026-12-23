@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 10
+    assert VERSION == 11
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -282,3 +282,44 @@ def test_goal_difference_distribution():
     assert weak['most_likely_margin'] < 0
     with pytest.raises(ValueError):
         goal_difference_distribution([])
+
+
+def test_total_goals_distribution():
+    from app import total_goals_distribution
+    # Hand built matrix: 3-0 half the time, 1-1 a quarter, 0-2 a quarter.
+    # Totals are 3, 2, and 2, so 2 goals carries half the chance.
+    m = [[0.0] * 8 for _ in range(8)]
+    m[3][0] = 0.5; m[1][1] = 0.25; m[0][2] = 0.25
+    g = total_goals_distribution(m)
+    assert g['distribution_pct'] == {'0': 0.0, '1': 0.0, '2': 50.0,
+                                     '3': 50.0, '4': 0.0, '5_plus': 0.0}
+    # Expected total: 0.5*3 + 0.5*2 = 2.5.
+    assert g['expected_total_goals'] == 2.5
+    assert g['most_likely_total'] in (2, 3)
+    assert g['most_likely_total_pct'] == 50.0
+    assert g['low_scoring_0_or_1_pct'] == 0.0
+    assert g['high_scoring_4_plus_pct'] == 0.0
+    # Certain 0-0 pins the zero bucket.
+    zero = [[0.0] * 8 for _ in range(8)]; zero[0][0] = 1.0
+    gz = total_goals_distribution(zero)
+    assert gz['distribution_pct']['0'] == 100.0
+    assert gz['expected_total_goals'] == 0.0
+    assert gz['low_scoring_0_or_1_pct'] == 100.0
+    # Real prediction: buckets add to exactly 100, the 0 and 1
+    # buckets rebuild the low scoring share, over 2.5 rebuilds from
+    # the 3, 4, and 5 plus buckets, and the expected total tracks
+    # the expected goals sum (small gap allowed for the matrix
+    # stopping at 7 goals a side and the Dixon-Coles shift).
+    r = predict('Arsenal', 'Manchester United')
+    g = r['total_goals']; d = g['distribution_pct']
+    assert round(sum(d.values()), 1) == 100.0
+    assert abs(d['0'] + d['1'] - g['low_scoring_0_or_1_pct']) <= 0.11
+    assert abs(d['3'] + d['4'] + d['5_plus']
+               - r['markets']['over_2_5_goals_pct']) <= 0.11
+    assert abs(d['4'] + d['5_plus'] - g['high_scoring_4_plus_pct']) <= 0.11
+    assert abs(g['expected_total_goals']
+               - (r['home_xg'] + r['away_xg'])) <= 0.15
+    assert g['most_likely_total'] == 3
+    assert 'expected' in g['label'] and 'most likely total' in g['label']
+    with pytest.raises(ValueError):
+        total_goals_distribution([])

@@ -302,3 +302,43 @@ def test_bedtime_regularity_midnight_and_too_few():
     assert few['timed_nights']==2 and few['nights_without_times']==1
     assert few['typical_bedtime'] is None and few['verdict'] is None
     assert analyze_log([])['bedtime_regularity']['verdict'] is None
+
+def test_core_sleep_window_shared_stretch():
+    from app import analyze_log
+    # Windows 10:30 PM to 6:30 AM, 11 PM to 7 AM and 10:45 PM to
+    # 6:15 AM share 11 PM to 6:15 AM, which is 435 minutes and
+    # 92.6 percent of the average 7.83 hour window.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':8,'bedtime':b,'wake_time':w}
+          for i,(b,w) in enumerate([('22:30','06:30'),('23:00','07:00'),
+                                    ('22:45','06:15')])]
+    core=analyze_log(rows)['core_sleep_window']
+    assert core['core_start']=='11:00 PM' and core['core_end']=='6:15 AM'
+    assert core['core_minutes']==435 and core['core_hours']==7.25
+    assert core['average_window_hours']==7.83
+    assert core['percent_of_average']==92.6
+    assert core['verdict']=='Very consistent window'
+    assert 'not a medical measure' in core['note']
+
+def test_core_sleep_window_midnight_no_overlap_and_too_few():
+    from app import analyze_log
+    # Bedtimes either side of midnight still intersect correctly:
+    # the latest bedtime is 12:10 AM and the earliest wake is
+    # 6:55 AM, a 405 minute core that crosses no wrap error.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':7,'bedtime':b,'wake_time':w}
+          for i,(b,w) in enumerate([('23:50','07:00'),('00:10','07:10'),
+                                    ('23:55','06:55')])]
+    core=analyze_log(rows)['core_sleep_window']
+    assert core['core_start']=='12:10 AM' and core['core_end']=='6:55 AM'
+    assert core['core_minutes']==405 and core['core_hours']==6.75
+    # Windows that never overlap give a zero core, not a negative one.
+    disjoint=[{'date':f'2026-12-{14+i:02d}','hours':3,'bedtime':b,'wake_time':w}
+              for i,(b,w) in enumerate([('20:00','23:00'),('01:00','09:00'),
+                                        ('22:00','06:00')])]
+    core=analyze_log(disjoint)['core_sleep_window']
+    assert core['core_minutes']==0 and core['core_start'] is None
+    assert core['verdict']=='No shared core window'
+    # Too few timed nights gives no verdict, and untimed rows count.
+    few=analyze_log(rows[:2]+[{'date':'2026-12-20','hours':8}])['core_sleep_window']
+    assert few['timed_nights']==2 and few['nights_without_times']==1
+    assert few['core_minutes'] is None and few['verdict'] is None
+    assert analyze_log([])['core_sleep_window']['verdict'] is None

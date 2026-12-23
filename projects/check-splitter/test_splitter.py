@@ -323,3 +323,57 @@ def test_whole_dollar_shares_ties_and_small_shares():
     assert [p['whole_dollar_total'] for p in wd['per_person']]==[21,0]
     assert wd['rounded_total']==21.0 and wd['rounding_difference']==0.0
     assert wd['reconciles'] is True
+
+def test_cash_breakdown_fewest_pieces_exact_cents():
+    # Alex owes 26.56 and Sam owes 20.24 on the usual check. Greedy
+    # largest first gives the fewest US bills and coins, and each
+    # breakdown must add back up to its payment to the exact cent.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko','tax':4.80,
+      'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Fries','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']}]})
+    cb=result['cash_breakdown']
+    alex,sam=cb['payments']
+    assert (alex['from'],alex['amount'])==('Alex',26.56)
+    assert [(p['denomination'],p['count']) for p in alex['pieces']]==[
+        ('$20 bill',1),('$5 bill',1),('$1 bill',1),
+        ('quarter',2),('nickel',1),('penny',1)]
+    assert alex['total_pieces']==7 and alex['reconciles'] is True
+    assert [(p['denomination'],p['count']) for p in sam['pieces']]==[
+        ('$20 bill',1),('dime',2),('penny',4)]
+    for payment in cb['payments']:
+        assert sum(round(p['subtotal']*100) for p in payment['pieces'])==(
+            round(payment['amount']*100))
+    assert cb['total_cash_moved']==46.80 and cb['total_pieces']==14
+    assert {p['denomination']:p['count'] for p in cb['combined_pieces']}=={
+        '$20 bill':2,'$5 bill':1,'$1 bill':1,'quarter':2,
+        'dime':2,'nickel':1,'penny':5}
+    # Readout only: payments and totals do not move.
+    assert result['payments']==[{'from':'Alex','to':'Niko','amount':26.56},
+                                {'from':'Sam','to':'Niko','amount':20.24}]
+
+def test_cash_breakdown_penny_exact_bill_and_nothing_owed():
+    # A one cent payment is a single penny, and an exact twenty is a
+    # single bill, with no smaller pieces invented.
+    penny=split_bill({'people':['A','B'],'payer':'A','tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':20,'shared_by':['A']},
+               {'name':'y','price':0.01,'shared_by':['B']}]})
+    assert penny['cash_breakdown']['payments'][0]['pieces']==[
+        {'denomination':'penny','count':1,'subtotal':0.01}]
+    twenty=split_bill({'people':['A','B'],'payer':'A','tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10,'shared_by':['A']},
+               {'name':'y','price':20,'shared_by':['B']}]})
+    assert twenty['cash_breakdown']['payments'][0]['pieces']==[
+        {'denomination':'$20 bill','count':1,'subtotal':20.0}]
+    assert twenty['cash_breakdown']['total_pieces']==1
+    # When everyone already paid their exact share there is no cash
+    # to move, and the breakdown says so instead of inventing pieces.
+    settled=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'payments_made':{'A':10,'B':10},
+      'items':[{'name':'x','price':10,'shared_by':['A']},
+               {'name':'y','price':10,'shared_by':['B']}]})
+    cb=settled['cash_breakdown']
+    assert cb['payments']==[] and cb['combined_pieces']==[]
+    assert cb['total_cash_moved']==0 and cb['total_pieces']==0

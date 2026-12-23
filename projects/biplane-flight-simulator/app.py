@@ -21,7 +21,11 @@ only raises glide speed and sink rate. Banked turn load factor, turn stall
 speed, turn speed at a 1.3 stall margin, turn radius, turn rate and time for
 a 180 degree turn are educational estimates for a level turn at sea level
 with fixed CLmax and no power limit, so a real steep turn also needs
-throttle to hold height. Landing distance over a 15 m obstacle uses a 1.3 x stall approach and 1.15 x stall touchdown, with the ground roll integrated from braking friction plus aerodynamic drag. It ignores flare float, which adds distance, so treat it as a planning estimate.</p>
+throttle to hold height. Landing distance over a 15 m obstacle uses a 1.3 x stall approach and 1.15 x stall touchdown, with the ground roll integrated from braking friction plus aerodynamic drag. It ignores flare float, which adds distance, so treat it as a planning estimate. Service and absolute ceiling
+estimates fade the excess power climb with altitude as air thins, and stop
+at a 3000 m model cap instead of extrapolating a light model to absurd
+altitudes, because battery, cooling, radio range, visibility, and airspace
+rules bite long before physics does.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

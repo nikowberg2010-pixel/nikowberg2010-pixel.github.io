@@ -250,3 +250,67 @@ def test_landing_estimate_edge_cases():
         analyse(landing_brake_mu=-0.1)
     with pytest.raises(ValueError):
         analyse(landing_brake_mu=2)
+
+
+def test_ceiling_estimate_default_above_model_cap():
+    from physics import ceiling_estimate
+    r = analyse()
+    # Sea level climb in the ceiling model matches the climb readout
+    # in analyse, so the two can never disagree.
+    c = ceiling_estimate(r["mass_kg"], r["thrust_n"])
+    assert c["sea_level_climb_ms"] == r["climb_ms"] == 5.16
+    # The default twin motor setup is still climbing at 3.38 m/s at
+    # the 3000 m cap, so no fake precise ceiling is reported.
+    assert c["service_ceiling_m"] is None
+    assert c["absolute_ceiling_m"] is None
+    assert c["climb_at_ceiling_cap_ms"] == 3.38
+    assert "above the cap" in c["ceiling_verdict"]
+    assert r["service_ceiling_m"] is None
+    assert r["ceiling_model_cap_m"] == 3000.0
+
+
+def test_ceiling_estimate_fades_with_throttle_and_weight():
+    # Less throttle means a lower ceiling inside the cap, and the
+    # absolute ceiling sits above the service ceiling.
+    low = analyse(throttle=0.35)
+    assert low["service_ceiling_m"] == 2196
+    lower = analyse(throttle=0.30)
+    assert lower["service_ceiling_m"] == 987
+    assert lower["absolute_ceiling_m"] == 2804
+    assert lower["absolute_ceiling_m"] > lower["service_ceiling_m"]
+    # Heavy payload pulls the ceiling down into the cap too.
+    heavy = analyse(bottles=8)
+    assert heavy["service_ceiling_m"] == 2764
+    # One motor out still climbs above the cap in this model, but
+    # much more weakly at the cap than both motors.
+    one = analyse(right_running=False)
+    assert one["service_ceiling_m"] is None
+    assert one["climb_at_ceiling_cap_ms"] == 0.73
+    assert one["climb_at_ceiling_cap_ms"] < analyse()["climb_at_ceiling_cap_ms"]
+
+
+def test_ceiling_estimate_edge_cases():
+    import pytest
+    from physics import ceiling_estimate
+    # Barely climbing at sea level: service ceiling is the ground,
+    # absolute ceiling is low but real.
+    weak = ceiling_estimate(3.05, 6.0)
+    assert weak["sea_level_climb_ms"] == 0.09
+    assert weak["service_ceiling_m"] == 0.0
+    assert weak["absolute_ceiling_m"] == 409
+    assert "effectively the ground" in weak["ceiling_verdict"]
+    # No thrust means no climb and no ceiling, not zero metres.
+    dead = ceiling_estimate(3.05, 0.0)
+    assert dead["service_ceiling_m"] is None
+    assert dead["absolute_ceiling_m"] is None
+    assert "cannot climb" in dead["ceiling_verdict"]
+    assert analyse(left_running=False, right_running=False)["service_ceiling_m"] is None
+    # A smaller cap is honoured instead of extrapolating past it.
+    capped = ceiling_estimate(3.05, 8.0, max_altitude_m=500.0)
+    assert capped["service_ceiling_m"] is None
+    assert capped["ceiling_model_cap_m"] == 500.0
+    for args in [(0, 10), (-1, 10), (3.05, -1), (3.05, float("nan"))]:
+        with pytest.raises(ValueError):
+            ceiling_estimate(*args)
+    with pytest.raises(ValueError):
+        ceiling_estimate(3.05, 10, max_altitude_m=0)

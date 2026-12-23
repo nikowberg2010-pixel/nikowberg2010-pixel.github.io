@@ -423,6 +423,50 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.baselineDrift(null).letters === 0 &&
         AW.baselineDrift(['x', null, { minY: 0 }]).medianHeight === null);
 })();
-check('version bumped', AW.version === 11);
+// Letter height trend across a word. Heights around 100 px, so a
+// change in px reads directly as a percent of the median height.
+(function () {
+  const shrinking = AW.letterHeightTrend([120, 110, 100, 90, 80]);
+  check('height trend shrinking named', shrinking.verdict === 'letters shrinking' &&
+        shrinking.letters === 5 && shrinking.medianHeight === 100 &&
+        shrinking.changePerLetterPct === -10 &&
+        shrinking.totalChangePct === -40 &&
+        shrinking.firstHeight === 120 && shrinking.lastHeight === 80 &&
+        /shrinking as you write/.test(shrinking.label) &&
+        /Heuristic/.test(shrinking.label), JSON.stringify(shrinking));
+  const growing = AW.letterHeightTrend([80, 90, 100, 110, 120]
+    .map(h => ({ minY: 200 - h, maxY: 200 })));
+  check('height trend growing from boxes',
+        growing.verdict === 'letters growing' &&
+        growing.totalChangePct === 40 &&
+        /growing as you write/.test(growing.label), JSON.stringify(growing));
+  const steady = AW.letterHeightTrend([100, 102, 99, 101, 100]);
+  check('height trend steady', steady.verdict === 'height steady' &&
+        Math.abs(steady.totalChangePct) < 1, JSON.stringify(steady));
+  // One small letter with no steady trend stays steady, size fit
+  // is the check that names single outliers.
+  const dip = AW.letterHeightTrend([100, 100, 60, 100, 100]);
+  check('height trend single dip not a trend',
+        dip.verdict === 'height steady', JSON.stringify(dip));
+  // Boundary: exactly 30 percent fitted change counts as growing,
+  // just under does not.
+  check('height trend boundaries',
+        AW.letterHeightTrend([85, 95, 105, 115]).verdict ===
+          'letters growing' &&
+        AW.letterHeightTrend([86, 95, 104, 113]).verdict ===
+          'height steady');
+  // Heights scale the reading: double size letters changing twice
+  // as many px give the same percentages.
+  const big = AW.letterHeightTrend([240, 220, 200, 180, 160]);
+  check('height trend scales with height',
+        big.verdict === 'letters shrinking' &&
+        big.totalChangePct === -40 && big.medianHeight === 200,
+        JSON.stringify(big));
+  check('height trend too few safe',
+        AW.letterHeightTrend([120, 100, 80]).verdict === 'too few letters' &&
+        AW.letterHeightTrend(null).letters === 0 &&
+        AW.letterHeightTrend(['x', NaN, null]).medianHeight === null);
+})();
+check('version bumped', AW.version === 12);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

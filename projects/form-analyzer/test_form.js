@@ -345,6 +345,47 @@ check("range consistency too few safe",
       F.rangeConsistency(rangeReps([80, 82])).verdict === "too-few-reps" &&
       F.rangeConsistency(null).avgRangeDeg === null &&
       F.summarizeSet([], 0).rangeConsistency.verdict === "too-few-reps");
-check("form version bumped", F.version === 11);
+// Symmetry trend: gap widening or narrowing across the set.
+function symReps(gaps) {
+  return gaps.map(function (g, i) {
+    return { n: i + 1, score: 90, tempoSec: 2, depthAngle: 85,
+             symmetry: g }; });
+}
+var worseningSym = F.symmetryTrend(symReps([4, 6, 5, 18, 24, 22]));
+check("symmetry trend worsening named", worseningSym.verdict === "worsening" &&
+      worseningSym.firstHalfGapDeg === 5 &&
+      worseningSym.secondHalfGapDeg === 21.3 &&
+      worseningSym.gapChangeDeg === 16.3 &&
+      worseningSym.worstRep === 5 && worseningSym.worstGapDeg === 24 &&
+      worseningSym.repsOverFaultCutoff === 2 &&
+      /one side is taking over/.test(worseningSym.label), worseningSym.label);
+var improvingSym = F.summarizeSet(symReps([24, 22, 6, 4]), 0, "pushup")
+  .symmetryTrend;
+check("symmetry trend improving named", improvingSym.verdict === "improving" &&
+      improvingSym.firstHalfGapDeg === 23 &&
+      improvingSym.secondHalfGapDeg === 5 &&
+      improvingSym.gapChangeDeg === -18, improvingSym.label);
+var holdingSym = F.symmetryTrend(symReps([10, 12, 11, 13]));
+check("symmetry trend holding", holdingSym.verdict === "holding" &&
+      holdingSym.gapChangeDeg === 1, holdingSym.label);
+// Boundaries: a change of exactly 8 degrees counts as worsening,
+// exactly minus 8 as improving.
+check("symmetry trend boundaries",
+      F.symmetryTrend(symReps([10, 10, 18, 18])).verdict === "worsening" &&
+      F.symmetryTrend(symReps([18, 18, 10, 10])).verdict === "improving" &&
+      F.symmetryTrend(symReps([10, 10, 17, 17])).verdict === "holding");
+// Reps without symmetry data are skipped, worst rep still points
+// at the right rep in the full set.
+var gappySym = F.symmetryTrend([
+  { n: 1, score: 90 }, { n: 2, symmetry: 5 }, { n: 3, symmetry: 6 },
+  { n: 4, symmetry: 25 }, { n: 5, symmetry: 26 }]);
+check("symmetry trend skips missing symmetry", gappySym.reps === 4 &&
+      gappySym.worstRep === 5 && gappySym.verdict === "worsening",
+      gappySym.label);
+check("symmetry trend too few safe",
+      F.symmetryTrend(symReps([5, 6, 25])).verdict === "too-few-reps" &&
+      F.symmetryTrend(null).firstHalfGapDeg === null &&
+      F.summarizeSet([], 0).symmetryTrend.verdict === "too-few-reps");
+check("form version bumped", F.version === 12);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

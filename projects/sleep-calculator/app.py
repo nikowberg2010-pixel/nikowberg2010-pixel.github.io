@@ -396,6 +396,76 @@ def _sleep_timing_drift(recent):
             'projected_midpoint_in_7_days':_fmt_minutes(projected),
             'verdict':verdict,'note':note}
 
+def _core_sleep_window(recent):
+    """The part of the night every timed log row shares.
+
+    Regularity stats describe bedtime and wake time separately. This
+    intersects the actual bed to wake windows, so it answers a
+    different question: is there a core stretch that is asleep time
+    on every logged night, and how much of an average night is it?
+    Starts are unwrapped onto a noon to noon timeline, so a bedtime
+    before midnight and one just after it sit minutes apart and the
+    intersection can cross midnight without wrapping errors. That
+    means a bedtime before noon is treated as after midnight, which
+    fits night sleep and not daytime naps. The window is time in
+    bed, not proven time asleep. Needs at least 3 timed nights.
+    Planning summary only, not a medical measure.
+    """
+    starts=[]; ends=[]; untimed=0
+    for r in recent:
+        if not r.get('bedtime') or not r.get('wake_time'):
+            untimed+=1; continue
+        bed=_clock_minutes(r['bedtime']); wake=_clock_minutes(r['wake_time'])
+        duration=(wake-bed)%1440
+        start=bed if bed>=720 else bed+1440
+        starts.append(start); ends.append(start+duration)
+    base={'timed_nights':len(starts),'nights_without_times':untimed}
+    if len(starts)<3:
+        return {**base,'core_start':None,'core_end':None,
+                'core_minutes':None,'core_hours':None,
+                'average_window_hours':None,'percent_of_average':None,
+                'latest_bedtime':None,'earliest_wake_time':None,
+                'verdict':None,
+                'note':'Log bed and wake times for at least 3 nights to '
+                       'see the core window every night shares.'}
+    core_start=max(starts); core_end=min(ends)
+    average_minutes=sum(e-s for s,e in zip(starts,ends))/len(starts)
+    average_hours=round(average_minutes/60,2)
+    if core_end<=core_start:
+        return {**base,'core_start':None,'core_end':None,
+                'core_minutes':0,'core_hours':0.0,
+                'average_window_hours':average_hours,
+                'percent_of_average':0.0,
+                'latest_bedtime':_fmt_minutes(core_start),
+                'earliest_wake_time':_fmt_minutes(core_end),
+                'verdict':'No shared core window',
+                'note':(f'No part of the night is shared by every timed '
+                        f'night: the latest bedtime, {_fmt_minutes(core_start)}, '
+                        f'is at or after the earliest wake time, '
+                        f'{_fmt_minutes(core_end)}. Planning summary only, '
+                        'not a medical measure.')}
+    core_minutes=core_end-core_start
+    percent=round(100*core_minutes/average_minutes,1)
+    if percent>=85: verdict='Very consistent window'
+    elif percent>=70: verdict='Fairly consistent window'
+    elif percent>=50: verdict='Window moves a fair amount'
+    else: verdict='Window moves a lot'
+    note=(f'Every timed night shares {_fmt_minutes(core_start)} to '
+          f'{_fmt_minutes(core_end)}, about {round(core_minutes/60,2)} hours, '
+          f'which is {percent}% of the average {average_hours} hour bed to '
+          'wake window. The shared window is time in bed, not proven time '
+          'asleep, and bedtimes before noon are treated as after midnight. '
+          'Planning summary only, not a medical measure.')
+    return {**base,'core_start':_fmt_minutes(core_start),
+            'core_end':_fmt_minutes(core_end),
+            'core_minutes':core_minutes,
+            'core_hours':round(core_minutes/60,2),
+            'average_window_hours':average_hours,
+            'percent_of_average':percent,
+            'latest_bedtime':_fmt_minutes(core_start),
+            'earliest_wake_time':_fmt_minutes(core_end),
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -429,6 +499,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'social_jetlag':_social_jetlag([]),'wake_regularity':_wake_regularity([]),
                 'bedtime_regularity':_bedtime_regularity([]),
                 'sleep_efficiency':_sleep_efficiency([]),'sleep_timing_drift':_sleep_timing_drift([]),
+                'core_sleep_window':_core_sleep_window([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -450,6 +521,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'bedtime_regularity':_bedtime_regularity(recent),
       'sleep_efficiency':_sleep_efficiency(recent),
       'sleep_timing_drift':_sleep_timing_drift(recent),
+      'core_sleep_window':_core_sleep_window(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -524,6 +596,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.bedtime_regularity&&a.bedtime_regularity.stdev_minutes!==null?`<p>Bedtime regularity: <b>${a.bedtime_regularity.verdict}</b>. Typical bedtime <b>${a.bedtime_regularity.typical_bedtime}</b>, typical swing about <b>${Math.round(a.bedtime_regularity.stdev_minutes)} minutes</b>, earliest ${a.bedtime_regularity.earliest_bedtime} to latest ${a.bedtime_regularity.latest_bedtime} (${a.bedtime_regularity.spread_minutes} minute spread over ${a.bedtime_regularity.timed_nights} timed nights).</p><p class="muted">${a.bedtime_regularity.note}</p>`:`<p class="muted">${a.bedtime_regularity?a.bedtime_regularity.note:''}</p>`}
  ${a.sleep_efficiency&&a.sleep_efficiency.efficiency_percent!==null?`<p>Sleep efficiency: <b>${a.sleep_efficiency.efficiency_percent}%</b> of time in bed asleep (${a.sleep_efficiency.avg_hours_asleep} of ${a.sleep_efficiency.avg_time_in_bed_hours} hours, about ${a.sleep_efficiency.avg_awake_in_bed_minutes} minutes awake in bed a night over ${a.sleep_efficiency.timed_nights} timed nights). ${a.sleep_efficiency.verdict}.</p><p class="muted">${a.sleep_efficiency.note}</p>`:`<p class="muted">${a.sleep_efficiency?a.sleep_efficiency.note:''}</p>`}
  ${a.sleep_timing_drift&&a.sleep_timing_drift.drift_minutes_per_day!==null?`<p>Sleep timing drift: <b>${a.sleep_timing_drift.verdict}</b>, about <b>${Math.abs(a.sleep_timing_drift.drift_minutes_per_day)} minutes a day</b> over ${a.sleep_timing_drift.span_days} days (latest midpoint ${a.sleep_timing_drift.latest_midpoint}, trend extended a week sits near ${a.sleep_timing_drift.projected_midpoint_in_7_days}).</p><p class="muted">${a.sleep_timing_drift.note}</p>`:`<p class="muted">${a.sleep_timing_drift?a.sleep_timing_drift.note:''}</p>`}
+ ${a.core_sleep_window&&a.core_sleep_window.core_minutes?`<p>Core sleep window: <b>${a.core_sleep_window.verdict}</b>. Every timed night shares <b>${a.core_sleep_window.core_start} to ${a.core_sleep_window.core_end}</b>, about <b>${a.core_sleep_window.core_hours} hours</b> (${a.core_sleep_window.percent_of_average}% of the average ${a.core_sleep_window.average_window_hours} hour window over ${a.core_sleep_window.timed_nights} timed nights).</p><p class="muted">${a.core_sleep_window.note}</p>`:`<p class="muted">${a.core_sleep_window?a.core_sleep_window.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 lift curve slope"
+VERSION = "2026-12-23 minimum sink angle"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -392,6 +392,67 @@ def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
     best["note"]="Best glide angle from a 0 to 20 degree sweep in half degree steps, same coefficients as simulate."
     return best
 
+def min_sink_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
+    """Sweep angle for the slowest descent, which is not best glide.
+
+    Best glide maximises lift to drag and goes farthest. Minimum
+    sink maximises cl to the 3/2 power over cd, because at a fixed
+    weight a higher cl means the wing can fly slower while lift
+    still equals weight, and sink rate scales with cd over
+    cl to the 3/2. So the minimum sink angle is higher and slower
+    than best glide: it stays up longest but covers less ground.
+    That is the angle for circling in weak lift or stretching time
+    aloft, while best glide is the angle for reaching a field.
+    Speed, scale, and altitude are accepted to match best_angle,
+    but the winning angle depends only on the coefficients, since
+    the comparison holds lift equal to weight and lets speed
+    adjust. Shapes that make no positive lift report None instead
+    of a fake optimum. Educational estimate, same coefficients as
+    simulate, no wind and no turning sink penalty.
+    """
+    if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
+    best = None
+    glide = None
+    angle = 0.0
+    while angle <= 20.0:
+        r = simulate(shape, speed_kmh, angle, scale, altitude_m)
+        cl, cd = r["cl"], r["cd"]
+        if cl > 0 and cd > 0:
+            power_factor = cl ** 1.5 / cd
+            if best is None or power_factor > best["_power_factor"]:
+                best = {"shape": shape, "angle_deg": round(angle, 2),
+                        "cl": cl, "cd": cd,
+                        "lift_drag_ratio": r["lift_drag_ratio"],
+                        "stall_margin_deg": r["stall_margin_deg"],
+                        "_power_factor": power_factor}
+            if glide is None or cl / cd > glide["_ld"]:
+                glide = {"angle_deg": round(angle, 2), "cl": cl, "cd": cd,
+                         "_ld": cl / cd,
+                         "_power_factor": power_factor}
+        angle += 0.25
+    if best is None:
+        return {"shape": shape, "angle_deg": None,
+                "note": "This shape makes no positive lift in this model, so it has no minimum sink angle."}
+    # Sink rate scales with 1 over the power factor, and speed at
+    # fixed weight scales with 1 over sqrt(cl), so both ratios
+    # against best glide come straight from the coefficients.
+    sink_ratio = glide["_power_factor"] / best["_power_factor"]
+    best["min_sink_power_factor"] = round(best.pop("_power_factor"), 2)
+    best["best_glide_angle_deg"] = glide["angle_deg"]
+    best["speed_ratio_vs_best_glide"] = round(
+        math.sqrt(glide["cl"] / best["cl"]), 2)
+    best["sink_rate_ratio_vs_best_glide"] = round(sink_ratio, 3)
+    best["time_aloft_gain_pct_vs_best_glide"] = round(
+        100 * (1 / sink_ratio - 1), 1)
+    best["range_change_pct_vs_best_glide"] = round(
+        100 * (best["lift_drag_ratio"] / glide["_ld"] - 1), 1)
+    best["note"] = ("Minimum sink angle from a 0 to 20 degree sweep in "
+                    "quarter degree steps, maximising cl to the 3/2 over cd "
+                    "at fixed weight, so speed adjusts and the angle "
+                    "does not depend on the speed slider. It stays up "
+                    "longest, best glide goes farthest.")
+    return best
+
 HTML = r"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
 <title>Virtual Wind Tunnel</title><style>
 body{margin:0;font-family:Arial,sans-serif;background:#0b1220;color:#eef4ff}header{padding:20px;background:#101c33}
@@ -411,8 +472,8 @@ canvas{width:100%;background:linear-gradient(#10294d,#0a1830);border-radius:12px
 <label>Angle of attack <span id=angleVal></span> degrees</label><input id=angle type=range min=-10 max=30 value=6>
 <label>Object scale <span id=scaleVal></span>x</label><input id=scale type=range min=0.4 max=2 step=0.1 value=1>
 <label>Altitude <span id=altVal></span> m</label><input id=altitude type=range min=0 max=10000 step=250 value=0>
-<button onclick=run()>Run wind tunnel</button> <button onclick=downloadCsv()>Export CSV</button> <button onclick=bestAngle()>Find best glide angle</button>
-<p id=warning class=muted></p><p id=bestOut class=muted></p></section>
+<button onclick=run()>Run wind tunnel</button> <button onclick=downloadCsv()>Export CSV</button> <button onclick=bestAngle()>Find best glide angle</button> <button onclick=minSink()>Find minimum sink angle</button>
+<p id=warning class=muted></p><p id=bestOut class=muted></p><p id=minSinkOut class=muted></p></section>
 <section class=card><canvas id=view width=820 height=430></canvas><div class=stats id=stats></div></section>
 </div></main><script>
 let result=null;
@@ -425,6 +486,8 @@ warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();
 bestOut.textContent=r.error?r.error:(r.angle_deg===null?r.note:'Best glide angle: '+r.angle_deg+' degrees, lift to drag '+r.lift_drag_ratio+' (lift '+r.lift_n+' N, drag '+r.drag_n+' N). Try setting the angle slider there.');}
+async function minSink(){const v=vals();const r=await(await fetch('/api/min-sink-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();
+minSinkOut.textContent=r.error?r.error:(r.angle_deg===null?r.note:'Minimum sink angle: '+r.angle_deg+' degrees, lift to drag '+r.lift_drag_ratio+', about '+r.time_aloft_gain_pct_vs_best_glide+'% longer aloft than best glide ('+r.best_glide_angle_deg+' degrees) but '+Math.abs(r.range_change_pct_vs_best_glide)+'% less range. Best glide goes farthest, minimum sink stays up longest.');}
 function drawShape(ctx){const s=shapeEl.value,a=+angleEl.value*Math.PI/180;ctx.save();ctx.translate(410,215);ctx.rotate(-a);ctx.fillStyle='#d7e6ff';ctx.strokeStyle='#f5c518';ctx.lineWidth=3;
 if(s==='sphere'){ctx.beginPath();ctx.arc(0,0,70,0,7);ctx.fill()}
 else if(s==='cylinder'){ctx.fillRect(-45,-95,90,190)}
@@ -482,6 +545,15 @@ def api_best_angle():
     try:
         return jsonify(best_angle(b.get("shape", "airfoil"), b.get("speed_kmh", 180),
                                   b.get("scale", 1), b.get("altitude_m", 0)))
+    except (TypeError, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
+
+@app.post("/api/min-sink-angle")
+def api_min_sink_angle():
+    b = request.get_json(force=True)
+    try:
+        return jsonify(min_sink_angle(b.get("shape", "airfoil"), b.get("speed_kmh", 180),
+                                      b.get("scale", 1), b.get("altitude_m", 0)))
     except (TypeError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
 

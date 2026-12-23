@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=10
+VERSION=11
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -241,6 +241,52 @@ def goal_difference_distribution(matrix):
   "most_likely_margin_pct":pct(margins[best_margin]),
   "decided_by_one_or_drawn_pct":pct(tight),
   "label":f"Goal difference: expected margin {round(expected,2):+.2f} goals for the home side, most likely margin is {margin_name} at {pct(margins[best_margin])} percent. Home by 3 or more {dist['home_by_3_plus']} percent, away by 3 or more {dist['away_by_3_plus']} percent, and {pct(tight)} percent of the chance sits in a draw or a one goal game."}
+def total_goals_distribution(matrix):
+ """Full distribution of total goals in the match, from the matrix.
+
+ Over and under 2.5 goals is already a market above, but one line
+ hides the shape: two matches can share an over 2.5 chance while
+ one is mostly 2 or 3 goal games and the other swings between 0
+ and 5. This buckets every scoreline by home plus away goals (0,
+ 1, 2, 3, 4, and 5 or more), and reports the expected total, the
+ single most likely total, and the low scoring (0 or 1 goal) and
+ high scoring (4 or more) shares. First goal timing and clean
+ sheet chances already exist elsewhere in this model, so this is
+ the remaining shape readout. Read off the same Dixon-Coles
+ corrected matrix as the other markets, before the logistic
+ blend, and the matrix stops at 7 goals a side, so the 5 or more
+ bucket is slightly understated for very open matches. Bucket
+ percentages are adjusted on the largest bucket so they add to
+ exactly 100. No accuracy claim, not betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ keys=('0','1','2','3','4','5_plus')
+ raw={k:0.0 for k in keys}
+ totals={}
+ expected=0.0
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   total=i+j
+   totals[total]=totals.get(total,0.0)+v
+   expected+=total*v
+   raw['5_plus' if total>=5 else str(total)]+=v
+ pct=lambda v: round(v*100,1)
+ dist={k:pct(raw[k]) for k in keys}
+ biggest=max(keys,key=lambda k: raw[k])
+ dist[biggest]=round(dist[biggest]+100.0-sum(dist.values()),1)
+ best_total=max(totals,key=lambda t: totals[t])
+ # For totals under 5 the bucket is the exact total, so report the
+ # bucket percentage and the label matches the distribution.
+ best_pct=dist[str(best_total)] if best_total<5 else pct(totals[best_total])
+ low=raw['0']+raw['1']; high=raw['4']+raw['5_plus']
+ return {"distribution_pct":dist,
+  "expected_total_goals":round(expected,2),
+  "most_likely_total":best_total,
+  "most_likely_total_pct":best_pct,
+  "low_scoring_0_or_1_pct":pct(low),
+  "high_scoring_4_plus_pct":pct(high),
+  "label":f"Total goals: expected {round(expected,2):.2f} goals in the match, most likely total is {best_total} at {best_pct} percent. Low scoring (0 or 1 goal) {pct(low)} percent, 5 or more goals {dist['5_plus']} percent, and 4 or more goals {pct(high)} percent."}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -278,7 +324,8 @@ def predict(home,away):
  "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),
  "home_advantage":home_advantage_sensitivity(home,away),"goal_timing":goal_timing(xg_h,xg_a),
  "half_time_full_time":half_time_full_time(xg_h,xg_a),
- "goal_difference":goal_difference_distribution(matrix),"home_features":h,"away_features":a,
+ "goal_difference":goal_difference_distribution(matrix),
+ "total_goals":total_goals_distribution(matrix),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -326,6 +373,7 @@ def home():
   <div class=xg>Goal timing: {p['goal_timing']['label']}</div>
   <div class=xg>Half time to full time: {p['half_time_full_time']['label']}</div>
   <div class=xg>{p['goal_difference']['label']}</div>
+  <div class=xg>{p['total_goals']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

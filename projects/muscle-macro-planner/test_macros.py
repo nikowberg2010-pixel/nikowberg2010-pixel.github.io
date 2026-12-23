@@ -297,3 +297,57 @@ def test_rate_assessment_cut_and_maintenance():
     assert same['sensible_range_lb_week'] is None
     assert same['position'] is None
     assert same['percent_body_weight_per_week']==0.0
+
+def test_activity_sensitivity_prices_every_level():
+    # Default athlete plan is 3349 calories. One activity level down
+    # the same plan is 3081 calories and one up it is 3609, with
+    # protein and fat held fixed and carbs absorbing the difference,
+    # so the one step swing of 268 calories is the size of the
+    # activity guess.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete',
+                 'gain_rate_lb_week':0.35,'meals':4})
+    sens=result['activity_sensitivity']
+    assert sens['chosen_activity']=='athlete'
+    assert [level['activity'] for level in sens['levels']]==[
+        'sedentary','light','moderate','athlete','very_active']
+    assert [level['calories'] for level in sens['levels']]==[
+        2549,2821,3081,3349,3609]
+    assert [level['maintenance_calories'] for level in sens['levels']]==[
+        2379,2643,2907,3172,3436]
+    chosen=[level for level in sens['levels'] if level['is_chosen']]
+    assert len(chosen)==1 and chosen[0]['calories']==result['calories']
+    assert chosen[0]['carbs_g']==result['carbs_g']
+    assert chosen[0]['delta_vs_current_plan']==0
+    assert sens['one_step_down']['activity']=='moderate'
+    assert sens['one_step_down']['delta_vs_current_plan']==-268
+    assert sens['one_step_up']['activity']=='very_active'
+    assert sens['one_step_up']['delta_vs_current_plan']==260
+    assert sens['one_step_swing_calories']==268
+    # Every level reconciles with protein and fat held fixed.
+    for level in sens['levels']:
+        assert (result['protein_g']*4+result['fat_g']*9
+                +level['carbs_g']*4)==level['calories']
+    assert 'not medical advice' in sens['note']
+
+def test_activity_sensitivity_edges_and_cut():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+          'height_in':70,'meals':4}
+    # The end levels have only one neighbour, never a fake one.
+    low=plan({**base,'activity':'sedentary'})['activity_sensitivity']
+    assert low['one_step_down'] is None
+    assert low['one_step_up']['activity']=='light'
+    assert low['one_step_swing_calories']==268
+    high=plan({**base,'activity':'very_active'})['activity_sensitivity']
+    assert high['one_step_up'] is None
+    assert high['one_step_down']['activity']=='athlete'
+    assert high['one_step_swing_calories']==264
+    # A cut keeps the same deficit at every level, so calories still
+    # rise with activity and the chosen level still matches the plan.
+    cut=plan({**base,'target_lb':150,'activity':'moderate'})
+    sens=cut['activity_sensitivity']
+    calories=[level['calories'] for level in sens['levels']]
+    assert calories==sorted(calories) and len(set(calories))==5
+    chosen=[level for level in sens['levels'] if level['is_chosen']][0]
+    assert chosen['calories']==cut['calories']
+    assert sens['one_step_swing_calories']>0

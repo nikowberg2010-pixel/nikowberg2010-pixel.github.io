@@ -6,7 +6,10 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (payload fraction): flight computer now
+<!-- Changelog 2026-12-23 (stability margin): flight computer now
+     estimates static stability margin in calibers from center of
+     gravity versus center of pressure, at liftoff and at burnout.
+     Changelog 2026-12-23 (payload fraction): flight computer now
      shows payload (nose section) mass as a share of liftoff mass,
      with a verdict against the few percent real orbital rockets manage.
      Changelog 2026-12-23 (aerodynamic heating): flight computer now
@@ -387,6 +390,7 @@
           <div class="bigNum"><small>EST. BURNOUT SPEED</small><b id="stBurnoutSpeed">0 m/s</b></div>
           <div class="bigNum"><small>PROPELLANT</small><b id="stPropFrac">0%</b></div>
           <div class="bigNum"><small>PAYLOAD (NOSE)</small><b id="stPayloadFrac">0%</b></div>
+          <div class="bigNum"><small>STABILITY MARGIN</small><b id="stStabMargin">0 cal</b></div>
           <div class="bigNum"><small>EST. LANDING</small><b id="stLanding">0 m/s</b></div>
           <div class="bigNum"><small>EST. MAX-Q</small><b id="stMaxQ">0 kPa</b></div>
           <div class="bigNum"><small>EST. PEAK MACH</small><b id="stPeakMach">0</b></div>
@@ -511,6 +515,19 @@ function peakGLoadVerdict(peakG){
   if (peakG < 5) return "heavy g at burnout, crew would feel every bit of it";
   return "crushing g at burnout, real rockets throttle down to avoid this";
 }
+function stabilityMarginVerdict(cal){
+  /* Static margin in calibers, meaning body diameters between the
+     center of gravity and the center of pressure. Model rocket
+     practice aims for roughly 1 to 2 calibers with the center of
+     pressure behind the center of gravity. Under 1 is marginal in
+     gusts, negative means the air pushes the nose around instead of
+     straightening the rocket, and far over 2 weathercocks hard into
+     any wind instead of flying where it was pointed. */
+  if (cal < 0) return "unstable, center of pressure ahead of center of gravity, she will try to flip end over end";
+  if (cal < 1) return "marginal, less than one caliber of margin, gusts can overpower the fins";
+  if (cal <= 2) return "stable, in the one to two caliber range model rockets aim for";
+  return "overstable, more than two calibers, she will weathercock hard into the wind";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -545,12 +562,46 @@ function derive(c){
      flight. Drag is ignored, so this is a slight overestimate. */
   var burnoutTwr = dry > 0 ? eng.thrust / (dry * G) : 0;
   var peakG = burnoutTwr;
+  /* Static stability margin estimate, in calibers. The stability
+     score says how steady the game feels, but real rockets are judged
+     by where the center of gravity sits versus the center of
+     pressure, the point where air forces effectively push. Pressure
+     center behind gravity center means air straightens the rocket,
+     and the gap measured in body diameters is the margin. This is a
+     game scale component estimate, not a Barrowman calculation:
+     part masses sit at assumed positions along the body (fractions
+     from nose to base, fuel tank center aft of middle), and the
+     pressure center weights nose, body and fin normal force
+     contributions, with bigger fins pulling it strongly aft and a
+     blunt capsule nose pushing it forward. Margin is reported at
+     liftoff and at burnout because burning fuel moves the gravity
+     center, and the verdict judges whichever is smaller. */
+  var noseCn = {pointed:2, rounded:2.5, capsule:3.5, spike:1.5}[c.nose];
+  var finCn = {none:0, small:14, delta:34, grid:20}[c.fins];
+  var cpFrac = (noseCn * 0.10 + 1 * 0.50 + finCn * 0.92) / (noseCn + 1 + finCn);
+  function cgFrac(fuel){
+    var parts = [[payloadKg, 0.08], [body.mass * mat.mult, 0.50],
+                 [fuel, 0.65], [eng.mass, 0.95], [fins.mass, 0.92],
+                 [ctl.mass, 0.85], [c.chute ? 90 : 0, 0.25]];
+    var total = 0, moment = 0;
+    parts.forEach(function(part){ total += part[0]; moment += part[0] * part[1]; });
+    return total > 0 ? moment / total : 0.5;
+  }
+  var cgLiftoffFrac = cgFrac(fuelKg);
+  var cgBurnoutFrac = cgFrac(0);
+  var stabilityMarginCal = (cpFrac - cgLiftoffFrac) * body.len / body.d;
+  var stabilityMarginBurnoutCal = (cpFrac - cgBurnoutFrac) * body.len / body.d;
   return {nose:nose,body:body,mat:mat,eng:eng,fins:fins,ctl:ctl,dry:dry,fuelKg:fuelKg,wet:wet,
           cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime,
           propellantFraction:propellantFraction,massRatio:massRatio,
           payloadKg:payloadKg,payloadFraction:payloadFraction,
           payloadVerdict:payloadFractionVerdict(payloadFraction),
           burnoutTwr:burnoutTwr,peakG:peakG,peakGVerdict:peakGLoadVerdict(peakG),
+          cgFromNosePct:cgLiftoffFrac*100,cpFromNosePct:cpFrac*100,
+          stabilityMarginCal:stabilityMarginCal,
+          stabilityMarginBurnoutCal:stabilityMarginBurnoutCal,
+          stabilityMarginVerdict:stabilityMarginVerdict(
+            Math.min(stabilityMarginCal, stabilityMarginBurnoutCal)),
           propellantVerdict:propellantFractionVerdict(propellantFraction),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
@@ -650,6 +701,10 @@ function estimateFlight(c){
           payloadKg:d.payloadKg, payloadFraction:d.payloadFraction,
           payloadVerdict:d.payloadVerdict,
           burnoutTwr:d.burnoutTwr, peakG:d.peakG, peakGVerdict:d.peakGVerdict,
+          cgFromNosePct:d.cgFromNosePct, cpFromNosePct:d.cpFromNosePct,
+          stabilityMarginCal:d.stabilityMarginCal,
+          stabilityMarginBurnoutCal:d.stabilityMarginBurnoutCal,
+          stabilityMarginVerdict:d.stabilityMarginVerdict,
           burnTime:d.burnTime,
           peakMach:peakMach, peakMachAlt:peakMachAlt, machOneAlt:machOneAlt,
           peakHeatC:peakHeatC, peakHeatAlt:peakHeatAlt,
@@ -720,6 +775,13 @@ function refreshStats(){
     d.stab < 38 ? "Very unstable. Expect flips, loops, and fireworks." :
     d.stab < 58 ? "Wobbly. You will need to steer to keep her straight." :
     d.stab > 82 ? "Rock solid. Point and go." : "Steady with a little character.";
+  document.getElementById("stStabMargin").textContent = d.stabilityMarginCal.toFixed(1) + " cal";
+  document.getElementById("nStab").textContent += " Static margin estimate is " +
+    d.stabilityMarginCal.toFixed(1) + " calibers at liftoff and " +
+    d.stabilityMarginBurnoutCal.toFixed(1) + " at burnout, center of pressure about " +
+    Math.round(d.cpFromNosePct) + "% of the length from the nose versus center of gravity about " +
+    Math.round(d.cgFromNosePct) + "%, " + d.stabilityMarginVerdict +
+    ". Game scale component estimate, not a Barrowman calculation.";
   document.getElementById("stDrag").textContent = "Cd " + d.cd.toFixed(2);
   meter("mDrag", d.cd/0.85*100, d.cd>0.6 ? "bad" : d.cd>0.42 ? "warn" : "good");
   document.getElementById("nDrag").textContent =
@@ -785,6 +847,8 @@ function refreshStats(){
   if (d.peakG >= 5 && d.twr >= 1) w.push({cls:"", txt:"<b>Peak g at burnout:</b> " + d.peakG.toFixed(1) + " g right before the engine stops, " + d.peakGVerdict + ". A gentler engine or a heavier, sturdier build lowers it. Throttling down late in the burn is how real rockets cap it, and a solid motor cannot."});
   if (d.twr >= 1 && flightEst.peakMach >= 0.85 && flightEst.peakMach < 1.15) w.push({cls:"", txt:"<b>Transonic peak:</b> top speed sits near Mach 1, where drag rises sharply and buffeting shakes the airframe. A bit more thrust punches through it, a bit less stays comfortably subsonic."});
   if (d.twr >= 1 && flightEst.peakHeatC !== null && flightEst.peakHeatC >= 300) w.push({cls:"", txt:"<b>Nose heating:</b> peak stagnation temperature near " + Math.round(flightEst.peakHeatC) + " °C at " + fmtAlt(flightEst.peakHeatAlt) + ". Supersonic air piles up on the nose and heats it fast, so real rockets use heat resistant skin there. A gentler engine or a draggier nose keeps the peak Mach and the heat down."});
+  if (Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal) < 0) w.push({cls:"bad", txt:"<b>Negative stability margin:</b> estimated center of pressure sits ahead of the center of gravity (" + d.stabilityMarginCal.toFixed(1) + " calibers at liftoff), so air forces flip her instead of straightening her. Bigger fins pull the pressure center aft, and a heavier nose pulls the gravity center forward."});
+  else if (Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal) < 1) w.push({cls:"", txt:"<b>Marginal stability margin:</b> only about " + Math.min(d.stabilityMarginCal, d.stabilityMarginBurnoutCal).toFixed(1) + " calibers between center of gravity and center of pressure. Model rockets aim for 1 to 2, so bigger fins or a heavier nose would steady her."});
   if (d.payloadFraction > 0.12) w.push({cls:"", txt:"<b>Payload heavy:</b> the nose section is " + Math.round(d.payloadFraction * 100) + "% of liftoff mass. Real orbital payloads are only a few percent. A lighter nose or material, or more fuel in a bigger tank, brings the share down."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});

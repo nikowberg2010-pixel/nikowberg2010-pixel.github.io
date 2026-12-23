@@ -299,3 +299,46 @@ def test_lift_curve_slope():
     c=app.test_client()
     api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':20}).get_json()
     assert api['lift_curve_slope_per_deg']==-0.06 and 'slope' in api['note'].lower()
+
+def test_minimum_sink_angle():
+    import pytest
+    from app import min_sink_angle, best_angle
+    # Minimum sink is a higher, slower angle than best glide: the
+    # airfoil stays up longest near 8.25 degrees, well past its
+    # roughly 4.5 degree best glide angle, at about 76 percent of
+    # the best glide speed for the same weight.
+    r=min_sink_angle('airfoil',180)
+    assert r['angle_deg']==8.25 and r['angle_deg']>best_angle('airfoil',180)['angle_deg']
+    assert r['cl']==0.905 and r['lift_drag_ratio']==18.53
+    assert r['speed_ratio_vs_best_glide']==0.76
+    assert r['sink_rate_ratio_vs_best_glide']==0.881
+    assert r['time_aloft_gain_pct_vs_best_glide']==13.5
+    assert r['range_change_pct_vs_best_glide']==-13.9
+    assert r['stall_margin_deg']==6.8
+    # The jet minimum sink angle is higher still, 12.25 degrees,
+    # and still clear of its 18 degree stall angle.
+    jet=min_sink_angle('jet',500)
+    assert jet['angle_deg']==12.25 and jet['stall_margin_deg']==5.8
+    assert jet['time_aloft_gain_pct_vs_best_glide']==16.0
+    # At fixed weight speed adjusts, so the winning angle does not
+    # depend on the speed slider, scale, or altitude.
+    assert min_sink_angle('airfoil',60)['angle_deg']==8.25
+    assert min_sink_angle('airfoil',600,scale=2.0,altitude_m=5000)['angle_deg']==8.25
+    # Shapes with no positive lift report no angle, not a fake one.
+    for shape in ('sphere','cylinder','box','car'):
+        out=min_sink_angle(shape,180)
+        assert out['angle_deg'] is None and 'no positive lift' in out['note']
+    with pytest.raises(ValueError):
+        min_sink_angle('blimp',180)
+    with pytest.raises(ValueError):
+        min_sink_angle('airfoil',float('nan'))
+    # API carries it, and the page offers the button.
+    c=app.test_client()
+    api=c.post('/api/min-sink-angle',json={'shape':'airfoil','speed_kmh':180}).get_json()
+    assert api['angle_deg']==8.25 and 'minimum sink' in api['note'].lower()
+    assert b'Find minimum sink angle' in c.get('/').data
+    # Standalone page has the self contained JS version and readout.
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function minSinkAngle(obj,spKmh)' in html
+    assert 'Minimum sink angle:' in html and '__wtMinSink' in html
