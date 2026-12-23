@@ -15,7 +15,7 @@ SHAPES = {
 }
 
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
-    if shape not in SHAPES: shape = "airfoil"
+    if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
     speed = max(1.0, min(1200.0, float(speed_kmh))) / 3.6
     angle = max(-20.0, min(30.0, float(angle)))
@@ -27,14 +27,18 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     q = 0.5 * rho * speed * speed
     alpha = math.radians(angle)
     if shape == "airfoil":
-        cl = 2 * math.pi * alpha if angle <= 15 else max(0.2, 1.65 - 0.06 * (angle - 15))
-        cd = cfg["cd0"] + 0.045 * cl * cl + (0.02 * max(0, angle - 15) ** 1.5)
+        # Stall is symmetric: past 15 degrees either way, lift falls.
+        cl = 2 * math.pi * alpha if abs(angle) <= 15 else math.copysign(max(0.2, 1.65 - 0.06 * (abs(angle) - 15)), angle)
+        cd = cfg["cd0"] + 0.045 * cl * cl + (0.02 * max(0, abs(angle) - 15) ** 1.5)
     elif shape == "jet":
-        cl = 0.08 * angle if angle <= 18 else max(0.3, 1.44 - 0.05 * (angle - 18))
-        cd = cfg["cd0"] + 0.08 * cl * cl
+        cl = 0.08 * angle if abs(angle) <= 18 else math.copysign(max(0.3, 1.44 - 0.05 * (abs(angle) - 18)), angle)
+        cd = cfg["cd0"] + 0.08 * cl * cl + 0.012 * max(0, abs(angle) - 18) ** 1.5
     elif shape == "car":
         cl = -0.02 * angle
         cd = cfg["cd0"] * (1 + 0.01 * abs(angle))
+    elif shape == "sphere":
+        cl = 0.0
+        cd = cfg["cd0"]  # a sphere looks the same from every angle
     else:
         cl = 0.0
         cd = cfg["cd0"] * (1 + 0.005 * abs(angle))
@@ -50,7 +54,7 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         "drag_n": round(drag, 1), "lift_n": round(lift, 1),
         "drag_kgf": round(drag / 9.81, 1), "lift_kgf": round(lift / 9.81, 1),
         "reynolds": int(reynolds),
-        "stall_warning": bool(shape in ("airfoil", "jet") and angle > 15),
+        "stall_warning": bool((shape == "airfoil" and abs(angle) > 15) or (shape == "jet" and abs(angle) > 18)),
         "note": "Educational estimate using standard coefficients, not CFD.",
     }
 
@@ -77,8 +81,7 @@ canvas{width:100%;background:linear-gradient(#10294d,#0a1830);border-radius:12px
 <p id=warning class=muted></p></section>
 <section class=card><canvas id=view width=820 height=430></canvas><div class=stats id=stats></div></section>
 </div></main><script>
-let result=null,particles=[];
-for(let i=0;i<220;i++)particles.push({x:Math.random()*820,y:Math.random()*430});
+let result=null;
 function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angleEl.value,scale:+scaleEl.value,altitude_m:+altitudeEl.value}}
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
@@ -94,15 +97,34 @@ else if(s==='car'){ctx.beginPath();ctx.moveTo(-150,45);ctx.lineTo(-110,-5);ctx.l
 else if(s==='jet'){ctx.beginPath();ctx.moveTo(190,0);ctx.lineTo(60,-28);ctx.lineTo(-35,-95);ctx.lineTo(-75,-30);ctx.lineTo(-165,-75);ctx.lineTo(-145,0);ctx.lineTo(-165,75);ctx.lineTo(-75,30);ctx.lineTo(-35,95);ctx.lineTo(60,28);ctx.closePath();ctx.fill()}
 else{ctx.beginPath();ctx.moveTo(-170,18);ctx.quadraticCurveTo(-40,-58,175,-4);ctx.quadraticCurveTo(30,34,-170,18);ctx.fill()}
 ctx.restore()}
+function velocity(px,py){const obj=shapeEl.value,ang=+angleEl.value,cx=410,cy=215,dx=px-cx,dy=py-cy;let u=1,v=0;
+const R=(obj==='sphere'||obj==='cylinder')?78:(obj==='box'?95:125),r2=dx*dx+dy*dy;
+if(obj==='sphere'||obj==='cylinder'||obj==='box'||obj==='car'){const k=R*R/Math.max(r2,R*R*.7);u=1-k*(dx*dx-dy*dy)/Math.max(r2,1);v=-k*2*dx*dy/Math.max(r2,1);
+if(dx>0){const wakeW=38+dx*.20,wake=Math.exp(-dy*dy/(2*wakeW*wakeW));u-=wake*(obj==='box'?.72:obj==='cylinder'?.62:obj==='car'?.48:.38);v+=Math.sin(dx/42+dy/22)*wake*.16;}}
+else{const a=ang*Math.PI/180,stall=Math.max(0,ang-14),infl=Math.exp(-r2/42000);u+=.18*infl;v+=Math.sin(a)*1.9*infl*.55+stall*.035*Math.exp(-Math.pow(dy+25,2)/8000)*(dx>0?1:.25);
+if(dx>0){const downwash=Math.exp(-Math.pow(dy-45-dx*.10,2)/8000);v+=downwash*(.18+Math.max(0,Math.sin(a))*.55);
+const wake=Math.exp(-Math.pow(dy-24-dx*.08,2)/(2*Math.pow(32+dx*.13+stall*3,2)));u-=wake*(.10+stall*.045);v+=Math.sin(dx/36+dy/18)*wake*stall*.04;}}
+return[u,v]}
+function arrow(ctx,x1,y1,x2,y2,col,label){ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+const a=Math.atan2(y2-y1,x2-x1);ctx.beginPath();ctx.moveTo(x2,y2);ctx.lineTo(x2-14*Math.cos(a-.45),y2-14*Math.sin(a-.45));ctx.lineTo(x2-14*Math.cos(a+.45),y2-14*Math.sin(a+.45));ctx.fill();
+ctx.font='bold 17px sans-serif';ctx.fillText(label,x2+8,y2)}
 function frame(){const c=document.getElementById('view'),ctx=c.getContext('2d');ctx.clearRect(0,0,820,430);
-ctx.strokeStyle='rgba(120,190,255,.18)';for(let y=35;y<430;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(820,y);ctx.stroke()}
-const speed=1+ +speedEl.value/90,ang=+angleEl.value;
-particles.forEach(p=>{const dx=p.x-410,dy=p.y-215,d=Math.hypot(dx,dy);let vy=0;
-if(d<190)vy=(dy<0?-1:1)*(190-d)/28+(shapeEl.value==='airfoil'||shapeEl.value==='jet'?-ang/8:0);
-if(result&&result.stall_warning&&dx>0&&Math.abs(dy)<110)vy+=(Math.random()-0.5)*7;
-ctx.strokeStyle='rgba(140,220,255,.85)';ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+18,p.y+vy);ctx.stroke();
-p.x+=speed;p.y+=vy;if(p.x>835){p.x=-10;p.y=Math.random()*430}if(p.y<0)p.y=425;if(p.y>430)p.y=5});
-drawShape(ctx);requestAnimationFrame(frame)}
+const grad=ctx.createLinearGradient(0,0,820,0);grad.addColorStop(0,'#10294d');grad.addColorStop(1,'#0a1830');ctx.fillStyle=grad;ctx.fillRect(0,0,820,430);
+// Continuous smoke rake streamlines, traced across the whole tunnel through the velocity field.
+// Green is smooth faster flow. Red is the slow separated drag wake. This is an educational model, not CFD.
+const dash=(performance.now()/30)%36;
+for(let row=0;row<24;row++){let px=-10,py=16+row*17.5,prevx=px,prevy=py;
+for(let step=0;step<220&&px<840;step++){const vv=velocity(px,py),mag=Math.hypot(vv[0],vv[1])||1,ds=7;
+const nx=px+vv[0]/mag*ds,ny=py+vv[1]/mag*ds,draggy=mag<.78,phase=((step*ds+dash)%36)<26;
+ctx.strokeStyle=draggy?'rgba(248,113,113,.97)':'rgba(74,222,128,.95)';ctx.lineWidth=draggy?4:3;ctx.globalAlpha=phase?1:.30;
+ctx.beginPath();ctx.moveTo(prevx,prevy);ctx.lineTo(nx,ny);ctx.stroke();ctx.globalAlpha=1;
+prevx=px;prevy=py;px=nx;py=ny;if(py<-20||py>450)break;}}
+drawShape(ctx);
+if(result&&result.lift_n>10)arrow(ctx,410,180,410,Math.max(35,180-Math.min(120,result.lift_n/22)),'#4ade80','LIFT');
+if(result)arrow(ctx,470,255,470+Math.min(190,40+result.drag_n/30),255,'#f87171','DRAG');
+ctx.fillStyle='#cbd5e1';ctx.font='bold 14px sans-serif';
+ctx.fillText('continuous smoke rake streamlines: green smooth flow, red slow separated drag wake',18,414);
+requestAnimationFrame(frame)}
 [shapeEl,speedEl,angleEl,scaleEl,altitudeEl].forEach(e=>e.addEventListener('input',run));run();frame();
 </script></body></html>"""
 
@@ -112,8 +134,11 @@ def index(): return HTML
 @app.post("/api/simulate")
 def api_simulate():
     b = request.get_json(force=True)
-    return jsonify(simulate(b.get("shape", "airfoil"), b.get("speed_kmh", 120),
-                            b.get("angle", 6), b.get("scale", 1), b.get("altitude_m", 0)))
+    try:
+        return jsonify(simulate(b.get("shape", "airfoil"), b.get("speed_kmh", 120),
+                                b.get("angle", 6), b.get("scale", 1), b.get("altitude_m", 0)))
+    except (TypeError, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
 
 @app.get("/api/export.csv")
 def export_csv():

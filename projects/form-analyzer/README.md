@@ -16,7 +16,7 @@ Mac or Linux: `./run_mac_linux.sh`, then open http://127.0.0.1:5010
 4. Every rep gets a form score out of 100 with specific feedback, for example go deeper, straighten your back, even out both arms, slow down.
 5. CFA mode runs a 2 minute push-up test clock and reports full reps only. Sets save to history, reps export to CSV.
 
-Demo mode runs a synthetic skeleton through the same analyzer, so it works with no camera. MediaPipe loads from a CDN, so webcam and upload modes need internet on first run.
+Demo mode runs a synthetic skeleton through the same analyzer, so it works with no camera, and it is also the fallback when the camera is blocked, missing, busy, or the pose model CDN fails to load. Each failure shows a plain message saying what to fix. MediaPipe loads from a CDN only when you press Start webcam or upload a video, so webcam and upload modes need internet on first run. Live angles get light smoothing so landmark jitter does not trip the rep thresholds, and frames with unclear landmarks are shown but not counted. A depth bar and live cue line show how close you are to full depth.
 
 ## Honest limits
 
@@ -24,4 +24,4 @@ Side view works best. Front view hides depth, loose clothing and occlusion degra
 
 ## Tests
 
-`node test_form.js` checks angle math, synthetic push-up and squat rep counting, partial rep rejection, and form scoring.
+`node test_form.js` checks angle math, synthetic push-up and squat rep counting, partial rep rejection, form scoring, depth progress, angle smoothing, and camera error messages for mocked permission, missing camera, busy camera, insecure page, and CDN failure cases.

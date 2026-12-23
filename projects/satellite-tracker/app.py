@@ -1,8 +1,9 @@
 """Satellite Tracker. Run python app.py, open http://127.0.0.1:5002
 
 Uses current two line element data from CelesTrak and the SGP4 orbit model.
-If the internet is unavailable it falls back to a bundled sample TLE and
-labels it clearly, because old orbital data becomes inaccurate.
+If live data is unavailable it reports an error instead of showing a
+stale position as if it were current, because old orbital data becomes
+inaccurate within days.
 """
 import json, math, time, urllib.request
 from datetime import datetime, timedelta, timezone
@@ -61,11 +62,12 @@ def elevation(pos,obs_lat,obs_lon):
     return math.degrees(math.atan2(math.cos(central)-re/rs,math.sin(central))) if central>1e-6 else 90
 
 def track(name,obs_lat,obs_lon):
+    if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
+        raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
     norad=SATELLITES[name]
-    try: line1,line2,source=fetch_tle(norad)
-    except Exception:
-        if norad!=25544: raise
-        line1,line2,source=(*SAMPLE_TLE,'STALE bundled sample TLE from 2024, position is NOT accurate, connect to internet for live data')
+    # No stale fallback: a 2024 sample TLE propagated to today gives a
+    # confidently wrong position. Fail loudly instead.
+    line1,line2,source=fetch_tle(norad)
     sat=Satrec.twoline2rv(line1,line2); now=datetime.now(timezone.utc)
     current=position(sat,now); current['elevation_deg']=round(elevation(current,obs_lat,obs_lon),1)
     ground=[]; passes=[]; in_pass=None
@@ -78,6 +80,12 @@ def track(name,obs_lat,obs_lon):
             passes.append({'start':in_pass['start'].isoformat(),'end':dt.isoformat(),
                            'max_elevation_deg':round(in_pass['max_el'],1),'peak':in_pass['max_time'].isoformat()}); in_pass=None
             if len(passes)>=5: break
+    if in_pass and len(passes)<5:
+        # Pass still running at the end of the 24 hour window: report it
+        # with the window end rather than dropping it silently.
+        end=now+timedelta(minutes=24*60)
+        passes.append({'start':in_pass['start'].isoformat(),'end':end.isoformat(),
+                       'max_elevation_deg':round(in_pass['max_el'],1),'peak':in_pass['max_time'].isoformat()})
     return {'name':name,'norad':norad,'source':source,'tle_epoch':line1[18:32].strip(),
             'observer':{'lat':obs_lat,'lon':obs_lon},'current':current,'ground_track':ground,'passes':passes}
 
@@ -103,7 +111,9 @@ button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weig
 let data=null;
 async function load(){document.getElementById('status').textContent='Loading orbital data...';
  const q=new URLSearchParams({satellite:sat.value,lat:lat.value,lon:lon.value});
- data=await(await fetch('/api/track?'+q)).json();document.getElementById('status').textContent='';draw();render();}
+ data=await(await fetch('/api/track?'+q)).json();
+ if(data.error){document.getElementById('status').textContent='Live orbital data unavailable: '+data.error;return}
+ document.getElementById('status').textContent='';draw();render();}
 function xy(lat,lon){return [(lon+180)/360*1050,(90-lat)/180*525]}
 function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fillStyle='#0a2a4a';x.fillRect(0,0,1050,525);
  x.strokeStyle='rgba(255,255,255,.25)';for(let lon=-180;lon<=180;lon+=30){let [px]=xy(0,lon);x.beginPath();x.moveTo(px,0);x.lineTo(px,525);x.stroke()}

@@ -9,5 +9,9 @@ analyses, and CSV export.
 Run on Windows by double clicking run_windows.bat, then open
 http://127.0.0.1:5000. See README_V12.txt for the v12 upgrade steps.
 
-Distance, speed, space control, and possession are estimates. Shots,
-passes, tackles, and similar events are counted only when you tag them.
+Distance, speed, space control, and possession are estimates. Possession
+means the nearest tracked player was within 4 m of the detected ball, so
+a loose ball near a player counts for that team. Team grouping forces
+every track, including goalkeepers and the referee, into one of two
+colour clusters. Shots, passes, tackles, and similar events are counted
+only when you tag them.

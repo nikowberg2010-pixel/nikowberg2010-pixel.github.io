@@ -13,21 +13,26 @@ ACTIVITY={'sedentary':1.35,'light':1.5,'moderate':1.65,'athlete':1.8,'very_activ
 def plan(data):
     sex=data.get('sex','male'); age=float(data['age']); weight_lb=float(data['weight_lb'])
     target_lb=float(data.get('target_lb',weight_lb+15)); height_in=float(data['height_in'])
-    activity=ACTIVITY.get(data.get('activity','athlete'),1.8)
+    if sex not in ('male','female'): raise ValueError('Sex must be male or female, the equation differs.')
+    if data.get('activity','athlete') not in ACTIVITY: raise ValueError('Unknown activity level.')
+    activity=ACTIVITY[data.get('activity','athlete')]
     gain_rate=float(data.get('gain_rate_lb_week',0.35)); meals=int(data.get('meals',4))
-    if not (80<=weight_lb<=400 and 48<=height_in<=84 and 10<=age<=80): raise ValueError('Check age, weight and height.')
+    if not (80<=weight_lb<=400 and 80<=target_lb<=400 and 48<=height_in<=84 and 10<=age<=80): raise ValueError('Check age, weight, target weight and height.')
+    if not 1<=meals<=8: raise ValueError('Meals per day must be between 1 and 8.')
     # Keep the surplus sensible, especially for a teenager.
     gain_rate=max(0.1,min(gain_rate,0.75))
     kg=weight_lb*0.453592; cm=height_in*2.54
     bmr=10*kg+6.25*cm-5*age+(5 if sex=='male' else -161)
     maintenance=bmr*activity
-    surplus=gain_rate*3500/7
+    # A target below current weight is a cut, not a gain: deficit, not surplus.
+    losing=target_lb<weight_lb
+    surplus=(-0.5 if losing else gain_rate)*3500/7 if target_lb!=weight_lb else 0
     calories=int(round((maintenance+surplus)/10)*10)
     protein_g=int(round(max(weight_lb*0.85,min(target_lb,weight_lb+20)*0.9)))
     fat_g=int(round(max(weight_lb*0.35,calories*0.25/9)))
     carb_g=int(round(max(0,calories-protein_g*4-fat_g*9)/4))
     actual_calories=protein_g*4+fat_g*9+carb_g*4
-    gain=max(0,target_lb-weight_lb); weeks=gain/gain_rate if gain else 0
+    gain=target_lb-weight_lb; weeks=abs(gain)/(0.5 if losing else gain_rate) if gain else 0
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals},
@@ -38,9 +43,9 @@ def plan(data):
       'per_meal':{'calories':round(actual_calories/meals),'protein_g':round(protein_g/meals),
                   'fat_g':round(fat_g/meals),'carbs_g':round(carb_g/meals)},
       'adjustment':'Weigh yourself 3 to 4 mornings per week and compare weekly averages. '
-                   'If you gain slower than planned for 2 weeks, add 150 calories. '
-                   'If you gain much faster than planned, remove 150 calories.',
-      'note':'Most of a 15 lb gain will not be pure muscle. A slower gain usually means less fat to lose later.'}
+                   'If the trend is slower than planned for 2 weeks, move 150 calories '
+                   'toward your goal. If it is much faster than planned, move 150 back.',
+      'note':('A slower cut usually keeps more muscle than a fast one.' if losing else 'Most of a 15 lb gain will not be pure muscle. A slower gain usually means less fat to lose later.')}
 @app.get('/')
 def index(): return HTML
 @app.post('/api/plan')
@@ -82,9 +87,9 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  if(result.error)return alert(result.error);$('results').style.display='block';
  $('cards').innerHTML=[['Calories',result.calories],['Protein',result.protein_g+' g'],['Carbs',result.carbs_g+' g'],['Fat',result.fat_g+' g']]
  .map(([k,v])=>`<div class="card"><div class="big">${v}</div>${k} per day</div>`).join('');
- $('details').innerHTML=`<p>Estimated maintenance: <b>${result.maintenance_calories} calories</b>. Surplus: <b>+${result.surplus_calories}</b>.</p>
+ $('details').innerHTML=`<p>Estimated maintenance: <b>${result.maintenance_calories} calories</b>. Adjustment from maintenance: <b>${result.surplus_calories>=0?'+':''}${result.surplus_calories} calories</b>.</p>
  <p>Protein is ${result.protein_per_lb} g per lb of current body weight.</p>
- <p>At this rate, gaining ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
+ <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
  <p>${result.adjustment}</p><p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});

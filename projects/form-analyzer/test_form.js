@@ -43,5 +43,45 @@ const clean = F.scoreRep({depthAngle:80, backDeviation:5, symmetry:4, torsoLean:
 const sloppy = F.scoreRep({depthAngle:115, backDeviation:35, symmetry:35, torsoLean:10, tempoSec:0.6}, "pushup");
 check("clean beats sloppy", clean > sloppy + 30, clean + " vs " + sloppy);
 check("feedback specific", F.feedback({depthAngle:115, backDeviation:35, symmetry:35, torsoLean:10, tempoSec:0.6}, "pushup").length >= 3);
+// Squat partials are flagged, not counted, same as push-ups.
+const sqPartial = runCycles("squat", 3, 0.4);
+check("squat partials not counted", sqPartial.reps.length === 0 && sqPartial.partials >= 1,
+      "reps " + sqPartial.reps.length + " partials " + sqPartial.partials);
+// Depth progress: 0 at top, 1 at or past full depth, clamped outside.
+check("depth progress top", F.depthProgress({primary: 170}, "pushup") === 0);
+check("depth progress bottom", F.depthProgress({primary: 90}, "pushup") === 1);
+const midDepth = F.depthProgress({primary: 125}, "pushup");
+check("depth progress mid", midDepth > 0.4 && midDepth < 0.6, midDepth.toFixed(2));
+check("depth progress null safe", F.depthProgress(null, "squat") === 0);
+// Smoother damps a one-frame spike but still follows a real move, and resets.
+const smooth = F.createSmoother(0.5);
+const base = {primary: 160, elbow: 160, knee: 160, hipAngle: 160, backDeviation: 5, torsoLean: 10, symmetry: 4};
+smooth(base);
+const spiked = smooth(Object.assign({}, base, {primary: 80}));
+check("smoother damps spike", spiked.primary === 120, "got " + spiked.primary);
+const settled = smooth(Object.assign({}, base, {primary: 80}));
+check("smoother follows real move", settled.primary === 100, "got " + settled.primary);
+smooth.reset();
+check("smoother reset passes through", smooth(Object.assign({}, base, {primary: 80})).primary === 80);
+check("smoother null safe", smooth(null) === null);
+// Camera error mapping: every mocked failure gets its own actionable message.
+const errCases = [
+  ["NotAllowedError", "permission-denied"],
+  ["NotFoundError", "no-camera"],
+  ["NotReadableError", "camera-busy"],
+  ["OverconstrainedError", "unsupported-settings"],
+  ["AbortError", "aborted"],
+  ["SecurityError", "insecure-context"],
+  ["InsecureContextError", "insecure-context"],
+  ["PoseLoadError", "pose-load-failed"],
+  ["PoseRunError", "pose-run-failed"],
+  ["SomethingElse", "unknown"]
+];
+errCases.forEach(function (pair) {
+  const out = F.cameraErrorMessage({name: pair[0], message: "mock"});
+  check("camera error " + pair[0], out.code === pair[1] && out.message.length > 20, out.code);
+});
+check("camera error null safe", F.cameraErrorMessage(null).code === "unknown");
+check("connections exported", Array.isArray(F.CONNECTIONS) && F.CONNECTIONS.length === 12);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

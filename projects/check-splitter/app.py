@@ -15,13 +15,18 @@ def cents(value): return int(round(float(value)*100))
 def money(c): return round(c/100,2)
 
 def split_bill(data):
+    if not all(isinstance(p,str) for p in data['people']): raise ValueError('Names must be text.')
     people=[p.strip() for p in data['people'] if p.strip()]
     if len(people)<2: raise ValueError('Add at least two people.')
     if len(set(people))!=len(people): raise ValueError('Each person needs a different name.')
     subtotal={p:0 for p in people}; item_rows=[]
     for item in data.get('items',[]):
         price=cents(item['price']); qty=int(item.get('quantity',1)); total=price*qty
-        shared=[p for p in item.get('shared_by',people) if p in people] or people
+        if price<0: raise ValueError('Item prices cannot be negative.')
+        if qty<1: raise ValueError('Item quantity must be at least 1.')
+        raw_shared=item.get('shared_by',people)
+        if any(p not in people for p in raw_shared): raise ValueError('An item is shared by someone who is not in the people list.')
+        shared=list(dict.fromkeys(raw_shared)) or people
         share,extra=divmod(total,len(shared))
         for i,person in enumerate(shared):
             subtotal[person]+=share+(1 if i<extra else 0)
@@ -31,6 +36,8 @@ def split_bill(data):
     if items_total<=0: raise ValueError('Add at least one item with a price.')
     tax=cents(data.get('tax',0)); discount=min(cents(data.get('discount',0)),items_total)
     tip_percent=float(data.get('tip_percent',18))
+    if tax<0 or discount<0: raise ValueError('Tax and discount cannot be negative.')
+    if not 0<=tip_percent<=200: raise ValueError('Tip percent must be between 0 and 200.')
     tip_base=items_total-discount
     tip=int(round(tip_base*tip_percent/100))
     # Allocate tax, discount and tip in proportion to each person's subtotal,

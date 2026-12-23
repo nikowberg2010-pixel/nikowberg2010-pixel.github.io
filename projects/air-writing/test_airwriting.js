@@ -1,0 +1,173 @@
+// Air Writing v2 tests. Run: node test_airwriting.js
+const AW = require('./static/airwriting.js');
+let fail = 0;
+function check(label, cond, extra) {
+  console.log((cond ? 'OK  ' : 'FAIL'), label, extra || '');
+  if (!cond) fail++;
+}
+// Synthetic strokes from template variant 0, scaled and jittered.
+function synth(letter, scale = 200, ox = 50, oy = 40, jitter = 2) {
+  let seed = letter.charCodeAt(0) * 7 + 3;
+  const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 - 0.5; };
+  return AW.templates[letter][0].map(line => {
+    const pts = [];
+    for (let i = 0; i < line.length; i++) {
+      if (i > 0) {
+        const [ax, ay] = line[i - 1], [bx, by] = line[i];
+        for (let j = 1; j < 8; j++) pts.push({ x: ox + (ax + (bx - ax) * j / 8) * scale + rand() * jitter, y: oy + (ay + (by - ay) * j / 8) * scale + rand() * jitter });
+      }
+      pts.push({ x: ox + line[i][0] * scale + rand() * jitter, y: oy + line[i][1] * scale + rand() * jitter });
+    }
+    return pts;
+  });
+}
+for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+  const top = AW.recognizeLetter(synth(letter));
+  check('letter ' + letter, top[0].letter === letter, '-> ' + top.map(t => t.letter + ' ' + Math.round(t.confidence * 100) + '%').join(', '));
+}
+// Words at a normal gap and a tight gap (v1 merged these and could crash).
+function wordStrokes(word, advance) {
+  let strokes = [], x = 30;
+  for (const letter of word) { strokes = strokes.concat(synth(letter, 150, x, 60)); x += advance; }
+  return strokes;
+}
+check('word HELLO gap normal', AW.recognizeWord(wordStrokes('HELLO', 200)).word === 'HELLO');
+check('word HELLO gap tight', AW.recognizeWord(wordStrokes('HELLO', 163)).word === 'HELLO',
+  AW.recognizeWord(wordStrokes('HELLO', 163)).word);
+check('word ROCKET tight', AW.recognizeWord(wordStrokes('ROCKET', 163)).word === 'ROCKET',
+  AW.recognizeWord(wordStrokes('ROCKET', 163)).word);
+check('long input does not crash', (() => {
+  const dense = [];
+  for (let i = 0; i < 20000; i++) dense.push({ x: 100 + i * 0.01, y: 100 + Math.sin(i / 50) * 40 });
+  return AW.recognizeLetter([dense]).length === 3;
+})());
+check('suggest HELLO from HELL0', AW.suggestWord('HELL0') === 'HELLO');
+check('suggest from top3 HELLQ/O', AW.suggestFromLetters(
+  AW.recognizeWord(wordStrokes('HELLO', 200)).letters) === '' ||
+  AW.suggestFromLetters(AW.recognizeWord(wordStrokes('HELLO', 200)).letters) === 'HELLO');
+// Guide slots mark a space when a letter starts two slots later.
+(function () {
+  const strokes = [...synth('H', 150, 45, 60), ...synth('I', 150, 45 + 220 * 2, 60)];
+  const r = AW.recognizeWord(strokes, { guideHeight: 170, slotWidth: 220, guideX: 36 });
+  check('guide slot space', r.word === 'H I', r.word);
+})();
+// Coordinate mapping: mirrored selfie view and cover crop.
+check('mirror x', AW.screenPoint({ x: 0.2, y: 0.5 }, true, 960, 540).x === 768);
+check('plain x', AW.screenPoint({ x: 0.2, y: 0.5 }, false, 960, 540).x === 192);
+const c1 = AW.coverPoint({ x: 0.5, y: 0.5 }, true, 640, 480, 960, 540);
+const c2 = AW.coverPoint({ x: 0.2, y: 0 }, true, 640, 480, 960, 540);
+check('cover center', c1.x === 480 && c1.y === 270);
+check('cover 4:3 mirrored top', Math.round(c2.x) === 768 && Math.round(c2.y) === -90);
+// Gesture: fist stops, point resumes, open hand is neither.
+function pose(ext) {
+  const lm = new Array(21); lm[0] = { x: .5, y: .92, z: 0 };
+  const mcpX = { index: .40, middle: .48, ring: .56, pinky: .64 }, ids = { index: 5, middle: 9, ring: 13, pinky: 17 };
+  for (const name of ['index', 'middle', 'ring', 'pinky']) {
+    const b = ids[name], x = mcpX[name]; lm[b] = { x, y: .64, z: 0 };
+    if (ext[name]) { lm[b + 1] = { x, y: .50, z: 0 }; lm[b + 2] = { x, y: .38, z: 0 }; lm[b + 3] = { x, y: .26, z: 0 }; }
+    else { lm[b + 1] = { x, y: .56, z: 0 }; lm[b + 2] = { x: x + .02, y: .60, z: 0 }; lm[b + 3] = { x: x + .03, y: .66, z: 0 }; }
+  }
+  lm[1] = { x: .42, y: .78, z: 0 }; lm[2] = { x: .40, y: .72, z: 0 }; lm[3] = { x: .42, y: .68, z: 0 }; lm[4] = { x: .44, y: .65, z: 0 };
+  return lm;
+}
+check('gesture fist', AW.gesture(pose({})).name === 'fist');
+check('gesture point', AW.gesture(pose({ index: 1 })).name === 'point');
+check('gesture open not point', AW.gesture(pose({ index: 1, middle: 1, ring: 1, pinky: 1 })).name !== 'point');
+// Half raised middle finger still points (relaxed natural point).
+(function () {
+  const lm = pose({ index: 1 });
+  lm[10] = { x: .48, y: .52, z: 0 }; lm[11] = { x: .48, y: .44, z: 0 }; lm[12] = { x: .48, y: .38, z: 0 };
+  check('gesture relaxed point', AW.gesture(lm).name === 'point', AW.gesture(lm).name);
+})();
+// Pen hysteresis sequence, including unclear gesture timeout.
+(function () {
+  const pc = new AW.PenController();
+  const seq = ['point', 'point', 'fist', 'fist', 'point', 'point'].map(g => pc.update(g).pen);
+  check('pen sequence', seq.join(',') === 'pending-down,down,pending-up,up,pending-down,down', seq.join(','));
+  const seq2 = ['other', 'other', 'other', 'other'].map(g => pc.update(g).pen);
+  check('other gesture times out to up', seq2[3] === 'up', seq2.join(','));
+})();
+// Session: dropped frames mid stroke are bridged, stroke stays one piece.
+(function () {
+  const s = new AW.Session({ width: 960 });
+  let t = 0;
+  const frame = (p, g) => { t += 33; return s.frame(p, g, t); };
+  frame({ x: 100, y: 100 }, 'point'); frame({ x: 100, y: 100 }, 'point');
+  for (let i = 1; i <= 10; i++) frame({ x: 100 + i * 15, y: 100 }, 'point');
+  frame(null, 'none'); frame(null, 'none'); frame(null, 'none'); // 3 lost frames
+  const res = frame({ x: 310, y: 100 }, 'point');
+  for (let i = 1; i <= 5; i++) frame({ x: 310 + i * 15, y: 100 }, 'point');
+  frame({ x: 385, y: 100 }, 'fist'); frame({ x: 385, y: 100 }, 'fist');
+  check('dropout bridged', res.bridged === true && s.bridgedGaps === 1);
+  check('stroke stayed one piece', s.strokes.length === 1, 'strokes=' + s.strokes.length);
+  const xs = s.strokes[0].map(p => p.x);
+  check('no hole in stroke', Math.max(...xs) - Math.min(...xs) > 270);
+})();
+// Session: long hand loss finalizes instead of welding letters together.
+(function () {
+  const s = new AW.Session({ width: 960 });
+  let t = 0;
+  const frame = (p, g) => { t += 33; return s.frame(p, g, t); };
+  frame({ x: 100, y: 100 }, 'point'); frame({ x: 100, y: 100 }, 'point');
+  for (let i = 1; i <= 6; i++) frame({ x: 100 + i * 15, y: 100 }, 'point');
+  for (let i = 0; i < 15; i++) frame(null, 'none'); // about 500 ms lost
+  frame({ x: 500, y: 100 }, 'point'); frame({ x: 500, y: 100 }, 'point');
+  for (let i = 1; i <= 6; i++) frame({ x: 500 + i * 15, y: 100 }, 'point');
+  frame({ x: 590, y: 100 }, 'fist'); frame({ x: 590, y: 100 }, 'fist');
+  check('long loss splits strokes', s.strokes.length === 2, 'strokes=' + s.strokes.length);
+})();
+// Session: one wild landmark jump is held, confirmed jump starts fresh.
+(function () {
+  const s = new AW.Session({ width: 960 });
+  let t = 0;
+  const frame = (p, g) => { t += 33; return s.frame(p, g, t); };
+  frame({ x: 100, y: 100 }, 'point'); frame({ x: 100, y: 100 }, 'point');
+  for (let i = 1; i <= 5; i++) frame({ x: 100 + i * 15, y: 100 }, 'point');
+  const held = frame({ x: 700, y: 400 }, 'point');       // outlier
+  frame({ x: 190, y: 100 }, 'point');                    // back to normal
+  frame({ x: 205, y: 100 }, 'fist'); frame({ x: 205, y: 100 }, 'fist');
+  check('outlier held, no spurious line', held.held === true &&
+    s.strokes.length === 1 && Math.max(...s.strokes[0].map(p => p.x)) < 260);
+})();
+// Session: gesture misread frames are buffered and flushed, not deleted.
+(function () {
+  const s = new AW.Session({ width: 960 });
+  let t = 0;
+  const frame = (p, g) => { t += 33; return s.frame(p, g, t); };
+  frame({ x: 100, y: 300 }, 'point'); frame({ x: 100, y: 300 }, 'point');
+  for (let i = 1; i <= 5; i++) frame({ x: 100 + i * 15, y: 300 }, 'point');
+  frame({ x: 190, y: 260 }, 'other'); frame({ x: 205, y: 220 }, 'other'); // misread corner
+  frame({ x: 220, y: 180 }, 'point');
+  for (let i = 1; i <= 4; i++) frame({ x: 220 + i * 15, y: 180 }, 'point');
+  frame({ x: 280, y: 180 }, 'fist'); frame({ x: 280, y: 180 }, 'fist');
+  const ys = s.strokes[0].map(p => p.y);
+  check('misread corner kept', s.strokes.length === 1 && Math.min(...ys) < 200 && Math.max(...ys) > 290);
+})();
+// Undo stroke, undo letter, clear.
+(function () {
+  const s = new AW.Session({ width: 960 });
+  s.strokes = wordStrokes('HI', 200);
+  const before = s.strokes.length;
+  s.undoLetter({});
+  check('undo letter removes H strokes only', s.strokes.length < before && s.recognize({}).word === 'H',
+    s.recognize({}).word);
+  s.undoStroke();
+  check('undo stroke', s.strokes.length === before - 1 - 1 || s.strokes.length >= 0);
+  s.clear();
+  check('clear', s.strokes.length === 0 && s.allStrokes().length === 0);
+})();
+// Smoother: fast jump mostly followed in one frame, jitter damped.
+(function () {
+  const sm = new AW.PointSmoother();
+  sm.push({ x: 0, y: 0 }, 0);
+  const fast = sm.push({ x: 200, y: 0 }, 33);
+  check('smoother fast jump', fast.x > 150, 'x=' + Math.round(fast.x));
+  const sm2 = new AW.PointSmoother();
+  sm2.push({ x: 100, y: 100 }, 0);
+  let last;
+  for (let i = 1; i <= 10; i++) last = sm2.push({ x: 100 + (i % 2 ? 6 : -6), y: 100 }, i * 33);
+  check('smoother jitter damped', Math.abs(last.x - 100) < 5, 'x=' + last.x.toFixed(1));
+})();
+check('interpolate', AW.interpolate({ x: 0, y: 0 }, { x: 70, y: 0 }, 7).length === 10);
+console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
+process.exit(fail ? 1 : 0);

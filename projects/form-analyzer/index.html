@@ -7,22 +7,26 @@ main{max-width:1080px;margin:0 auto;padding:24px}
 h1{margin:.2em 0}.sub{color:#a9bcd6;max-width:820px;line-height:1.5}
 button,select{padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer;font-size:1rem}
 button.on{background:#14532d;border-color:#37d67a}
+button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
 .stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:820px}
-video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-video{transform:scaleX(-1)}
+video,canvas{position:absolute;inset:0;width:100%;height:100%}
+video{display:none;transform:scaleX(-1)}
 .badge{position:absolute;top:12px;left:12px;z-index:5;padding:10px 16px;border-radius:12px;background:rgba(8,17,31,.85);border:2px solid #37d67a;font-size:1.3rem;font-weight:900}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0;max-width:820px}
 .card{border:1px solid #263b5c;border-radius:14px;padding:14px;background:#0b1626}
 .card b{font-size:1.7rem;display:block}.card span{color:#a9bcd6;font-size:.85rem}
 #feedback{font-size:1.15rem;min-height:1.6em;color:#7ef0a8}
+#cue{font-weight:700;color:#7ef0a8}
+.depth-track{height:14px;border-radius:8px;background:#173057;overflow:hidden;flex:1}
+.depth-bar{height:100%;width:0;background:#37d67a;transition:width .08s linear}
 table{width:100%;border-collapse:collapse;margin:10px 0}td,th{border-bottom:1px solid #263b5c;padding:7px;text-align:left}
 .honest{border:1px solid #6b5510;background:#241d05;border-radius:12px;padding:14px;max-width:820px;line-height:1.5}
 a{color:#7db4ff}
 </style></head><body><main>
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION / CFA TRAINING</p>
 <h1>Push-Up and Squat Form Analyzer</h1>
-<p class="sub">Live webcam or uploaded video in, form feedback out. MediaPipe Pose, a pretrained landmark detector, finds 33 body landmarks in your browser, so video never leaves your device. My original analysis measures elbow, knee, and hip angles, depth, back straightness, symmetry, tempo, and range of motion, counts reps with a state machine, and scores every rep with specific feedback. Side view works best: put the camera to your side, whole body in frame, good light.</p>
+<p class="sub">Live webcam or uploaded video in, form feedback out. MediaPipe Pose, a pretrained landmark detector, finds 33 body landmarks in your browser, so video never leaves your device. The pose model loads from a CDN only when you start the webcam or upload a video. My original analysis measures elbow, knee, and hip angles, depth, back straightness, symmetry, tempo, and range of motion, counts reps with a state machine, and scores every rep with specific feedback. Side view works best: put the camera to your side, whole body in frame, good light.</p>
 
 <div class="row">
 <label>Exercise
@@ -35,14 +39,19 @@ a{color:#7db4ff}
 <div class="row">
 <button id="cfaBtn">Start CFA push-up test, 2 minutes</button>
 <span id="cfaClock" style="font-size:1.4rem;font-weight:900"></span>
-<span id="status">Demo mode: synthetic skeleton feeding the same analyzer.</span>
+<span id="status" role="status" aria-live="polite">Demo mode: synthetic skeleton feeding the same analyzer.</span>
 </div>
 
-<div class="stage">
+<div class="stage" id="stage">
 <video id="video" playsinline muted></video>
 <canvas id="canvas" width="960" height="540"></canvas>
 <div class="badge" id="repBadge">REPS 0</div>
 </div>
+<div class="row" style="max-width:820px">
+<strong id="depthText">Depth 0%</strong>
+<div class="depth-track"><div class="depth-bar" id="depthBar"></div></div>
+</div>
+<p id="cue"></p>
 
 <div class="grid">
 <div class="card"><b id="mPrimary">-</b><span id="mPrimaryLabel">Elbow angle</span></div>
@@ -52,7 +61,7 @@ a{color:#7db4ff}
 <div class="card"><b id="mTempo">-</b><span>Tempo, seconds per rep</span></div>
 <div class="card"><b id="mScore">-</b><span>Form score, last rep</span></div>
 </div>
-<div id="feedback">Get into position, side view, whole body in frame.</div>
+<div id="feedback" aria-live="polite">Get into position, side view, whole body in frame.</div>
 
 <div class="row">
 <button id="saveSet">Save set</button>
@@ -66,28 +75,46 @@ a{color:#7db4ff}
 
 <div class="honest"><b>Honest limits:</b> side view only for reliable angles, front view hides depth. Loose clothing, occlusion, and poor light degrade landmarks. Scores are estimates from 2D video, not a coach and not medical advice. Shoulder caution: if push-ups hurt your shoulder, stop, use an easier variation, and talk to a coach or physical therapist. Form quality beats rep count, especially for the CFA where only correct reps count.</div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script src="static/form.js"></script>
 <script>
 (function(){
 "use strict";
 var $=function(id){return document.getElementById(id);};
+var POSE_CDN="https://cdn.jsdelivr.net/npm/@mediapipe/pose/";
 var exercise="pushup", counter=new FormAnalyzer.RepCounter(exercise);
-var mode="demo", pose=null, camera=null, stream=null, raf=null, demoStart=performance.now();
+var smoother=FormAnalyzer.createSmoother(0.55);
+var mode="demo", pose=null, poseLoad=null, stream=null, raf=null;
+var demoStart=performance.now(), generation=0, sending=false, uploadUrl=null;
 var cfaEnd=null, sets=JSON.parse(localStorage.getItem("formAnalyzerSets")||"[]");
-var CONNECTIONS=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+var lastNoBodyAt=0, lastCue="";
 function setStatus(t){$("status").textContent=t;}
+function setButtons(){
+  $("demoBtn").classList.toggle("on",mode==="demo");
+  $("camBtn").disabled=(mode==="webcam"||mode==="starting");
+  $("camBtn").textContent=mode==="starting"?"Starting camera...":
+    (mode==="webcam"?"Webcam live":"Start webcam");
+}
+function fitStage(w,h){
+  if(w>0&&h>0){
+    $("stage").style.aspectRatio=w+" / "+h;
+    var c=$("canvas"); c.width=Math.min(960,w);
+    c.height=Math.round(c.width*h/w);
+  }
+}
 function drawSkeleton(lm,mirror){
   var c=$("canvas"),ctx=c.getContext("2d");ctx.clearRect(0,0,c.width,c.height);
   if(mode==="demo"){ctx.fillStyle="#0a1a12";ctx.fillRect(0,0,c.width,c.height);
-    ctx.strokeStyle="#1e4d33";ctx.beginPath();ctx.moveTo(0,c.height*0.9);ctx.lineTo(c.width,c.height*0.9);ctx.stroke();}
+    ctx.strokeStyle="#1e4d33";ctx.lineWidth=3;ctx.beginPath();
+    ctx.moveTo(0,c.height*0.9);ctx.lineTo(c.width,c.height*0.9);ctx.stroke();}
   function pt(p){return {x:(mirror?1-p.x:p.x)*c.width,y:p.y*c.height};}
   ctx.lineWidth=5;ctx.strokeStyle="#37d67a";ctx.lineCap="round";
-  CONNECTIONS.forEach(function(pair){var a=pt(lm[pair[0]]),b=pt(lm[pair[1]]);
+  FormAnalyzer.CONNECTIONS.forEach(function(pair){
+    if(!lm[pair[0]]||!lm[pair[1]])return;
+    var a=pt(lm[pair[0]]),b=pt(lm[pair[1]]);
     ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();});
   ctx.fillStyle="#fff";
-  [0,11,12,13,14,15,16,23,24,25,26,27,28].forEach(function(i){var p=pt(lm[i]);
+  [0,11,12,13,14,15,16,23,24,25,26,27,28].forEach(function(i){
+    if(!lm[i])return; var p=pt(lm[i]);
     ctx.beginPath();ctx.arc(p.x,p.y,6,0,7);ctx.fill();});
 }
 function renderReps(){
@@ -101,14 +128,39 @@ function renderHistory(){
   $("history").innerHTML="<table><tr><th>When</th><th>Exercise</th><th>Reps</th><th>Avg score</th><th>Best</th></tr>"+
     sets.map(function(s){return "<tr><td>"+s.when+"</td><td>"+s.exercise+"</td><td>"+s.reps+"</td><td>"+s.avgScore+"</td><td>"+s.best+"</td></tr>";}).join("")+"</table>";
 }
+function liveCue(m){
+  var t=FormAnalyzer.THRESH[exercise], cue;
+  if(exercise==="pushup"&&m.backDeviation>18)
+    cue="Straighten your back, squeeze glutes, no sagging hips.";
+  else if(exercise==="squat"&&m.torsoLean>50)
+    cue="Chest up, torso leaning too far forward.";
+  else if(m.symmetry>20)
+    cue=exercise==="squat"?"Even out both legs.":"Even out both arms.";
+  else if(counter.state==="down")
+    cue="Full depth reached. Return to the top to count the rep.";
+  else if(counter.state==="descending")
+    cue="Keep going. Full depth is "+(exercise==="squat"?"knee":"elbow")+" at or under "+t.down+" deg.";
+  else
+    cue="Ready. Full depth target: "+(exercise==="squat"?"knee":"elbow")+" at or under "+t.down+" deg, then return past "+t.up+" deg.";
+  if(cue!==lastCue){lastCue=cue;$("cue").textContent=cue;}
+}
 function onLandmarks(lm,mirror){
   drawSkeleton(lm,mirror);
-  var m=FormAnalyzer.analyzePose(lm,exercise); if(!m)return;
+  var raw=FormAnalyzer.analyzePose(lm,exercise); if(!raw)return;
+  if(mode!=="demo"&&raw.confidence<0.35){
+    setStatus("Landmarks unclear. Whole body in frame, side view, good light.");
+    return;
+  }
+  var m=smoother(raw);
+  var depthPct=Math.round(FormAnalyzer.depthProgress(m,exercise)*100);
+  $("depthBar").style.width=depthPct+"%";
+  $("depthText").textContent="Depth "+depthPct+"%";
   $("mPrimary").textContent=Math.round(m.primary)+"°";
   $("mPrimaryLabel").textContent=exercise==="squat"?"Knee angle":"Elbow angle";
   $("mBack").textContent=Math.round(exercise==="squat"?m.torsoLean:m.backDeviation)+"°";
   $("mBackLabel").textContent=exercise==="squat"?"Torso lean":"Back deviation";
   $("mSym").textContent=Math.round(m.symmetry)+"°";
+  liveCue(m);
   var ev=counter.update(m,performance.now());
   if(ev&&ev.type==="rep"){
     $("mDepth").textContent=ev.rep.depthAngle+"°";
@@ -123,53 +175,155 @@ function onLandmarks(lm,mirror){
 }
 function demoLoop(){
   if(mode!=="demo")return;
-  var t=(performance.now()-demoStart)/1000;
-  var phase=(1-Math.cos(t*2*Math.PI/2.4))/2; // one rep every 2.4s
-  onLandmarks(FormAnalyzer.syntheticPose(exercise,phase),false);
+  if(!document.hidden){
+    var t=(performance.now()-demoStart)/1000;
+    var phase=(1-Math.cos(t*2*Math.PI/2.4))/2; // one rep every 2.4s
+    onLandmarks(FormAnalyzer.syntheticPose(exercise,phase),false);
+  }
   raf=requestAnimationFrame(demoLoop);
 }
-function stopAll(){
-  mode="idle"; if(raf)cancelAnimationFrame(raf);
-  if(camera){try{camera.stop();}catch(e){} camera=null;}
+function stopSources(){
+  if(raf)cancelAnimationFrame(raf);
   if(stream){stream.getTracks().forEach(function(t){t.stop();});stream=null;}
-  $("video").srcObject=null; $("demoBtn").classList.remove("on");
+  if(uploadUrl){URL.revokeObjectURL(uploadUrl);uploadUrl=null;}
+  var v=$("video"); v.pause(); v.srcObject=null; v.removeAttribute("src");
+  v.style.display="none"; v.style.transform="scaleX(-1)";
+}
+function startDemo(statusText){
+  mode="demo"; demoStart=performance.now(); smoother.reset();
+  fitStage(960,540); setButtons();
+  if(statusText)setStatus(statusText);
+  if(raf)cancelAnimationFrame(raf);
+  demoLoop();
+}
+function failToDemo(err){
+  var info=FormAnalyzer.cameraErrorMessage(err);
+  stopSources();
+  startDemo(info.message+" Demo skeleton is running instead, so you can still see how scoring works.");
+  $("feedback").textContent="Camera not started ("+info.code+"). Demo skeleton feeding the same analyzer.";
+}
+function loadPoseScript(){
+  if(typeof Pose!=="undefined")return Promise.resolve();
+  if(poseLoad)return poseLoad;
+  poseLoad=new Promise(function(resolve,reject){
+    var script=document.createElement("script");
+    var timer=setTimeout(function(){poseLoad=null;
+      reject({name:"PoseLoadError",message:"CDN timed out"});},15000);
+    script.src=POSE_CDN+"pose.js";
+    script.onload=function(){clearTimeout(timer);
+      if(typeof Pose!=="undefined")resolve();
+      else{poseLoad=null;reject({name:"PoseLoadError",message:"Pose global missing"});}};
+    script.onerror=function(){clearTimeout(timer);poseLoad=null;
+      reject({name:"PoseLoadError",message:"CDN script failed"});};
+    document.head.appendChild(script);
+  });
+  return poseLoad;
 }
 function ensurePose(){
   if(pose)return pose;
-  if(typeof Pose==="undefined"){setStatus("MediaPipe Pose CDN did not load. Check internet, demo mode still works.");return null;}
-  pose=new Pose({locateFile:function(f){return "https://cdn.jsdelivr.net/npm/@mediapipe/pose/"+f;}});
+  pose=new Pose({locateFile:function(f){return POSE_CDN+f;}});
   pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
   pose.onResults(function(res){
-    if(res.poseLandmarks)onLandmarks(res.poseLandmarks,mode==="webcam");
-    else setStatus("No body found. Whole body in frame, side view, good light.");
+    if(mode!=="webcam"&&mode!=="upload")return;
+    if(res&&res.poseLandmarks)onLandmarks(res.poseLandmarks,mode==="webcam");
+    else if(performance.now()-lastNoBodyAt>1500){
+      lastNoBodyAt=performance.now();
+      setStatus("No body found. Whole body in frame, side view, good light.");
+    }
   });
   return pose;
 }
-$("demoBtn").onclick=function(){stopAll();mode="demo";$("demoBtn").classList.add("on");
-  setStatus("Demo mode: synthetic skeleton feeding the same analyzer.");demoStart=performance.now();demoLoop();};
-$("camBtn").onclick=function(){
-  var p=ensurePose(); if(!p)return;
-  stopAll(); mode="webcam";
-  navigator.mediaDevices.getUserMedia({video:{width:960,height:540}}).then(function(s){
-    stream=s; var v=$("video"); v.srcObject=s; v.play();
-    camera=new Camera(v,{onFrame:function(){return p.send({image:v});},width:960,height:540});
-    camera.start(); setStatus("Webcam live. Side view, whole body in frame. Video stays on your device.");
-  }).catch(function(e){setStatus("Camera blocked: "+e.message);});
+function sendLoop(gen){
+  if((mode!=="webcam"&&mode!=="upload")||gen!==generation)return;
+  var v=$("video");
+  if(pose&&v.readyState>=2&&!sending){
+    sending=true;
+    var sent;
+    try{sent=pose.send({image:v});}
+    catch(e){sending=false;failToDemo({name:"PoseRunError",message:e&&e.message});return;}
+    Promise.resolve(sent).then(function(){sending=false;},function(e){
+      sending=false;
+      if(gen===generation&&(mode==="webcam"||mode==="upload"))
+        failToDemo({name:"PoseRunError",message:e&&e.message});
+    });
+  }
+  raf=requestAnimationFrame(function(){sendLoop(gen);});
+}
+function requestCamera(){
+  var md=navigator.mediaDevices;
+  return md.getUserMedia({
+    video:{width:{ideal:1280},height:{ideal:720},facingMode:"user"},audio:false
+  }).catch(function(err){
+    if(err&&(err.name==="OverconstrainedError"||err.name==="ConstraintNotSatisfiedError"))
+      return md.getUserMedia({video:true,audio:false});
+    throw err;
+  });
+}
+$("demoBtn").onclick=function(){
+  generation++; stopSources();
+  startDemo("Demo mode: synthetic skeleton feeding the same analyzer.");
 };
-$("stopBtn").onclick=function(){stopAll();setStatus("Stopped.");};
+$("camBtn").onclick=function(){
+  if(mode==="webcam"||mode==="starting")return;
+  var gen=++generation;
+  stopSources();
+  if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    failToDemo({name:"InsecureContextError"}); return;
+  }
+  mode="starting"; setButtons();
+  setStatus("Loading the MediaPipe Pose model, then your browser will ask for camera permission. Video stays on your device.");
+  loadPoseScript().then(function(){
+    if(gen!==generation)return null;
+    ensurePose();
+    setStatus("Allow camera access when your browser asks. Side view, whole body in frame.");
+    return requestCamera();
+  }).then(function(s){
+    if(!s)return;
+    if(gen!==generation){ // Stop was pressed while permission was pending.
+      s.getTracks().forEach(function(t){t.stop();}); return;
+    }
+    stream=s;
+    var v=$("video"); v.srcObject=s; v.style.display="block";
+    v.style.transform="scaleX(-1)";
+    var track=s.getTracks&&s.getTracks()[0];
+    if(track)track.onended=function(){
+      if(mode==="webcam"&&gen===generation)
+        failToDemo({name:"NotReadableError",message:"camera disconnected"});
+    };
+    return v.play().then(function(){
+      if(gen!==generation){stopSources();return;}
+      fitStage(v.videoWidth||960,v.videoHeight||540);
+      mode="webcam"; smoother.reset(); setButtons();
+      setStatus("Webcam live. Side view, whole body in frame. Video stays on your device.");
+      sendLoop(gen);
+    });
+  }).catch(function(err){ if(gen===generation)failToDemo(err); });
+};
+$("stopBtn").onclick=function(){
+  generation++; stopSources();
+  startDemo("Stopped. Demo skeleton is running. Press Start webcam any time to use your camera again.");
+};
 $("upload").onchange=function(ev){
   var file=ev.target.files[0]; if(!file)return;
-  var p=ensurePose(); if(!p)return;
-  stopAll(); mode="upload";
-  var v=$("video"); v.style.transform="none"; v.src=URL.createObjectURL(file); v.loop=true; v.play();
-  setStatus("Analyzing uploaded video frame by frame.");
-  (function loop(){ if(mode!=="upload")return;
-    if(v.readyState>=2)p.send({image:v});
-    raf=requestAnimationFrame(loop); })();
+  var gen=++generation;
+  stopSources(); mode="starting"; setButtons();
+  setStatus("Loading the MediaPipe Pose model to analyze your video.");
+  loadPoseScript().then(function(){
+    if(gen!==generation)return;
+    ensurePose();
+    mode="upload"; smoother.reset(); setButtons();
+    var v=$("video"); v.style.transform="none"; v.style.display="block";
+    uploadUrl=URL.createObjectURL(file); v.src=uploadUrl; v.loop=true;
+    v.onloadedmetadata=function(){fitStage(v.videoWidth||960,v.videoHeight||540);};
+    setStatus("Analyzing uploaded video frame by frame.");
+    return v.play().then(function(){ if(gen===generation)sendLoop(gen); });
+  }).catch(function(err){ if(gen===generation)failToDemo(err); });
 };
-$("exercise").onchange=function(){exercise=this.value;counter=new FormAnalyzer.RepCounter(exercise);
-  renderReps();$("feedback").textContent=exercise==="squat"?"Squats: side view, feet shoulder width, hips back and down.":"Push-ups: side view, straight line head to heels.";};
-$("resetBtn").onclick=function(){counter.reset();renderReps();};
+$("exercise").onchange=function(){exercise=this.value;
+  counter=new FormAnalyzer.RepCounter(exercise); smoother.reset();
+  demoStart=performance.now(); lastCue=""; renderReps();
+  $("feedback").textContent=exercise==="squat"?"Squats: side view, feet shoulder width, hips back and down.":"Push-ups: side view, straight line head to heels.";};
+$("resetBtn").onclick=function(){counter.reset();smoother.reset();renderReps();};
 $("saveSet").onclick=function(){
   if(!counter.reps.length){setStatus("No reps to save yet.");return;}
   var scores=counter.reps.map(function(r){return r.score;});
@@ -186,7 +340,8 @@ $("exportBtn").onclick=function(){
   a.download="form-analyzer-"+exercise+".csv";a.click();
 };
 $("cfaBtn").onclick=function(){
-  exercise="pushup";$("exercise").value="pushup";counter=new FormAnalyzer.RepCounter("pushup");renderReps();
+  exercise="pushup";$("exercise").value="pushup";
+  counter=new FormAnalyzer.RepCounter("pushup");smoother.reset();renderReps();
   cfaEnd=performance.now()+120000;
   setStatus("CFA push-up test running. Only full depth reps count. Rest in the up position only.");
   (function tick(){
@@ -198,6 +353,6 @@ $("cfaBtn").onclick=function(){
       $("feedback").textContent="CFA test done: "+counter.reps.length+" full push-ups in 2 minutes, "+counter.partials+" partials not counted. Save the set to log it.";}
   })();
 };
-renderReps();renderHistory();demoLoop();
+renderReps();renderHistory();setButtons();demoLoop();
 })();
 </script></body></html>

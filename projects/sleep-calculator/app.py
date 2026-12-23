@@ -9,8 +9,16 @@ LOG=DATA/'sleep_log.json'
 def parse_time(value):
     return datetime.strptime(value,'%H:%M')
 def fmt(dt): return dt.strftime('%I:%M %p').lstrip('0')
+def _label(age,cycles):
+    if age<18 and cycles==6: return 'Best for teens'
+    if cycles==4: return 'Too little for most teens' if age<18 else 'Short night'
+    if cycles==7: return 'Long night, more than most people need'
+    return 'Good option'
 def calculate(data):
     mode=data.get('mode','wake'); latency=int(data.get('latency',15)); age=int(data.get('age',16))
+    if mode not in ('wake','bed'): raise ValueError('Mode must be wake or bed.')
+    if not 0<=latency<=120: raise ValueError('Minutes to fall asleep must be between 0 and 120.')
+    if not 5<=age<=100: raise ValueError('Age must be between 5 and 100.')
     target=9 if age<18 else 8
     options=[]
     if mode=='wake':
@@ -18,20 +26,20 @@ def calculate(data):
         for cycles in range(4,8):
             sleep_min=cycles*90; bed=wake-timedelta(minutes=sleep_min+latency)
             options.append({'cycles':cycles,'sleep_hours':sleep_min/60,'bedtime':fmt(bed),'wake_time':fmt(wake),
-                            'label':'Best for teens' if age<18 and cycles==6 else 'Good option' if cycles>=5 else 'Too little for most teens'})
+                            'label':_label(age,cycles)})
         recommended=next((o for o in options if o['cycles']==(6 if age<18 else 5)),options[-1])
     else:
         bed=parse_time(data['bedtime'])
         for cycles in range(4,8):
             sleep_min=cycles*90; wake=bed+timedelta(minutes=sleep_min+latency)
             options.append({'cycles':cycles,'sleep_hours':sleep_min/60,'bedtime':fmt(bed),'wake_time':fmt(wake),
-                            'label':'Best for teens' if age<18 and cycles==6 else 'Good option' if cycles>=5 else 'Too little for most teens'})
+                            'label':_label(age,cycles)})
         recommended=next((o for o in options if o['cycles']==(6 if age<18 else 5)),options[-1])
     bed_dt=parse_time(datetime.strptime(recommended['bedtime'],'%I:%M %p').strftime('%H:%M'))
     return {'options':options,'recommended':recommended,'target_hours':target,
       'wind_down':fmt(bed_dt-timedelta(minutes=60)),'screens_dim':fmt(bed_dt-timedelta(minutes=30)),
       'caffeine_cutoff':fmt(bed_dt-timedelta(hours=8)),
-      'note':'Sleep cycles vary. Use this as a planning guide and adjust by how rested you feel.'}
+      'note':'90 minutes is an average cycle, real cycles run roughly 70 to 120 minutes and vary through the night. Use this as a planning guide and adjust by how rested you feel.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
 @app.get('/')
 def index(): return HTML
@@ -46,7 +54,14 @@ def get_log():
 @app.post('/api/log')
 def add_log():
     data=request.get_json(force=True); rows=load_log()
-    rows.append({'date':data['date'],'hours':float(data['hours']),'rested':int(data.get('rested',3))})
+    try:
+        datetime.strptime(data['date'],'%Y-%m-%d')
+        hours=float(data['hours']); rested=int(data.get('rested',3))
+        if not 0<hours<=24: raise ValueError('Hours slept must be between 0 and 24.')
+        if not 1<=rested<=5: raise ValueError('Rested score must be 1 to 5.')
+    except (KeyError,TypeError,ValueError) as exc:
+        return jsonify(error=str(exc)),400
+    rows.append({'date':data['date'],'hours':hours,'rested':rested})
     LOG.write_text(json.dumps(rows)); return get_log()
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sleep Calculator</title>
 <style>body{font-family:Arial;background:#0c1220;color:#eef2ff;margin:0}main{max-width:1000px;margin:auto;padding:20px}.card{background:#16203a;border:1px solid #2c3d66;border-radius:14px;padding:16px;margin:14px 0}

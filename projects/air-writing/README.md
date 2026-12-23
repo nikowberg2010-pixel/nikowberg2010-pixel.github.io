@@ -1,0 +1,40 @@
+# Air Writing
+
+Write capital letters in the air with your index finger and watch them turn into text. Point to put the pen down, ball your hand into a fist to lift it. Standalone project: the old Sign Language mode was removed, this is Air Writing only.
+
+## Run
+
+Windows: double click `run_windows.bat`, then open http://127.0.0.1:5010
+
+Mac or Linux: `./run_mac_linux.sh`, then open http://127.0.0.1:5010
+
+Your browser will ask for camera permission. Video stays on your device. MediaPipe loads from a CDN, so the first run needs internet. No camera? Draw with mouse or touch on the stage.
+
+## How it works
+
+1. MediaPipe Hands, a pretrained landmark detector, finds 21 landmarks per hand in the browser. Detection and tracking confidence gates are set to 0.5 so the hand is caught in more frames.
+2. Gesture logic in `static/airwriting.js` reads finger curl, reach, and joint angles. A clear point is pen down, a fist is pen up, and a relaxed natural point with the middle finger half raised still counts.
+3. The tracking Session owns stroke continuity. Short hand dropouts (up to about 320 ms) are bridged with interpolated points so a missed frame does not split a stroke or leave a hole in a letter. Longer losses finalize the stroke. A fingertip jump that is too far to be drawing is held for one frame: if the next frame confirms the new spot it starts a fresh stroke there instead of drawing a line across the stage or freezing. Points seen while the gesture is unclear are buffered and flushed into the stroke if drawing resumes, so a gesture misread does not delete part of a letter.
+4. Smoothing is a One Euro filter with velocity prediction. Slow movement is steadied so jitter dies, fast movement is followed closely so the trail stays on the fingertip, and the filter is frame rate aware.
+5. Landmarks are mapped through the object-fit cover crop in mirrored selfie coordinates, so the trail sits under your fingertip and letters read left to right as you draw them facing the camera.
+6. Recognition segments strokes into letters in drawing order, using gaps, x overlap (crossbars and Q tails stay with their letter), and guide box slots when the guide is on. Each letter is normalized with aspect ratio partially compressed, resampled by arc length, and template matched against several common hand drawn forms per letter by capped chamfer distance, with small ink length, aspect, and stroke count penalties. Top 3 guesses with confidence are shown per letter and are clickable to fix a letter. A dictionary suggestion uses the top 3 alternatives, so one wrong letter does not block the right word.
+
+Guide box: letters go in the dashed lane, one per slot. Resize it, or draw one letter at your natural size and press Fit guide to my letters. The size is remembered on the device. A letter that starts two slots after the previous one reads as a space.
+
+Undo stroke, undo letter, clear, add word to sentence, delete last word, and speak are built in. Ctrl+Z undoes a stroke when the demo has focus.
+
+## Tests and benchmarks
+
+- `node test_airwriting.js` checks all 26 letters, tight gap words, guide slot spaces, mirror and cover mapping, gestures, pen hysteresis, dropout bridging, long loss splitting, outlier holding, gesture misread buffering, undo, and smoothing.
+- `node bench_recognizer.js` runs 1,092 synthetic letters (jitter, shear, rotation, squeeze, frame dropout, single stroke forms, small letters) plus 64 synthetic words. Version 2: 98.9 percent letters, 16 of 16 words exact even at a tight 5 px ink gap. Version 1 on the same bench: 95.7 percent letters, 2 of 16 tight words, and it crashed with a stack overflow on some words.
+- `node bench_tracking.js` simulates fingertip frame streams through the version 1 pipeline and the version 2 Session under dropped frames, jitter, hand loss bursts, fast strokes, gesture misreads, and landmark outliers. Headline: at 30 percent dropped frames, ink coverage goes from 48 percent to 97 percent and exact words from 0 of 24 to 15 of 24. At 15 percent dropped frames, words go from 1 of 24 to 22 of 24.
+
+Synthetic benchmarks are not a webcam test. They prove the pipeline logic, not real world accuracy, which depends on light, camera, and how clearly the fist is made between letters.
+
+## Honest limits
+
+Capital letters only, one word at a time, and letters still need a small gap or their own guide slot. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown. Template matching with hand tuned tracking, not a trained neural network. If the pen never lifts between letters the strokes join into one scribble that cannot be split reliably, so make the fist clear between letters.
+
+## Portfolio snippet
+
+`python3 build_snippet.py` regenerates `index.html` and the self contained portfolio card at `../air-writing-snippet.html` from `static/airwriting.js` and `static/ui.js`, so the local app and the portfolio demo never drift apart.

@@ -23,7 +23,9 @@ def features(name):
  "elo":round(elo),"attack":round((gf/p)/LEAGUE_AVG,3),"defence_weakness":round((ga/p)/LEAGUE_AVG,3),"form_points_per_game":round(pts/p,2)}
 def poisson(k,lam): return math.exp(-lam)*lam**k/math.factorial(k)
 def predict(home,away):
- home,away=canon(home),canon(away); h,a=features(home),features(away)
+ home,away=canon(home),canon(away)
+ if home==away: raise ValueError('A team cannot play itself.')
+ h,a=features(home),features(away)
  elo_diff=(h["elo"]+65)-a["elo"]  # home advantage
  # Expected goals: league base, attack vs defence, Elo tilt, form tilt. This is the feature model.
  xg_h=1.48*(h["attack"]**.75)*(a["defence_weakness"]**.75)*math.exp(elo_diff/2200)
@@ -33,13 +35,14 @@ def predict(home,away):
  total=sum(sum(r) for r in matrix); matrix=[[v/total for v in r] for r in matrix]
  ph=sum(matrix[i][j] for i in range(8) for j in range(8) if i>j)
  pd=sum(matrix[i][i] for i in range(8)); pa=1-ph-pd
- # Logistic calibration layer, manually specified weights, blended with Poisson.
+ # Logistic blend with manually specified weights. Not trained calibration:
+ # there is no backtest behind these weights, so treat percentages as rough.
  lh=1/(1+math.exp(-elo_diff/180)); la=1-lh
  ph,pd,pa=.75*ph+.20*lh+.05*(pd),pd,.75*pa+.20*la+.05*(pd)
  s=ph+pd+pa; ph,pd,pa=ph/s,pd/s,pa/s
  best=max(((matrix[i][j],i,j) for i in range(8) for j in range(8)))
  top=sorted(((matrix[i][j],f"{i}-{j}") for i in range(8) for j in range(8)),reverse=True)[:3]
- conf="High" if max(ph,pa)>.62 else "Medium" if max(ph,pa)>.48 else "Low"
+ conf="High" if max(ph,pd,pa)>.62 else "Medium" if max(ph,pd,pa)>.48 else "Low"
  return {"home":home,"away":away,"home_win_pct":round(ph*100,1),"draw_pct":round(pd*100,1),"away_win_pct":round(100-round(ph*100,1)-round(pd*100,1),1),
  "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
  "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"home_features":h,"away_features":a,
@@ -51,13 +54,19 @@ def live_fixtures():
  nxt=next((e["id"] for e in boot["events"] if e.get("is_next")),16)
  teams={t["id"]:canon(t["name"]) for t in boot["teams"]}
  fx=req(f"https://fantasy.premierleague.com/api/fixtures/?event={nxt}")
- out=[(f["kickoff_time"],teams[f["team_h"]],teams[f["team_a"]]) for f in fx if teams[f["team_h"]] in TEAMS and teams[f["team_a"]] in TEAMS]
+ out=[(f["kickoff_time"],teams[f["team_h"]],teams[f["team_a"]]) for f in fx
+      if f.get("kickoff_time") and teams.get(f["team_h"]) in TEAMS and teams.get(f["team_a"]) in TEAMS]
  if len(out)<5: raise ValueError("not enough mapped fixtures")
  return out,f"Live Fantasy Premier League API, Matchweek {nxt}, fetched {datetime.datetime.now(datetime.timezone.utc).isoformat()}"
 def all_predictions():
- try: fx,source=live_fixtures()
- except Exception as e: fx,source=FIXTURES,f"Bundled Matchweek 16 snapshot {SNAPSHOT_DATE}, live fetch unavailable: {e}"
- return {"source":source,"snapshot_date":SNAPSHOT_DATE,"model":"Elo plus attack and defence ratings, home advantage, Poisson goal model, logistic calibration blend","predictions":[{**predict(h,a),"kickoff_utc":k} for k,h,a in fx]}
+ try: fx,source=live_fixtures(); live=True
+ except Exception as e: fx,source=FIXTURES,f"Bundled Matchweek 16 snapshot {SNAPSHOT_DATE}, live fetch unavailable: {e}"; live=False
+ today=datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+ stale=bool(fx) and max(k[:10] for k,h,a in fx)<today
+ if stale: source+=" These fixtures are in the past. Snapshot predictions only, not upcoming matches."
+ return {"source":source,"snapshot_date":SNAPSHOT_DATE,"live_fixtures":live,"fixtures_in_past":stale,
+  "model":"Elo plus attack and defence ratings, home advantage, Poisson goal model, logistic blend. Team stats are the Dec 15, 2026 snapshot even when fixtures are live, so predictions get staler every week. Expected goals here means model predicted goals, not shot based xG.",
+  "predictions":[{**predict(h,a),"kickoff_utc":k} for k,h,a in fx]}
 @app.route("/api/predictions")
 def api_predictions(): return jsonify(all_predictions())
 @app.route("/api/refresh")
@@ -68,7 +77,8 @@ def api_teams(): return jsonify({"snapshot_date":SNAPSHOT_DATE,"teams":[features
 def api_predict():
  h,a=request.args.get("home","Arsenal"),request.args.get("away","Manchester United")
  if canon(h) not in TEAMS or canon(a) not in TEAMS: return jsonify({"error":"unknown team","teams":list(TEAMS)}),400
- return jsonify(predict(h,a))
+ try: return jsonify(predict(h,a))
+ except ValueError as exc: return jsonify({"error":str(exc)}),400
 @app.route("/")
 def home():
  data=all_predictions(); rows=""
@@ -81,5 +91,5 @@ def home():
   <p>{p['explanation']}</p></article>"""
  return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Premier League Match Predictor</title>
  <style>body{{font-family:Arial;background:#07111f;color:#eef4ff;margin:0;padding:28px}}main{{max-width:1050px;margin:auto}}article{{background:#101d31;border:1px solid #263b5c;border-radius:16px;padding:20px;margin:16px 0}}h1{{font-size:42px}}h2 span{{color:#8ea6c7;font-size:18px}}.meta,.labels,p{{color:#a9bad2}}.bar{{display:flex;height:18px;overflow:hidden;border-radius:99px;background:#333;margin:14px 0}}.home{{background:#37d67a}}.draw{{background:#f5c518}}.away{{background:#4da3ff}}.labels{{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}}.score{{font-size:22px;font-weight:800;color:#f5c518}}.xg{{font-size:18px;margin-top:5px}}a{{color:#7cc4ff}}</style></head>
- <body><main><h1>Premier League Match Predictor</h1><p>{data['source']}</p><p>Model: {data['model']}. Features are Elo style team strength, goals scored, goals conceded, points per game form, and home advantage. Poisson maths turns expected goals into every scoreline probability. Percentages are estimates, not betting advice and not guarantees. Injuries, lineups, red cards, and luck are not fully captured.</p>{rows}<p>API: <a href='/api/predictions'>/api/predictions</a></p></main></body></html>"""
+ <body><main><h1>Premier League Match Predictor</h1><p>{data['source']}</p><p>Model: {data['model']}. Features are Elo style team strength, goals scored, goals conceded, and home advantage. The same goals data feeds several features, so strong teams get counted more than once. Poisson maths turns predicted goals into every scoreline probability. Percentages are rough estimates with no backtest behind them, not betting advice and not guarantees. Injuries, lineups, red cards, and luck are not captured.</p>{rows}<p>API: <a href='/api/predictions'>/api/predictions</a></p></main></body></html>"""
 if __name__=="__main__": app.run(host="127.0.0.1",port=5007,debug=False)

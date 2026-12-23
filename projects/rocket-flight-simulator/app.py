@@ -4,10 +4,22 @@ from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
 
 def simulate(p):
+    # Reject degenerate inputs instead of simulating nonsense (negative drag
+    # used to accelerate the rocket to billions of metres).
+    for key in ('dry_mass','prop_mass','thrust','burn_time','diameter','cd','angle','parachute_cd','parachute_area'):
+        if not math.isfinite(p[key]): raise ValueError(f'{key} must be a finite number.')
+    if p['dry_mass']<=0: raise ValueError('Dry mass must be above zero.')
+    if p['prop_mass']<0 or p['thrust']<0 or p['cd']<0 or p['parachute_cd']<0 or p['parachute_area']<0:
+        raise ValueError('Propellant, thrust, drag and parachute values cannot be negative.')
+    if p['diameter']<=0: raise ValueError('Diameter must be above zero.')
+    if p['prop_mass']>0 and p['burn_time']<=0: raise ValueError('Burn time must be above zero when there is propellant.')
+    if not 45<=p['angle']<=90: raise ValueError('Launch angle must be between 45 and 90 degrees from horizontal, like a launch rail.')
+    if p['thrust']>5000 or p['dry_mass']+p['prop_mass']>100 or p['diameter']>2: raise ValueError('That is outside model rocket scale for this simulator.')
     dt=0.02; t=x=y=vx=vy=0.0; angle=math.radians(p['angle']); mass=p['dry_mass']+p['prop_mass']
     rows=[]; apogee=max_speed=0; phase='powered'
     while t < 300:
-        thrust=p['thrust'] if t < p['burn_time'] else 0
+        # No propellant means no thrust, however long the burn time says.
+        thrust=p['thrust'] if (t < p['burn_time'] and p['prop_mass']>0) else 0
         if thrust==0 and phase=='powered': phase='coast'
         if vy<0 and y>1: phase='descent'
         speed=math.hypot(vx,vy); area=math.pi*(p['diameter']/2)**2
@@ -20,8 +32,13 @@ def simulate(p):
         tx,ty=(math.cos(angle),math.sin(angle)) if speed<20 else (ux,uy)
         ax=(thrust*tx-drag*ux)/mass; ay=(thrust*ty-drag*uy)/mass-9.81
         vx+=ax*dt; vy+=ay*dt; x+=vx*dt; y=max(0,y+vy*dt); t+=dt
-        if t<p['burn_time']: mass=max(p['dry_mass'],mass-p['prop_mass']/p['burn_time']*dt)
-        apogee=max(apogee,y); max_speed=max(max_speed,speed)
+        if t<p['burn_time'] and p['prop_mass']>0: mass=max(p['dry_mass'],mass-p['prop_mass']/p['burn_time']*dt)
+        apogee=max(apogee,y); max_speed=max(max_speed,math.hypot(vx,vy))
+        # Never lifted off and the motor is done: stop instead of letting
+        # gravity build up fake speed while the rocket sits on the pad.
+        if apogee==0 and y==0 and (thrust==0 or t>=p['burn_time']):
+            rows.append({'t':round(t,2),'x':round(x,2),'y':0,'vx':0,'vy':0,'speed':0,'phase':'no liftoff'})
+            break
         if len(rows)==0 or t-rows[-1]['t']>=0.1:
             rows.append({'t':round(t,2),'x':round(x,2),'y':round(y,2),'vx':round(vx,2),'vy':round(vy,2),'speed':round(speed,2),'phase':phase})
         if t>1 and y<=0 and vy<0:
@@ -38,13 +55,20 @@ def index(): return HTML
 @app.post('/api/simulate')
 def api():
     p={**DEFAULTS,**request.get_json(force=True)}
-    p={k:float(v) for k,v in p.items()}
+    try:
+        p={k:float(v) for k,v in p.items()}
+        if p['dry_mass']+p['prop_mass']<=0: raise ValueError('Total mass must be above zero.')
+    except (TypeError,ValueError) as exc:
+        return jsonify(error=str(exc)),400
     if p['thrust']/((p['dry_mass']+p['prop_mass'])*9.81)<=1:
         return jsonify(error='Thrust to weight is 1 or less, so this rocket will not lift off. Increase thrust or reduce mass.'),400
-    return jsonify(simulate(p))
+    try: return jsonify(simulate(p))
+    except ValueError as exc: return jsonify(error=str(exc)),400
 @app.post('/api/export')
 def export():
-    rows=request.get_json(force=True)['rows']; out=io.StringIO(); w=csv.DictWriter(out,fieldnames=rows[0].keys());w.writeheader();w.writerows(rows)
+    rows=request.get_json(force=True).get('rows') or []
+    if not rows: return jsonify(error='Run a simulation before exporting.'),400
+    out=io.StringIO(); w=csv.DictWriter(out,fieldnames=rows[0].keys());w.writeheader();w.writerows(rows)
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='rocket-flight.csv')
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rocket Flight Simulator</title>
 <style>body{font-family:Arial;background:#0d1512;color:#eef5ef;margin:0}main{max-width:1100px;margin:auto;padding:20px}.card{background:#16241c;border:1px solid #2b4636;border-radius:14px;padding:16px;margin:14px 0}

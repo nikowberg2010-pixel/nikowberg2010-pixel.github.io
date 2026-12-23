@@ -196,9 +196,90 @@ function syntheticPose(exercise, phase) {
   return lm;
 }
 
+// Skeleton segments drawn over video or the demo canvas (landmark index pairs).
+var CONNECTIONS = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],
+                   [23,24],[23,25],[25,27],[24,26],[26,28]];
+
+// How far into a rep the primary joint is: 0 at the top, 1 at full depth.
+function depthProgress(m, exercise) {
+  if (!m) return 0;
+  var t = THRESH[exercise];
+  return clamp((t.up - m.primary) / (t.up - t.down), 0, 1);
+}
+
+// Light exponential smoothing for live pose jitter. Raw landmarks flicker a
+// few degrees frame to frame, which can trip the rep thresholds early.
+// Smoothing only the scored angles keeps the state machine honest without
+// hiding real movement. Call reset() when switching exercise or source.
+function createSmoother(alpha) {
+  var a = clamp(alpha === undefined ? 0.55 : alpha, 0.05, 1);
+  var prev = null;
+  var keys = ["primary", "elbow", "knee", "hipAngle", "backDeviation",
+              "torsoLean", "symmetry"];
+  function smooth(m) {
+    if (!m) return null;
+    var out = {};
+    for (var k in m) out[k] = m[k];
+    if (prev) {
+      keys.forEach(function (key) {
+        if (typeof m[key] === "number" && typeof prev[key] === "number")
+          out[key] = prev[key] + a * (m[key] - prev[key]);
+      });
+    }
+    prev = {};
+    for (var k2 in out) prev[k2] = out[k2];
+    return out;
+  }
+  smooth.reset = function () { prev = null; };
+  return smooth;
+}
+
+// Turn a getUserMedia or pose-model failure into a plain, actionable message.
+// Returns {code, message}. The UI adds the demo fallback note.
+function cameraErrorMessage(err) {
+  var name = (err && err.name) || "";
+  var detail = (err && err.message) || "";
+  switch (name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+      return { code: "permission-denied",
+        message: "Camera permission was blocked. Allow camera access in your browser site settings, then press Start webcam again." };
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return { code: "no-camera",
+        message: "No camera was found on this device. Plug one in or pick a different device, then try again." };
+    case "NotReadableError":
+    case "TrackStartError":
+      return { code: "camera-busy",
+        message: "The camera could not be read. It may be in use by another app or tab. Close that app, then try again." };
+    case "OverconstrainedError":
+    case "ConstraintNotSatisfiedError":
+      return { code: "unsupported-settings",
+        message: "The camera does not support the requested video settings. Try again, or use a different camera." };
+    case "AbortError":
+      return { code: "aborted",
+        message: "Camera start was interrupted. Press Start webcam to try again." };
+    case "SecurityError":
+    case "InsecureContextError":
+      return { code: "insecure-context",
+        message: "Webcam access needs a secure page (HTTPS or localhost). Open this page over HTTPS, then try again." };
+    case "PoseLoadError":
+      return { code: "pose-load-failed",
+        message: "The MediaPipe Pose model did not load from its CDN. Check your internet connection, then press Start webcam again." };
+    case "PoseRunError":
+      return { code: "pose-run-failed",
+        message: "The pose model stopped while analyzing video. Press Start webcam to restart it." };
+    default:
+      return { code: "unknown",
+        message: "The camera could not start" + (detail ? " (" + detail + ")" : "") + ". Check the camera and browser permissions, then try again." };
+  }
+}
+
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, syntheticPose: syntheticPose,
-            THRESH: THRESH, LANDMARKS: L };
+            depthProgress: depthProgress, createSmoother: createSmoother,
+            cameraErrorMessage: cameraErrorMessage,
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

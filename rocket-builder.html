@@ -395,7 +395,7 @@ var ENGINES = {
   kestrel:{name:"Kestrel", fuel:"RP-1 kerosene + LOX", desc:"Balanced liquid engine. Throttles and steers well.", thrust:62000, isp:305, mass:520, density:0.92, throttle:true, tags:"62 kN · Isp 305s · kerosene"},
   raptor:{name:"Raptor", fuel:"Methane + LOX (methalox)", desc:"Big thrust and good efficiency. Drinks fuel fast.", thrust:96000, isp:335, mass:650, density:0.78, throttle:true, tags:"96 kN · Isp 335s · methane"},
   hydro:{name:"Hydrolox", fuel:"Liquid hydrogen + LOX", desc:"Super efficient, gentle push. Hydrogen is bulky, so the tank holds fewer kilos.", thrust:52000, isp:450, mass:570, density:0.42, throttle:true, tags:"52 kN · Isp 450s · hydrogen"},
-  ion:{name:"Ion drive", fuel:"Xenon gas, electric", desc:"Amazing efficiency, almost no push. Great in space, useless on the pad. Try it.", thrust:5000, isp:1400, mass:260, density:0.5, throttle:true, tags:"5 kN · Isp 1400s · electric"}
+  ion:{name:"Ion drive", fuel:"Xenon gas, electric", desc:"Amazing efficiency, almost no push. Real ion drives push with millinewtons, this 5 kN version is game scale and still useless on the pad. Try it.", thrust:5000, isp:1400, mass:260, density:0.5, throttle:true, tags:"5 kN · Isp 1400s · electric"}
 };
 var FINS = {
   none:{name:"No fins", desc:"Brave. The rocket will decide where to point.", mass:0, cdAdd:0, stab:-30, tags:"stability -30"},
@@ -456,13 +456,16 @@ function derive(c){
 }
 function estimateApogee(c){
   var d = derive(c);
+  /* Unstable builds tumble, and a tumbling rocket has far more drag.
+     Without this the flight computer rated finless builds highest. */
+  var cdEff = d.cd * (d.stab < 42 ? 4.0 : d.stab < 58 ? 1.6 : 1.0);
   var y=0, v=0, fuel=d.fuelKg, t=0, dt=0.2, maxY=0;
   while (t < 900){
     var mass = d.dry + fuel;
     var thrust = 0;
     if (fuel > 0){ thrust = d.eng.thrust; fuel = Math.max(0, fuel - d.burnRate*dt); }
     var rho = 1.225 * Math.exp(-y/8500);
-    var drag = 0.5 * rho * v * Math.abs(v) * d.cd * d.area;
+    var drag = 0.5 * rho * v * Math.abs(v) * cdEff * d.area;
     var a = (thrust - drag)/mass - G;
     if (y <= 0 && v <= 0 && a <= 0){ if (fuel<=0) break; t+=dt; continue; }
     v += a*dt; y += v*dt; t += dt;
@@ -549,6 +552,8 @@ function refreshStats(){
   if (!cfg.chute) w.push({cls:"", txt:"<b>No parachute:</b> whatever goes up will come down fast. Landing bonus is off the table."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
+  if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});
+  if (d.stab < 42) w.push({cls:"", txt:"<b>Estimate assumes tumbling drag:</b> an unstable rocket will not fly the straight line the estimate wants."});
   if (d.twr >= 1 && d.stab >= 55 && est > 100000) w.push({cls:"ok", txt:"<b>Space shot:</b> this build can cross the Karman line at 100 km. Fly it clean."});
   else if (d.twr >= 1.35 && d.stab >= 58 && w.length === 0) w.push({cls:"ok", txt:"<b>Flight ready:</b> good thrust, steady fins, chute packed. Hit LAUNCH."});
   document.getElementById("warnings").innerHTML = w.map(function(x){
@@ -837,6 +842,9 @@ function stepFlight(dt){
   if (f.y > f.maxAlt) f.maxAlt = f.y;
   if (speed > f.maxVel) f.maxVel = speed;
 
+  /* A rocket that cannot lift even its empty weight will never leave,
+     however long it burns. End the pad burn instead of waiting it out. */
+  if (!f.liftoff && f.engineOn && f.t > 6 && d.eng.thrust <= d.dry * G){ finishFlight("pad"); return; }
   /* milestones */
   var mach = speed / 343;
   if (mach >= 1) milestone("mach1","MACH 1","Broke the sound barrier.");

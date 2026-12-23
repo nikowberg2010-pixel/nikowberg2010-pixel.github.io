@@ -176,9 +176,9 @@ def sane_camera_step(homography, width, height, max_shift_frac=0.42):
 def detect_pass_events(frames):
     """Real passes only: owned, released, travelled, received.
 
-    A pass needs one player close to the ball for at least two sampled
+    A pass needs one player close to the ball for at least three sampled
     frames, the ball then travelling at least 4 m, and a different
-    player close to it for at least two sampled frames within 3.5 s.
+    player close to it for at least three sampled frames within 3.5 s.
     If the ball is lost for over 0.8 s mid pass, the event is dropped
     instead of drawing a fake line.
     """
@@ -1062,7 +1062,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             p["team"] = team_of.get(p["track"], 0)
     players = []
     for track in tracks:
-        pts = track["points"]; distance, speeds = 0.0, []
+        pts = track["points"]
+        if not pts: continue
+        distance, speeds = 0.0, []
         for a, b in zip(pts, pts[1:]):
             dt = b["t"] - a["t"]
             if 0 < dt <= 1.0:
@@ -1096,7 +1098,7 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                     "line": float(np.percentile(arr[:, 0], 20 if team == 0 else 80))})
         if frame.get("ball") and pos:
             nearest = min(frame["players"], key=lambda p: math.dist(p["pos"], frame["ball"]))
-            if math.dist(nearest["pos"], frame["ball"]) < 4:
+            if math.dist(nearest["pos"], frame["ball"]) < 4 and nearest["team"] in (0, 1):
                 possession[nearest["team"]] += 1
     teams_out = []
     for team in (0, 1):
@@ -1106,7 +1108,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                           "space_control_pct": round(float(np.mean([c[team] for c in controls])), 1) if controls else 50,
                           "avg_pos": [avg("avg_x"), avg("avg_y")], "width_m": avg("width"),
                           "length_m": avg("length"), "line_height_m": avg("line"),
-                          "possession_est_pct": round(possession[team] / max(1, sum(possession)) * 100, 1)})
+                          # No ball ownership observed means unknown, shown as 50/50
+                          # rather than 0 percent for both teams.
+                          "possession_est_pct": round(possession[team] / sum(possession) * 100, 1) if sum(possession) else 50.0})
     frames_2d = build_2d_frames(tracks, frames_out)
     return {"id": uuid.uuid4().hex[:10], "created": int(time.time()), "source": source,
             "video": info, "players": sorted(players, key=lambda p: -p["distance_m"]),
@@ -1146,6 +1150,8 @@ def upload():
     file = request.files.get("video")
     if not file or not file.filename:
         return jsonify(error="Choose a video first."), 400
+    if Path(file.filename).suffix.lower() not in (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"):
+        return jsonify(error="That does not look like a video file. Use mp4, mov, avi, mkv or webm."), 400
     name = f"{uuid.uuid4().hex[:8]}_{secure_filename(file.filename)}"
     path = UPLOADS / name; file.save(path)
     poster(path, UPLOADS / (path.stem + ".jpg"))
@@ -1342,7 +1348,7 @@ def export():
         writer.writerow(["team", t["name"], t["team"], "", "", *t["avg_pos"], ""])
     writer.writerow([]); writer.writerow(["event", "team", "player", "time_s"])
     for e in result.get("events", []):
-        writer.writerow([e["type"], e["team"], e.get("player", ""), e["t"]])
+        writer.writerow([e.get("type", ""), e.get("team", ""), e.get("player", ""), e.get("t", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

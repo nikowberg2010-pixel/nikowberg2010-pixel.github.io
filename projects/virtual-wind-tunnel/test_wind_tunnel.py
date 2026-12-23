@@ -10,3 +10,13 @@ def test_api():
     r=c.post('/api/simulate',json={'shape':'jet','speed_kmh':500,'angle':8}).get_json()
     assert r['drag_n']>0 and r['lift_n']>0
     assert c.get('/api/export.csv?shape=car&speed_kmh=100').status_code==200
+
+def test_stall_is_symmetric_and_sphere_ignores_angle():
+    assert simulate('airfoil',180,-22)['stall_warning']
+    assert simulate('airfoil',180,-22)['lift_n'] < 0
+    assert simulate('sphere',180,0)['cd']==simulate('sphere',180,30)['cd']
+
+def test_unknown_shape_is_rejected():
+    import pytest
+    with pytest.raises(ValueError):
+        simulate('banana',180,6)

@@ -267,14 +267,14 @@
   <div class="wrap hero-in">
     <div>
       <h1>Projects</h1>
-      <p class="role">Niko Wennerberg, high school junior building software for aerospace, sport, and everyday life</p>
+        <p class="role">Niko Wennerberg</p>
       <p class="lede">I am a junior at Freedom High School in Chantilly, Virginia, aiming for a career in aerospace engineering and military aviation. I build Python apps that solve real problems: analysing soccer match video, simulating a rocket flight, predicting satellite passes, and splitting a dinner check down to the exact cent.</p>
       <div class="hero-cta">
         <a class="btn primary" href="#projects">See the projects</a>
         <a class="btn" href="#about">About me</a>
       </div>
       <div class="hero-stats">
-        <div class="hstat"><div class="num">17</div><div class="lbl">Projects in this portfolio</div></div>
+        <div class="hstat"><div class="num">11</div><div class="lbl">Projects in this portfolio</div></div>
       </div>
     </div>
     <div class="orbit-card hero-jet-card">
@@ -305,7 +305,7 @@
       <div>
         <div class="sec-index">PROJECTS</div>
         <h2 class="sec-title">Projects</h2>
-        <p class="sec-sub">Seventeen projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
+        <p class="sec-sub">Eleven projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -342,12 +342,12 @@
             <h4>Mini rocket simulator</h4>
             <p class="dsub">A simplified version of the same physics, running in your browser. Change the inputs and launch.</p>
             <div class="field-grid">
-              <div class="field"><label for="rkDry">Dry mass (kg)</label><input id="rkDry" type="number" step="0.1" min="0.2" value="1.2" /></div>
-              <div class="field"><label for="rkProp">Propellant (kg)</label><input id="rkProp" type="number" step="0.05" min="0" value="0.35" /></div>
-              <div class="field"><label for="rkThrust">Thrust (N)</label><input id="rkThrust" type="number" step="1" min="1" value="85" /></div>
-              <div class="field"><label for="rkBurn">Burn time (s)</label><input id="rkBurn" type="number" step="0.1" min="0.2" value="2.4" /></div>
-              <div class="field"><label for="rkCd">Drag coefficient</label><input id="rkCd" type="number" step="0.05" min="0" value="0.45" /></div>
-              <div class="field"><label for="rkAngle">Launch angle (deg)</label><input id="rkAngle" type="number" step="1" min="45" max="90" value="90" /></div>
+              <div class="field"><label for="rkDry">Dry mass (kg)</label><input id="rkDry" type="number" step="0.1" min="0.2" value="0.45" /></div>
+              <div class="field"><label for="rkProp">Propellant (kg)</label><input id="rkProp" type="number" step="0.05" min="0" value="0.08" /></div>
+              <div class="field"><label for="rkThrust">Thrust (N)</label><input id="rkThrust" type="number" step="1" min="1" value="28" /></div>
+              <div class="field"><label for="rkBurn">Burn time (s)</label><input id="rkBurn" type="number" step="0.1" min="0.2" value="1.6" /></div>
+              <div class="field"><label for="rkCd">Drag coefficient</label><input id="rkCd" type="number" step="0.05" min="0" value="0.55" /></div>
+              <div class="field"><label for="rkAngle">Launch angle (deg)</label><input id="rkAngle" type="number" step="1" min="45" max="90" value="88" /></div>
             </div>
             <button type="button" class="btn primary small" id="rkLaunch">Launch</button>
             <div class="visual" style="margin-top:14px">
@@ -422,7 +422,7 @@
           <li><b>Pass predictions</b> for passes rising above 10 degrees elevation over Chantilly.</li>
           <li><b>Real orbital math.</b> The Python app fetches current TLE data from CelesTrak and propagates it with SGP4. Live data was verified during testing.</li>
         </ul>
-        <div class="honest"><b>Why no live positions here?</b> This portfolio page is static, so it cannot fetch fresh orbital data. The downloadable Python version is the one that tracks satellites live.</div>
+        <div class="honest"><b>Why no live positions here?</b> This page shows an illustrative drawing, not live data. The downloadable Python version fetches current orbital elements, and if the feed is down it reports an error instead of showing a stale position.</div>
         <div class="tags">
           <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">SGP4</span><span class="tag">CelesTrak TLE data</span><span class="tag">HTML</span>
         </div>
@@ -430,93 +430,7 @@
 
         </div>
   </section>
-      <article class="card" data-group="aero">
-        <div class="card-top"><div><div class="cat">Thermal Protection</div><h3>Reentry Heating Estimator</h3></div><span class="badge">New</span></div>
-        <p>How hot does a capsule get coming home? This integrates a ballistic entry through an exponential atmosphere and applies the Sutton-Graves stagnation heating equation, the same first estimate used in real heat shield sizing. Presets cover Orion lunar return at 11 km/s, Apollo, a low Earth orbit return, and Mars entry.</p>
-        <ul class="feat">
-          <li><b>Orion preset:</b> peak heating 295 W/cm2 at 51 km altitude, total heat load about 16,600 J/cm2.</li>
-          <li><b>Material check:</b> PICA, AVCOAT, and carbon phenolic against approximate limits. Silica tile fails a lunar return, which is why Orion does not use it.</li>
-          <li><b>Honest limit:</b> ballistic entry overstates peak g versus Orion's guided skip entry. Educational estimator, not flight design.</li>
-        </ul>
-        <div class="tags"><span class="tag">Python</span><span class="tag">Sutton-Graves</span><span class="tag">Heat shields</span></div>
-        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="reentryDemo" aria-expanded="false">Try the mini estimator</button>
-        <div class="demo-panel" id="reentryDemo" hidden>
-          <div class="field-grid">
-            <div class="field"><label>Entry speed (km/s) <span id="reVv">11</span></label><input id="reV" type="range" min="5" max="13" step="0.1" value="11"></div>
-            <div class="field"><label>Nose radius (m) <span id="reRv">2.5</span></label><input id="reR" type="range" min="0.3" max="5" step="0.1" value="2.5"></div>
-          </div>
-          <div class="out-grid"><div class="out"><div class="v" id="reQ">...</div><div class="k">Peak heating W/cm2 at 50 km</div></div>
-          <div class="out"><div class="v" id="reMat">...</div><div class="k">Heat shield verdict</div></div></div>
-          <p class="demo-note">Heating scales with velocity cubed and falls with a blunter nose. That is why capsules are blunt, not pointy. Full app integrates the whole entry.</p>
-        </div></div>
-        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/reentry-heating-estimator">Download Reentry Heating Estimator source code</a></p>
-      </article>
-
-      <article class="card" data-group="aero">
-        <div class="card-top"><div><div class="cat">Orbital Mechanics</div><h3>Orbital Rendezvous Planner</h3></div><span class="badge">New</span></div>
-        <p>Catching another spacecraft is backwards from driving. Speed up and your orbit grows, so you fall behind. This planner computes Hohmann transfer burns and phasing orbits to rendezvous with a target ahead of you, with ISS, GEO servicing, and Hubble style presets.</p>
-        <ul class="feat">
-          <li><b>ISS preset:</b> drop 40 km lower, gain 3.18 degrees per orbit, two burns of 11.3 m/s, rendezvous in about 58 hours.</li>
-          <li><b>Same orbit, wrong phase:</b> the planner says infeasible instead of inventing numbers. You never catch up.</li>
-          <li><b>Honest limit:</b> circular coplanar orbits, impulsive burns, no drag or plane change.</li>
-        </ul>
-        <div class="tags"><span class="tag">Python</span><span class="tag">Hohmann transfer</span><span class="tag">Phasing</span></div>
-        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="rendezvousDemo" aria-expanded="false">Try the mini planner</button>
-        <div class="demo-panel" id="rendezvousDemo" hidden>
-          <div class="field-grid">
-            <div class="field"><label>Target altitude (km) <span id="rvAv">420</span></label><input id="rvA" type="range" min="300" max="2000" step="10" value="420"></div>
-            <div class="field"><label>Altitude offset (km) <span id="rvOv">-40</span></label><input id="rvO" type="range" min="-150" max="150" step="5" value="-40"></div>
-          </div>
-          <div class="out-grid"><div class="out"><div class="v" id="rvGain">...</div><div class="k">Catch up deg per orbit</div></div>
-          <div class="out"><div class="v" id="rvDv">...</div><div class="k">Total delta-v m/s</div></div></div>
-          <p class="demo-note">Try a positive offset. You go higher, slower, and the target pulls away. Lower is faster in orbit.</p>
-        </div></div>
-        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/orbital-rendezvous-planner">Download Orbital Rendezvous Planner source code</a></p>
-      </article>
-
-      <article class="card" data-group="aero">
-        <div class="card-top"><div><div class="cat">Stealth / Electromagnetics</div><h3>Radar Cross Section Estimator</h3></div><span class="badge">New</span></div>
-        <p>Why does shaping matter more than size for stealth? Basic physical optics for a sphere, flat plate, cone, cylinder, and corner reflector across radar bands, with detection range from the fourth root law.</p>
-        <ul class="feat">
-          <li><b>Headline result:</b> a 1 m flat plate facing an X band radar returns about 14,000 m2. Tilt it 30 degrees and it collapses below 1 m2.</li>
-          <li><b>Fourth root law:</b> cutting radar cross section by 10,000 only cuts detection range by 10. Stealth buys time, not invisibility.</li>
-          <li><b>Honest limit:</b> textbook approximations and rough public comparison values. Educational estimator.</li>
-        </ul>
-        <div class="tags"><span class="tag">Python</span><span class="tag">Radar</span><span class="tag">Stealth shaping</span></div>
-        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="rcsDemo" aria-expanded="false">Try the mini estimator</button>
-        <div class="demo-panel" id="rcsDemo" hidden>
-          <div class="field-grid">
-            <div class="field"><label>Plate tilt (deg) <span id="rcTv">0</span></label><input id="rcT" type="range" min="0" max="80" step="1" value="0"></div>
-            <div class="field"><label>Frequency (GHz) <span id="rcFv">10</span></label><input id="rcF" type="range" min="1" max="18" step="0.5" value="10"></div>
-          </div>
-          <div class="out-grid"><div class="out"><div class="v" id="rcS">...</div><div class="k">RCS of 1 m plate, m2</div></div>
-          <div class="out"><div class="v" id="rcD">...</div><div class="k">Detection range vs 1 m2</div></div></div>
-          <p class="demo-note">Flat surfaces facing the radar are mirrors. Stealth jets angle every surface so the reflection goes somewhere else.</p>
-        </div></div>
-        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/radar-cross-section-estimator">Download Radar Cross Section Estimator source code</a></p>
-      </article>
-
-      <article class="card" data-group="aero">
-        <div class="card-top"><div><div class="cat">Space Systems</div><h3>Constellation Coverage Planner</h3></div><span class="badge">New</span></div>
-        <p>How many satellites does continuous coverage take? Footprint geometry, orbital period, instant coverage, and a trade table from 1 to 2,000 satellites, with GPS, Iridium, Starlink, and missile warning presets.</p>
-        <ul class="feat">
-          <li><b>GPS preset:</b> one satellite at 20,200 km sees about 30 percent of Earth, so 24 give continuous global coverage.</li>
-          <li><b>The tradeoff:</b> low orbit means small footprints and hundreds of satellites, high orbit means few satellites and weaker signals.</li>
-          <li><b>Honest limit:</b> instant coverage is an upper bound. Overlap and phasing decide the real number.</li>
-        </ul>
-        <div class="tags"><span class="tag">Python</span><span class="tag">Coverage geometry</span><span class="tag">Trade studies</span></div>
-        <div class="demo"><button type="button" class="btn small demo-toggle" data-target="constellationDemo" aria-expanded="false">Try the mini planner</button>
-        <div class="demo-panel" id="constellationDemo" hidden>
-          <div class="field-grid">
-            <div class="field"><label>Altitude (km) <span id="coAv">20200</span></label><input id="coA" type="range" min="400" max="36000" step="100" value="20200"></div>
-            <div class="field"><label>Satellites <span id="coNv">24</span></label><input id="coN" type="range" min="1" max="500" step="1" value="24"></div>
-          </div>
-          <div class="out-grid"><div class="out"><div class="v" id="coOne">...</div><div class="k">Earth seen by one satellite</div></div>
-          <div class="out"><div class="v" id="coCov">...</div><div class="k">Coverage estimate</div></div></div>
-          <p class="demo-note">Drop the altitude to 550 km and see how many satellites Starlink style coverage needs.</p>
-        </div></div>
-        <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/constellation-coverage-planner">Download Constellation Coverage Planner source code</a></p>
-      </article>
+      
 
 <section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
@@ -534,7 +448,6 @@ const W=900,H=280,NX=180,NY=56,CS=5,N=NX*NY;
 const ex=[0,1,0,-1,0,1,-1,-1,1],ey=[0,0,1,0,-1,1,1,-1,-1],w=[4/9,1/9,1/9,1/9,1/9,1/36,1/36,1/36,1/36],opp=[0,3,4,1,2,7,8,5,6];
 let f=new Float32Array(N*9),g=new Float32Array(N*9),solid=new Uint8Array(N),ux=new Float32Array(N),uy=new Float32Array(N),spd=new Float32Array(N);
 let curKey='',frame=0,angleState=6,lastObj='';
-const data={airfoil:[.0315,.658],jet:[.0434,.48],car:[.32,0],sphere:[.47,0],cylinder:[1.1,0],box:[1.05,0],teardrop:[.04,0]};
 
 const RHO=1.225,MU=1.81e-5; // sea level air density kg/m3, dynamic viscosity Pa s
 // Reference areas m2 and characteristic lengths m, stated in readout so numbers are checkable
@@ -547,9 +460,9 @@ function aero(obj,spKmh,angDeg){
   // Thin airfoil theory pre-stall: Cl = 2 pi alpha (alpha in radians), stall near 15 deg, then Cl falls
   const stall=15*Math.PI/180;
   if(Math.abs(alpha)<=stall)cl=2*Math.PI*alpha;
-  else cl=Math.sign(alpha)*Math.max(0.35,2*Math.PI*stall-(Math.abs(alpha)-stall)*1.1);
+  else cl=Math.sign(alpha)*Math.max(0,2*Math.PI*stall-(Math.abs(angDeg)-15)*0.022);
   // Cd: profile + induced (k Cl^2) + separation growth past stall
-  cd=(obj==='jet'?0.035:0.008)+0.045*cl*cl+Math.max(0,Math.abs(angDeg)-15)*0.016+Math.max(0,Math.abs(angDeg)-45)*0.02;
+  cd=Math.min(2.0,(obj==='jet'?0.035:0.008)+0.045*cl*cl+Math.max(0,Math.abs(angDeg)-15)*0.016+Math.max(0,Math.abs(angDeg)-45)*0.02);
   A=geom[obj].A; // planform area, standard for lift
  }else{
   cl=0;
@@ -574,7 +487,7 @@ function inside(px,py,obj,ang){
  const a=-ang*Math.PI/180,dx=px-450,dy=py-140;
  const lx=dx*Math.cos(a)-dy*Math.sin(a),ly=dx*Math.sin(a)+dy*Math.cos(a);
  if(obj==='sphere')return dx*dx+dy*dy<55*55;
- if(obj==='cylinder')return Math.abs(dx)<34&&Math.abs(dy)<70;
+ if(obj==='cylinder')return Math.abs(lx)<34&&Math.abs(ly)<70;
  if(obj==='box')return Math.abs(lx)<70&&Math.abs(ly)<45;
  if(obj==='teardrop')return Math.abs(ly)<tearHalf(lx);
  if(obj==='car')return (Math.abs(lx)<110&&Math.abs(ly+5)<28)||(Math.abs(lx+5)<55&&ly>-62&&ly<-20);
@@ -713,7 +626,7 @@ function draw(){
  if(Math.abs(lift)>10)arrow(450,140,450,140-Math.sign(lift)*Math.min(68,18+Math.abs(lift)/60),'#22d3ee','LIFT');
  arrow(628,168,628+Math.min(95,24+drag/40),168,'#fb923c','DRAG');
  x.fillStyle='rgba(255,255,255,.72)';x.font='12px sans-serif';
- x.fillText('White smoke streamlines: smooth flow hugs streamlined shapes, bluff shapes shed curling wake vortices',24,268);
+ x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
  document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
@@ -776,7 +689,7 @@ draw();
           <li><b>Team shape metrics.</b> Space control, team width and length, and line height come from the spread of tracked positions across the pitch.</li>
           <li><b>CSV export.</b> Per player and per team numbers export for closer analysis after the match.</li>
         </ul>
-        <div class="honest"><b>Current status, honestly:</b> the built in demo simulation works, and full match fast mode was tested on a synthetic match. On my own real 40 minute video, the original corner based setup failed because the pitch corners are not visible in the footage, and the heatmap and stats did not display. The current version fixes that setup with landmark calibration, the heatmap on by default, and on screen diagnostics, and it passed a test on a synthetic zoomed clip that shows only part of the pitch. Verification on my real match is still in progress. Tracking stats such as distance and speed are estimates from video, and event counts like shots and tackles are tagged manually by the user, not detected automatically.</div>
+        <div class="honest"><b>Current status, honestly:</b> the built in demo simulation works, and full match fast mode was tested on a synthetic match. On my own real 40 minute video, the original corner based setup failed because the pitch corners are not visible in the footage, and the heatmap and stats did not display. The current version fixes that setup with landmark calibration, the heatmap on by default, and on screen diagnostics, and it passed a test on a synthetic zoomed clip that shows only part of the pitch. A real 15 second segment is tracked above. Verification on a full real match is still in progress. Tracking stats such as distance and speed are estimates from video, and event counts like shots and tackles are tagged manually by the user, not detected automatically.</div>
         <div class="tags">
           <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">OpenCV</span><span class="tag">NumPy</span><span class="tag">HTML</span><span class="tag">Homography</span>
         </div>
@@ -786,135 +699,12 @@ draw();
   </section>
 <section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
-<p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, expected goals xG, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. Estimates only, not betting advice. Injuries and lineups are not fully captured.</p>
+<p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>xG 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>xG 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>xG 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>xG 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>xG 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>xG 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>xG 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>xG 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>xG 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>xG 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
 
 
-<section id="swim-stroke-analyzer" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
-<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION / SWIMMING</p><h2>Swim Stroke Analyzer</h2>
-<p>Built from my life as varsity swim captain and junior coach. Live webcam or uploaded swim video goes through MediaPipe Pose, a pretrained landmark detector, then my original analysis logic detects freestyle recovery to catch and pull hand entry, counts strokes, and estimates stroke rate, body roll, head position, elbow angle, left and right symmetry, tempo, distance per stroke, pace, and splits. Demo mode below uses a synthetic swimmer with live metrics. Side view works best. Underwater occlusion, splash, and lane lines limit accuracy, so feedback is an estimate, not coaching or medical advice.</p>
-<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><button id="ssaDemo" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Start demo swimmer</button><button id="ssaStop" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Stop</button><span id="ssaStatus">Synthetic demo, about 72 strokes per minute. Full app adds webcam and uploaded video.</span></div>
-<canvas id="ssaCanvas" width="960" height="420" style="width:100%;border-radius:14px;background:#0b5f8f"></canvas>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
-<div><b id="ssaSpm" style="font-size:1.8rem">0</b><br>strokes per min</div><div><b id="ssaCount" style="font-size:1.8rem">0</b><br>stroke count</div><div><b id="ssaPhase" style="font-size:1.3rem">-</b><br>left / right phase</div><div><b id="ssaRoll" style="font-size:1.8rem">0°</b><br>body roll estimate</div><div><b id="ssaSym" style="font-size:1.8rem">100%</b><br>symmetry</div><div><b id="ssaDps" style="font-size:1.8rem">-</b><br>distance per stroke, 25 m pool</div></div>
-<ul id="ssaTips"><li>Start the demo swimmer to see live metrics and feedback.</li></ul>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/swim-stroke-analyzer">Download Swim Stroke Analyzer source code</a>. Local app runs on port 5009 with webcam, uploaded video, manual lap timer, split calculator, tempo graph, and CSV or JSON export.</p>
-<script>
-// Swim Stroke Analyzer original analysis logic.
-// MediaPipe Pose supplies pretrained landmarks. Stroke phase, metrics, and feedback here are original.
-(function(global){"use strict";
-const IDX={nose:0,leftEar:7,rightEar:8,leftShoulder:11,rightShoulder:12,leftElbow:13,rightElbow:14,leftWrist:15,rightWrist:16,leftHip:23,rightHip:24,leftKnee:25,rightKnee:26,leftAnkle:27,rightAnkle:28};
-function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
-function angle(a,b,c){const v1={x:a.x-b.x,y:a.y-b.y},v2={x:c.x-b.x,y:c.y-b.y};const m=Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y)||1;return Math.acos(Math.max(-1,Math.min(1,(v1.x*v2.x+v1.y*v2.y)/m)))*180/Math.PI}
-function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
-function phaseFor(wrist,shoulder,prevVy){
-  const dy=wrist.y-shoulder.y;
-  if(dy<-0.08) return "recovery";
-  if(dy>0.10) return "pull";
-  return prevVy<0?"recovery":"catch";
-}
-class StrokeAnalyzer{
- constructor(){this.reset()}
- reset(){this.samples=[];this.events=[];this.lastPhase={left:null,right:null};this.lastWrist={};this.strokeTimes=[];this.leftCount=0;this.rightCount=0;this.startTime=null;this.lastTime=null}
- addFrame(lm,t){
-  if(!lm||lm.length<29) return null;
-  if(this.startTime===null)this.startTime=t;
-  const dt=this.lastTime===null?0:Math.max(0.001,t-this.lastTime);this.lastTime=t;
-  const ls=lm[IDX.leftShoulder],rs=lm[IDX.rightShoulder],lw=lm[IDX.leftWrist],rw=lm[IDX.rightWrist];
-  const le=lm[IDX.leftElbow],re=lm[IDX.rightElbow],nose=lm[IDX.nose];
-  const shoulderMid={x:(ls.x+rs.x)/2,y:(ls.y+rs.y)/2};
-  const hipMid={x:(lm[IDX.leftHip].x+lm[IDX.rightHip].x)/2,y:(lm[IDX.leftHip].y+lm[IDX.rightHip].y)/2};
-  const bodyRoll=clamp(Math.atan2(rs.y-ls.y,Math.max(0.01,Math.abs(rs.x-ls.x)))*180/Math.PI,-75,75);
-  const headOffset=(nose.y-shoulderMid.y);
-  const headPosition=headOffset<-0.12?"high":headOffset>0.08?"low":"neutral";
-  const leftElbow=angle(ls,le,lw),rightElbow=angle(rs,re,rw);
-  const sides=[["left",lw,ls],["right",rw,rs]];
-  for(const [side,wrist,shoulder] of sides){
-    const prev=this.lastWrist[side];const vy=prev&&dt?(wrist.y-prev.y)/dt:0;
-    const phase=phaseFor(wrist,shoulder,vy);
-    // A stroke is counted when recovery transitions into catch/pull, like hand entry.
-    if(this.lastPhase[side]==="recovery"&&phase!=="recovery"){
-      const last=this.strokeTimes[this.strokeTimes.length-1];
-      if(!last||t-last>0.35){
-        this.strokeTimes.push(t);this.events.push({t,side,type:"hand_entry"});
-        if(side==="left")this.leftCount++;else this.rightCount++;
-      }
-    }
-    this.lastPhase[side]=phase;this.lastWrist[side]={x:wrist.x,y:wrist.y};
-  }
-  const m=this.metrics(t);
-  const sample={t,leftPhase:this.lastPhase.left,rightPhase:this.lastPhase.right,bodyRoll,headPosition,headOffset,leftElbow,rightElbow,strokeRate:m.strokeRate,strokeCount:m.strokeCount,symmetry:m.symmetry};
-  this.samples.push(sample);if(this.samples.length>5000)this.samples.shift();
-  return {...sample,...m,feedback:this.feedback(sample,m)};
- }
- metrics(t){
-  const recent=this.strokeTimes.filter(x=>t-x<=20);
-  let strokeRate=0;
-  if(recent.length>=2){const span=recent[recent.length-1]-recent[0];strokeRate=span>0?60*(recent.length-1)/span:0}
-  const total=this.leftCount+this.rightCount;
-  const symmetry=total?100*(1-Math.abs(this.leftCount-this.rightCount)/total):100;
-  const elapsed=this.startTime===null?0:Math.max(0,t-this.startTime);
-  return {strokeCount:total,leftCount:this.leftCount,rightCount:this.rightCount,strokeRate,elapsed,symmetry,cycleTime:strokeRate?120/strokeRate:0};
- }
- feedback(s,m){
-  const tips=[];
-  if(Math.abs(s.bodyRoll)<12)tips.push("Add a little more body roll so recovery clears the water.");
-  else if(Math.abs(s.bodyRoll)>55)tips.push("Body roll looks high. Keep the hips steadier.");
-  else tips.push("Body roll is in a useful range.");
-  if(s.headPosition==="high")tips.push("Head looks high. Try eyes down and a neutral neck.");
-  else if(s.headPosition==="low")tips.push("Head looks buried. Keep a neutral line, not tucked hard.");
-  else tips.push("Head position looks neutral.");
-  const elbow=(s.leftElbow+s.rightElbow)/2;
-  if(elbow>165)tips.push("Arms look very straight. Try an earlier forearm catch.");
-  else if(elbow<75)tips.push("Elbows look very bent. Reach longer before the pull.");
-  else tips.push("Elbow angle is in a reasonable catch range.");
-  if(m.symmetry<80&&m.strokeCount>=6)tips.push("Left and right stroke counts are uneven. Check breathing side balance.");
-  if(m.strokeRate>0&&m.strokeRate<45)tips.push("Stroke rate is low. Add tempo without shortening the stroke.");
-  if(m.strokeRate>95)tips.push("Stroke rate is high. Check distance per stroke before spinning faster.");
-  return tips;
- }
- summary(poolLengthMeters,lapTimeSeconds){
-  const m=this.metrics(this.lastTime||0);
-  const distance=poolLengthMeters>0?poolLengthMeters:0;
-  const time=lapTimeSeconds>0?lapTimeSeconds:m.elapsed;
-  return {...m,poolLengthMeters:distance,lapTimeSeconds:time,distancePerStroke:m.strokeCount&&distance?distance/m.strokeCount:0,pacePer100:distance&&time?time*100/distance:0,speed:distance&&time?distance/time:0};
- }
-}
-function splitCalculator(distanceMeters,totalSeconds,splitMeters){
- const n=Math.max(1,Math.round(distanceMeters/splitMeters));const each=totalSeconds/n;
- return Array.from({length:n},(_,i)=>({split:i+1,distance:Math.min(distanceMeters,(i+1)*splitMeters),splitTime:each,cumulative:each*(i+1)}));
-}
-function syntheticPose(t,rateSpm=72){
- // 33 landmarks, side/front hybrid synthetic swimmer for demo and tests.
- const lm=Array.from({length:33},()=>({x:.5,y:.5,z:0,visibility:1}));
- const cycle=120/rateSpm;const ph=(t%cycle)/cycle*Math.PI*2;
- const roll=Math.sin(ph)*0.035;
- lm[IDX.nose]={x:.38,y:.43+Math.sin(ph*2)*.005,z:0};lm[IDX.leftEar]={x:.40,y:.44,z:0};lm[IDX.rightEar]={x:.42,y:.44,z:0};
- lm[IDX.leftShoulder]={x:.44,y:.48-roll,z:0};lm[IDX.rightShoulder]={x:.50,y:.48+roll,z:0};
- const lwA=ph,rwA=ph+Math.PI;
- function arm(shoulder,ang,forward){
-   const wrist={x:shoulder.x+Math.cos(ang)*.20+(forward?.03:-.03),y:shoulder.y+Math.sin(ang)*.17,z:0};
-   const elbow={x:(shoulder.x+wrist.x)/2+.025,y:(shoulder.y+wrist.y)/2-.045,z:0};
-   return [elbow,wrist];
- }
- [lm[IDX.leftElbow],lm[IDX.leftWrist]]=arm(lm[IDX.leftShoulder],lwA,true);
- [lm[IDX.rightElbow],lm[IDX.rightWrist]]=arm(lm[IDX.rightShoulder],rwA,false);
- lm[IDX.leftHip]={x:.58,y:.53,z:0};lm[IDX.rightHip]={x:.62,y:.53,z:0};
- lm[IDX.leftKnee]={x:.74,y:.55+Math.sin(ph*3)*.02,z:0};lm[IDX.rightKnee]={x:.74,y:.57+Math.sin(ph*3+Math.PI)*.02,z:0};
- lm[IDX.leftAnkle]={x:.88,y:.56+Math.sin(ph*3+.6)*.035,z:0};lm[IDX.rightAnkle]={x:.88,y:.58+Math.sin(ph*3+Math.PI+.6)*.035,z:0};
- return lm;
-}
-const api={IDX,angle,StrokeAnalyzer,splitCalculator,syntheticPose};
-if(typeof module!=="undefined")module.exports=api;global.SwimAnalyzer=api;
-})(typeof window!=="undefined"?window:globalThis);
-</script>
-<script>
-(function(){let a=new SwimAnalyzer.StrokeAnalyzer(),running=false,start=0;const c=document.getElementById('ssaCanvas'),g=c.getContext('2d');const links=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[0,11],[0,12]];
-function draw(lm,m){g.fillStyle='#0b5f8f';g.fillRect(0,0,960,420);g.strokeStyle='rgba(255,255,255,.35)';for(let y=70;y<420;y+=70){g.beginPath();g.moveTo(0,y);g.lineTo(960,y);g.stroke()}g.lineWidth=8;g.lineCap='round';g.strokeStyle='#f5c518';for(const [x,y] of links){g.beginPath();g.moveTo(lm[x].x*960,lm[x].y*420);g.lineTo(lm[y].x*960,lm[y].y*420);g.stroke()}g.fillStyle='#37d67a';for(const p of lm){g.beginPath();g.arc(p.x*960,p.y*420,5,0,7);g.fill()}g.fillStyle='white';g.font='bold 28px Arial';g.fillText(Math.round(m.strokeRate)+' SPM',28,42)}
-function loop(){if(!running)return;const t=(performance.now()-start)/1000,lm=SwimAnalyzer.syntheticPose(t,72),m=a.addFrame(lm,t);draw(lm,m);document.getElementById('ssaSpm').textContent=Math.round(m.strokeRate);document.getElementById('ssaCount').textContent=m.strokeCount;document.getElementById('ssaPhase').textContent=m.leftPhase+' / '+m.rightPhase;document.getElementById('ssaRoll').textContent=Math.round(m.bodyRoll)+'°';document.getElementById('ssaSym').textContent=Math.round(m.symmetry)+'%';const s=a.summary(25,30);document.getElementById('ssaDps').textContent=s.distancePerStroke?s.distancePerStroke.toFixed(2)+' m':'-';document.getElementById('ssaTips').innerHTML=m.feedback.map(x=>'<li>'+x+'</li>').join('');requestAnimationFrame(loop)}
-document.getElementById('ssaDemo').onclick=()=>{a.reset();running=true;start=performance.now();loop()};document.getElementById('ssaStop').onclick=()=>running=false;})();
-</script></section>
+
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
@@ -935,15 +725,61 @@ document.getElementById('ssaDemo').onclick=()=>{a.reset();running=true;start=per
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
 
+<!-- Push-Up and Squat Form Analyzer, webcam version.
+     Splice: replace the whole old section id="form-analyzer" block with this
+     file. Self-contained: scoped styles, analyzer logic, and UI script.
+     MediaPipe Pose loads from CDN only after Start webcam is pressed. -->
 <section id="form-analyzer" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
-<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION / CFA TRAINING</p><h2>Push-Up and Squat Form Analyzer</h2>
-<p>Live webcam or uploaded video in, form feedback out. MediaPipe Pose, a pretrained landmark detector, finds 33 body landmarks in your browser, so video never leaves your device. My original analysis measures elbow, knee, and hip angles, depth, back straightness, torso lean, left/right symmetry, tempo, and range of motion. A rep state machine counts only full depth reps and flags partials, which matters for the Candidate Fitness Assessment push-up event where only correct reps count. Every rep gets a form score with specific feedback. CFA mode runs a 2 minute push-up test. Side view works best, whole body in frame. Honest limits: front view hides depth, scores are 2D video estimates, not a coach and not medical advice, and push-ups should stop if your shoulder hurts.</p>
-<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
-<button id="faPush" style="padding:10px 14px;border-radius:10px;background:#14532d;color:#fff;border:1px solid #37d67a;cursor:pointer">Demo push-ups</button>
-<button id="faSquat" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Demo squats</button>
-<span id="faReadout" style="font-weight:800">REPS 0</span></div>
-<canvas id="faCanvas" width="960" height="540" style="width:100%;max-width:760px;background:#0a1a12;border-radius:14px"></canvas>
-<p id="faFeedback">Demo skeleton feeding the same analyzer used on webcam video in the local app.</p>
+<style>
+#form-analyzer .fa-btn{padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer;font-size:1rem}
+#form-analyzer .fa-btn:disabled{opacity:.45;cursor:not-allowed}
+#form-analyzer .fa-btn.fa-primary{background:#14532d;border-color:#37d67a;font-weight:800}
+#form-analyzer .fa-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+#form-analyzer .fa-stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:820px}
+#form-analyzer .fa-stage video,#form-analyzer .fa-stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#form-analyzer .fa-stage video{display:none;transform:scaleX(-1)}
+#form-analyzer .fa-badge{position:absolute;top:12px;left:12px;z-index:5;padding:10px 16px;border-radius:12px;background:rgba(8,17,31,.85);border:2px solid #37d67a;font-size:1.3rem;font-weight:900}
+#form-analyzer .fa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:16px 0;max-width:820px}
+#form-analyzer .fa-card{border:1px solid #263b5c;border-radius:14px;padding:12px;background:#0d1c33}
+#form-analyzer .fa-card b{font-size:1.5rem;display:block}
+#form-analyzer .fa-card span{color:#a9bcd6;font-size:.85rem}
+#form-analyzer .fa-depth-track{height:14px;border-radius:8px;background:#173057;overflow:hidden;max-width:820px}
+#form-analyzer .fa-depth-bar{height:100%;width:0;background:#37d67a;transition:width .08s linear}
+</style>
+<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION / CFA TRAINING</p>
+<h2>Push-Up and Squat Form Analyzer</h2>
+<p>Press Start webcam and it counts your reps live, or watch the demo skeleton below. MediaPipe Pose, a pretrained landmark detector, finds 33 body landmarks in your browser, so video never leaves your device. The pose model loads from a CDN only when you press Start webcam. My original analysis measures elbow, knee, and hip angles, depth, back straightness, torso lean, left/right symmetry, tempo, and range of motion. A rep state machine counts only full depth reps and flags partials, which matters for the Candidate Fitness Assessment push-up event where only correct reps count. Every rep gets a form score with specific feedback. Side view works best, whole body in frame, good light. Honest limits: front view hides depth, loose clothing and occlusion degrade landmarks, scores are 2D video estimates, not a coach and not medical advice, and push-ups should stop if your shoulder hurts.</p>
+<div class="fa-row">
+<button id="faPush" class="fa-btn" aria-pressed="true">Push-ups</button>
+<button id="faSquat" class="fa-btn" aria-pressed="false">Squats</button>
+<button id="faCamStart" class="fa-btn fa-primary">Start webcam</button>
+<button id="faCamStop" class="fa-btn" disabled>Stop camera</button>
+<button id="faDemo" class="fa-btn" disabled>Demo skeleton</button>
+<button id="faReset" class="fa-btn">Reset reps</button>
+</div>
+<div class="fa-row">
+<span id="faReadout" style="font-weight:800">REPS 0</span>
+</div>
+<p id="faStatus" role="status" aria-live="polite">Demo skeleton running. Press Start webcam to analyze your own push-ups or squats. Nothing is uploaded.</p>
+<div id="faStage" class="fa-stage">
+<video id="faVideo" playsinline muted></video>
+<canvas id="faCanvas" width="960" height="540"></canvas>
+<div id="faBadge" class="fa-badge">REPS 0</div>
+</div>
+<div class="fa-row" style="max-width:820px">
+<strong id="faDepthText">Depth 0%</strong>
+<div class="fa-depth-track" style="flex:1"><div id="faDepthBar" class="fa-depth-bar"></div></div>
+</div>
+<p id="faCue" style="font-weight:700;color:#7ef0a8"></p>
+<div class="fa-grid">
+<div class="fa-card"><b id="faPrimary">-</b><span id="faPrimaryLabel">Elbow angle</span></div>
+<div class="fa-card"><b id="faDepth">-</b><span>Depth angle, last rep</span></div>
+<div class="fa-card"><b id="faBack">-</b><span id="faBackLabel">Back deviation</span></div>
+<div class="fa-card"><b id="faSym">-</b><span>Left/right symmetry gap</span></div>
+<div class="fa-card"><b id="faTempo">-</b><span>Tempo, seconds per rep</span></div>
+<div class="fa-card"><b id="faScore">-</b><span>Form score, last rep</span></div>
+</div>
+<p id="faFeedback" aria-live="polite">Demo skeleton feeding the same analyzer used on webcam video.</p>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/form-analyzer">Download Push-Up and Squat Form Analyzer source code</a>. Local app runs on port 5010 with webcam, uploaded video, CFA 2 minute test, set history, and CSV export.</p>
 <script>
 // Push-Up and Squat Form Analyzer core logic.
@@ -1144,689 +980,1620 @@ function syntheticPose(exercise, phase) {
   return lm;
 }
 
+// Skeleton segments drawn over video or the demo canvas (landmark index pairs).
+var CONNECTIONS = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],
+                   [23,24],[23,25],[25,27],[24,26],[26,28]];
+
+// How far into a rep the primary joint is: 0 at the top, 1 at full depth.
+function depthProgress(m, exercise) {
+  if (!m) return 0;
+  var t = THRESH[exercise];
+  return clamp((t.up - m.primary) / (t.up - t.down), 0, 1);
+}
+
+// Light exponential smoothing for live pose jitter. Raw landmarks flicker a
+// few degrees frame to frame, which can trip the rep thresholds early.
+// Smoothing only the scored angles keeps the state machine honest without
+// hiding real movement. Call reset() when switching exercise or source.
+function createSmoother(alpha) {
+  var a = clamp(alpha === undefined ? 0.55 : alpha, 0.05, 1);
+  var prev = null;
+  var keys = ["primary", "elbow", "knee", "hipAngle", "backDeviation",
+              "torsoLean", "symmetry"];
+  function smooth(m) {
+    if (!m) return null;
+    var out = {};
+    for (var k in m) out[k] = m[k];
+    if (prev) {
+      keys.forEach(function (key) {
+        if (typeof m[key] === "number" && typeof prev[key] === "number")
+          out[key] = prev[key] + a * (m[key] - prev[key]);
+      });
+    }
+    prev = {};
+    for (var k2 in out) prev[k2] = out[k2];
+    return out;
+  }
+  smooth.reset = function () { prev = null; };
+  return smooth;
+}
+
+// Turn a getUserMedia or pose-model failure into a plain, actionable message.
+// Returns {code, message}. The UI adds the demo fallback note.
+function cameraErrorMessage(err) {
+  var name = (err && err.name) || "";
+  var detail = (err && err.message) || "";
+  switch (name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+      return { code: "permission-denied",
+        message: "Camera permission was blocked. Allow camera access in your browser site settings, then press Start webcam again." };
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return { code: "no-camera",
+        message: "No camera was found on this device. Plug one in or pick a different device, then try again." };
+    case "NotReadableError":
+    case "TrackStartError":
+      return { code: "camera-busy",
+        message: "The camera could not be read. It may be in use by another app or tab. Close that app, then try again." };
+    case "OverconstrainedError":
+    case "ConstraintNotSatisfiedError":
+      return { code: "unsupported-settings",
+        message: "The camera does not support the requested video settings. Try again, or use a different camera." };
+    case "AbortError":
+      return { code: "aborted",
+        message: "Camera start was interrupted. Press Start webcam to try again." };
+    case "SecurityError":
+    case "InsecureContextError":
+      return { code: "insecure-context",
+        message: "Webcam access needs a secure page (HTTPS or localhost). Open this page over HTTPS, then try again." };
+    case "PoseLoadError":
+      return { code: "pose-load-failed",
+        message: "The MediaPipe Pose model did not load from its CDN. Check your internet connection, then press Start webcam again." };
+    case "PoseRunError":
+      return { code: "pose-run-failed",
+        message: "The pose model stopped while analyzing video. Press Start webcam to restart it." };
+    default:
+      return { code: "unknown",
+        message: "The camera could not start" + (detail ? " (" + detail + ")" : "") + ". Check the camera and browser permissions, then try again." };
+  }
+}
+
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, syntheticPose: syntheticPose,
-            THRESH: THRESH, LANDMARKS: L };
+            depthProgress: depthProgress, createSmoother: createSmoother,
+            cameraErrorMessage: cameraErrorMessage,
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);
-
-(function(){
-var exercise="pushup",counter=new FormAnalyzer.RepCounter(exercise),start=performance.now();
-var CONN=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-function setEx(ex){exercise=ex;counter=new FormAnalyzer.RepCounter(ex);start=performance.now();
-document.getElementById("faPush").style.background=ex==="pushup"?"#14532d":"#173057";
-document.getElementById("faSquat").style.background=ex==="squat"?"#14532d":"#173057";}
-document.getElementById("faPush").onclick=function(){setEx("pushup");};
-document.getElementById("faSquat").onclick=function(){setEx("squat");};
-function frame(){
-var c=document.getElementById("faCanvas");if(!c)return;var ctx=c.getContext("2d");
-var t=(performance.now()-start)/1000,phase=(1-Math.cos(t*2*Math.PI/2.4))/2;
-var lm=FormAnalyzer.syntheticPose(exercise,phase);
-ctx.clearRect(0,0,c.width,c.height);ctx.fillStyle="#0a1a12";ctx.fillRect(0,0,c.width,c.height);
-ctx.strokeStyle="#1e4d33";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,c.height*0.9);ctx.lineTo(c.width,c.height*0.9);ctx.stroke();
-ctx.strokeStyle="#37d67a";ctx.lineWidth=7;ctx.lineCap="round";
-CONN.forEach(function(p){ctx.beginPath();ctx.moveTo(lm[p[0]].x*c.width,lm[p[0]].y*c.height);ctx.lineTo(lm[p[1]].x*c.width,lm[p[1]].y*c.height);ctx.stroke();});
-ctx.fillStyle="#fff";[0,11,12,13,14,15,16,23,24,25,26,27,28].forEach(function(i){ctx.beginPath();ctx.arc(lm[i].x*c.width,lm[i].y*c.height,7,0,7);ctx.fill();});
-var m=FormAnalyzer.analyzePose(lm,exercise),ev=counter.update(m,performance.now());
-document.getElementById("faReadout").textContent="REPS "+counter.reps.length+" | "+(exercise==="squat"?"Knee":"Elbow")+" "+Math.round(m.primary)+" deg | Back deviation "+Math.round(m.backDeviation)+" deg";
-if(ev&&ev.type==="rep")document.getElementById("faFeedback").textContent="Rep "+ev.rep.n+", score "+ev.rep.score+", depth "+ev.rep.depthAngle+" deg, tempo "+ev.rep.tempoSec+"s. "+ev.rep.feedback.join(". ")+".";
-requestAnimationFrame(frame);}
-frame();
-})();
 </script>
-</section>
-<section id="athlete-os" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #35507a;border-radius:18px;background:linear-gradient(180deg,#8fb8e4 0%,#c9dcef 45%,#46648c 100%);color:#10233c">
-<p style="color:#0d5c33;font-weight:800;letter-spacing:.08em">READINESS / RECOVERY / TRAINING</p><h2>Athlete Operating System</h2>
-<p>One glass dashboard for my life as a soccer RB/CB, varsity swim captain, and academy candidate: an explainable readiness score from sleep, HRV versus baseline, resting heart rate, soreness, and training load, plus sleep and HRV trends, a soccer, swim, lift, run, and CFA training log, lean bulk macros from 160 to 175 lb, weight trend, CFA event progress, and a template week plan. Daily check-ins and CSV import (Apple Health style headers work) feed it, and everything stays in the browser. The demo below uses synthetic numbers only, never my real health data. Readiness is an estimate from entered inputs, not medical advice.</p>
-<div style="background:rgba(255,255,255,.35);border:1px solid rgba(255,255,255,.6);border-radius:16px;padding:16px;backdrop-filter:blur(10px)">
-<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center">
-<div style="text-align:center;min-width:130px"><div id="aosScore" style="font-size:3rem;font-weight:900;line-height:1">--</div>
-<div style="font-weight:700">READINESS</div><div id="aosLabel" style="font-weight:700"></div></div>
-<div style="flex:1;min-width:260px" id="aosParts"></div>
-</div>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:14px">
-<label style="font-weight:700;font-size:.85rem">Sleep hours <span id="aosSleepV"></span><input type="range" id="aosSleep" min="5" max="10" step="0.1" value="8.4" style="width:100%"></label>
-<label style="font-weight:700;font-size:.85rem">HRV ms <span id="aosHrvV"></span><input type="range" id="aosHrv" min="35" max="95" step="1" value="72" style="width:100%"></label>
-<label style="font-weight:700;font-size:.85rem">Resting HR bpm <span id="aosRhrV"></span><input type="range" id="aosRhr" min="44" max="70" step="1" value="52" style="width:100%"></label>
-<label style="font-weight:700;font-size:.85rem">Soreness 1-10 <span id="aosSoreV"></span><input type="range" id="aosSore" min="1" max="10" step="1" value="3" style="width:100%"></label>
-<label style="font-weight:700;font-size:.85rem">Load spike ratio <span id="aosLoadV"></span><input type="range" id="aosLoad" min="0.5" max="1.8" step="0.05" value="1" style="width:100%"></label>
-</div>
-<canvas id="aosSleepChart" width="900" height="120" style="width:100%;height:110px;display:block;margin-top:10px"></canvas>
-<p style="margin:4px 0 0;font-size:.85rem;font-weight:600">Synthetic demo: 14 nights of sleep against the 8.5 h target. Drag the sliders and watch every readiness component explain itself.</p>
-</div>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/athlete-os">Download Athlete Operating System source code</a>. Local app runs on port 5011 with daily check-in, training log, macros, CFA progress, week plan, CSV import and export, and localStorage persistence.</p>
 <script>
-(function(){
+// Portfolio webcam UI for the Push-Up and Squat Form Analyzer.
+// Demo skeleton runs by default. MediaPipe Pose loads from its CDN only when
+// the visitor presses Start webcam, so the page works offline and no camera
+// is touched without a click. Video stays on the device.
+(function () {
 "use strict";
-function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
-function update(){
-  var sleep=parseFloat(document.getElementById("aosSleep").value),
-      hrv=parseFloat(document.getElementById("aosHrv").value),
-      rhr=parseFloat(document.getElementById("aosRhr").value),
-      sore=parseFloat(document.getElementById("aosSore").value),
-      load=parseFloat(document.getElementById("aosLoad").value);
-  document.getElementById("aosSleepV").textContent=sleep.toFixed(1)+" h";
-  document.getElementById("aosHrvV").textContent=hrv+" ms";
-  document.getElementById("aosRhrV").textContent=rhr+" bpm";
-  document.getElementById("aosSoreV").textContent=sore+" / 10";
-  document.getElementById("aosLoadV").textContent=load.toFixed(2);
-  var parts=[
-    ["Sleep duration (30%)",clamp(sleep/8.5*100,0,100)],
-    ["HRV vs 65 ms baseline (25%)",clamp(50+(hrv/65-1)*250,0,100)],
-    ["Resting HR vs 54 baseline (15%)",clamp(100-Math.max(0,rhr-54)*7+Math.min(0,rhr-54)*2,0,100)],
-    ["Soreness (10%)",clamp(110-sore*11,0,100)],
-    ["Training load balance (10%)",load<=1.1?clamp(100-Math.abs(1-load)*40,0,100):clamp(100-(load-1.1)*120,0,100)],
-    ["Sleep quality fixed demo 8/10 (10%)",80]
-  ];
-  var weights=[30,25,15,10,10,10],total=0;
-  parts.forEach(function(p,i){total+=p[1]*weights[i]/100;});
-  document.getElementById("aosScore").textContent=Math.round(total);
-  document.getElementById("aosLabel").textContent=total>=85?"Prime. Full send day.":total>=70?"Ready. Train as planned.":total>=55?"Caution. Cut volume.":"Recover. Sleep and fuel.";
-  document.getElementById("aosParts").innerHTML=parts.map(function(p){
-    return '<div style="display:grid;grid-template-columns:230px 1fr 44px;gap:8px;align-items:center;margin:5px 0;font-size:.85rem;font-weight:600"><span>'+p[0]+'</span><span style="height:10px;border-radius:6px;background:rgba(255,255,255,.55);overflow:hidden;display:block"><i style="display:block;height:100%;width:'+Math.round(p[1])+'%;background:linear-gradient(90deg,#1d9e57,#f5c518)"></i></span><span>'+Math.round(p[1])+'</span></div>';
-  }).join("");
+var $ = function (id) { return document.getElementById(id); };
+var POSE_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/pose/";
+var exercise = "pushup";
+var counter = new FormAnalyzer.RepCounter(exercise);
+var smoother = FormAnalyzer.createSmoother(0.55);
+var mode = "demo"; // demo, starting, webcam
+var stream = null, pose = null, poseLoad = null, sending = false;
+var raf = null, demoStart = performance.now(), generation = 0;
+var lastNoBodyAt = 0, lastCue = "";
+
+function setStatus(t) { $("faStatus").textContent = t; }
+function setFeedback(t) { $("faFeedback").textContent = t; }
+
+function setButtons() {
+  var live = mode === "webcam", starting = mode === "starting";
+  $("faCamStart").disabled = live || starting;
+  $("faCamStart").textContent = starting ? "Starting camera..." :
+    (live ? "Webcam live" : "Start webcam");
+  $("faCamStop").disabled = !(live || starting);
+  $("faDemo").disabled = mode === "demo";
+  $("faPush").style.background = exercise === "pushup" ? "#14532d" : "#173057";
+  $("faSquat").style.background = exercise === "squat" ? "#14532d" : "#173057";
+  $("faPush").setAttribute("aria-pressed", exercise === "pushup" ? "true" : "false");
+  $("faSquat").setAttribute("aria-pressed", exercise === "squat" ? "true" : "false");
 }
-["aosSleep","aosHrv","aosRhr","aosSore","aosLoad"].forEach(function(id){
-  document.getElementById(id).addEventListener("input",update);});
-update();
-var c=document.getElementById("aosSleepChart"),ctx=c.getContext("2d");
-var nights=[7.8,8.1,7.5,8.6,8.9,8.2,7.7,8.0,8.4,8.8,7.9,8.3,8.6,8.5],max=9.8,bw=c.width/nights.length;
-nights.forEach(function(v,i){var h=v/max*(c.height-18);ctx.fillStyle="rgba(16,60,110,.75)";
-  ctx.fillRect(i*bw+5,c.height-h,bw-10,h);});
-var y=c.height-8.5/max*(c.height-18);ctx.strokeStyle="#0d5c33";ctx.setLineDash([7,5]);
-ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(c.width,y);ctx.stroke();ctx.setLineDash([]);
-ctx.fillStyle="#10233c";ctx.font="700 15px system-ui";ctx.fillText("8.5 h target",8,y-6);
+
+function fitStage(w, h) {
+  if (w > 0 && h > 0) {
+    $("faStage").style.aspectRatio = w + " / " + h;
+    var c = $("faCanvas");
+    c.width = Math.min(960, w);
+    c.height = Math.round(c.width * h / w);
+  }
+}
+
+function drawSkeleton(lm, mirror) {
+  var c = $("faCanvas"), ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (mode === "demo") {
+    ctx.fillStyle = "#0a1a12"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = "#1e4d33"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, c.height * 0.9);
+    ctx.lineTo(c.width, c.height * 0.9); ctx.stroke();
+  }
+  function pt(p) { return { x: (mirror ? 1 - p.x : p.x) * c.width, y: p.y * c.height }; }
+  ctx.strokeStyle = "#37d67a"; ctx.lineWidth = 6; ctx.lineCap = "round";
+  FormAnalyzer.CONNECTIONS.forEach(function (pair) {
+    if (!lm[pair[0]] || !lm[pair[1]]) return;
+    var a = pt(lm[pair[0]]), b = pt(lm[pair[1]]);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  });
+  ctx.fillStyle = "#ffffff";
+  [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].forEach(function (i) {
+    if (!lm[i]) return;
+    var p = pt(lm[i]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 7); ctx.fill();
+  });
+}
+
+function liveCue(m) {
+  var t = FormAnalyzer.THRESH[exercise];
+  var cue;
+  if (exercise === "pushup" && m.backDeviation > 18)
+    cue = "Straighten your back, squeeze glutes, no sagging hips.";
+  else if (exercise === "squat" && m.torsoLean > 50)
+    cue = "Chest up, torso leaning too far forward.";
+  else if (m.symmetry > 20)
+    cue = exercise === "squat" ? "Even out both legs." : "Even out both arms.";
+  else if (counter.state === "down")
+    cue = "Full depth reached. Press back to the top to count the rep.";
+  else if (counter.state === "descending")
+    cue = "Keep going. Full depth is " + (exercise === "squat" ? "knee" : "elbow") +
+          " at or under " + t.down + " deg.";
+  else
+    cue = "Ready. Full depth target: " + (exercise === "squat" ? "knee" : "elbow") +
+          " at or under " + t.down + " deg, then return past " + t.up + " deg.";
+  if (cue !== lastCue) { lastCue = cue; $("faCue").textContent = cue; }
+}
+
+function onLandmarks(lm, mirror, now) {
+  drawSkeleton(lm, mirror);
+  var raw = FormAnalyzer.analyzePose(lm, exercise);
+  if (!raw) return;
+  if (mode === "webcam" && raw.confidence < 0.35) {
+    $("faReadout").textContent = "REPS " + counter.reps.length +
+      " | Landmarks unclear, whole body in frame, side view, good light";
+    return;
+  }
+  var m = smoother(raw);
+  var depthPct = Math.round(FormAnalyzer.depthProgress(m, exercise) * 100);
+  $("faDepthBar").style.width = depthPct + "%";
+  $("faDepthText").textContent = "Depth " + depthPct + "%";
+  $("faPrimary").textContent = Math.round(m.primary) + " deg";
+  $("faPrimaryLabel").textContent = exercise === "squat" ? "Knee angle" : "Elbow angle";
+  $("faBack").textContent =
+    Math.round(exercise === "squat" ? m.torsoLean : m.backDeviation) + " deg";
+  $("faBackLabel").textContent = exercise === "squat" ? "Torso lean" : "Back deviation";
+  $("faSym").textContent = Math.round(m.symmetry) + " deg";
+  $("faBadge").textContent = "REPS " + counter.reps.length +
+    (counter.partials ? " (+" + counter.partials + " partial)" : "");
+  $("faReadout").textContent = "REPS " + counter.reps.length + " | " +
+    (exercise === "squat" ? "Knee " : "Elbow ") + Math.round(m.primary) +
+    " deg | Hip " + Math.round(m.hipAngle) + " deg | " +
+    (mode === "webcam" ? "Webcam live" : "Demo skeleton");
+  liveCue(m);
+  var ev = counter.update(m, now);
+  if (ev && ev.type === "rep") {
+    $("faDepth").textContent = ev.rep.depthAngle + " deg";
+    $("faTempo").textContent = ev.rep.tempoSec + "s";
+    $("faScore").textContent = ev.rep.score;
+    setFeedback("Rep " + ev.rep.n + ", score " + ev.rep.score + ", depth " +
+      ev.rep.depthAngle + " deg, range of motion " + ev.rep.rangeOfMotion +
+      " deg, tempo " + ev.rep.tempoSec + "s. " + ev.rep.feedback.join(". ") + ".");
+    $("faBadge").textContent = "REPS " + counter.reps.length +
+      (counter.partials ? " (+" + counter.partials + " partial)" : "");
+  } else if (ev && ev.type === "partial") {
+    setFeedback("Partial rep, not counted. Go deeper, then return to the top.");
+  }
+}
+
+function demoLoop() {
+  if (mode !== "demo") return;
+  if (!document.hidden) {
+    var t = (performance.now() - demoStart) / 1000;
+    var phase = (1 - Math.cos(t * 2 * Math.PI / 2.4)) / 2;
+    onLandmarks(FormAnalyzer.syntheticPose(exercise, phase), false, performance.now());
+  }
+  raf = requestAnimationFrame(demoLoop);
+}
+
+function startDemo(statusText) {
+  mode = "demo";
+  demoStart = performance.now();
+  smoother.reset();
+  $("faVideo").style.display = "none";
+  fitStage(960, 540);
+  setButtons();
+  if (statusText) setStatus(statusText);
+  if (raf) cancelAnimationFrame(raf);
+  demoLoop();
+}
+
+function stopStream() {
+  if (stream) {
+    stream.getTracks().forEach(function (track) { track.stop(); });
+    stream = null;
+  }
+  var v = $("faVideo");
+  v.srcObject = null;
+  v.style.display = "none";
+}
+
+function failToDemo(err) {
+  var info = FormAnalyzer.cameraErrorMessage(err);
+  stopStream();
+  startDemo(info.message + " Demo skeleton is running instead, so you can still see how scoring works.");
+  setFeedback("Camera not started (" + info.code + "). Demo skeleton feeding the same analyzer.");
+}
+
+function loadPoseScript() {
+  if (typeof Pose !== "undefined") return Promise.resolve();
+  if (poseLoad) return poseLoad;
+  poseLoad = new Promise(function (resolve, reject) {
+    var script = document.createElement("script");
+    var timer = setTimeout(function () {
+      poseLoad = null;
+      reject({ name: "PoseLoadError", message: "CDN timed out" });
+    }, 15000);
+    script.src = POSE_CDN + "pose.js";
+    script.onload = function () {
+      clearTimeout(timer);
+      if (typeof Pose !== "undefined") resolve();
+      else { poseLoad = null; reject({ name: "PoseLoadError", message: "Pose global missing" }); }
+    };
+    script.onerror = function () {
+      clearTimeout(timer);
+      poseLoad = null;
+      reject({ name: "PoseLoadError", message: "CDN script failed" });
+    };
+    document.head.appendChild(script);
+  });
+  return poseLoad;
+}
+
+function ensurePose() {
+  if (pose) return pose;
+  pose = new Pose({ locateFile: function (f) { return POSE_CDN + f; } });
+  pose.setOptions({ modelComplexity: 1, smoothLandmarks: true,
+    minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  pose.onResults(function (res) {
+    if (mode !== "webcam") return;
+    if (res && res.poseLandmarks) {
+      onLandmarks(res.poseLandmarks, true, performance.now());
+    } else if (performance.now() - lastNoBodyAt > 1500) {
+      lastNoBodyAt = performance.now();
+      setStatus("Webcam live, but no body found yet. Whole body in frame, side view, good light.");
+    }
+  });
+  return pose;
+}
+
+function sendLoop(gen) {
+  if (mode !== "webcam" || gen !== generation) return;
+  var v = $("faVideo");
+  if (pose && v.readyState >= 2 && !sending) {
+    sending = true;
+    var sent;
+    try { sent = pose.send({ image: v }); }
+    catch (e) { sending = false; failToDemo({ name: "PoseRunError", message: e && e.message }); return; }
+    Promise.resolve(sent).then(function () { sending = false; }, function (e) {
+      sending = false;
+      if (mode === "webcam" && gen === generation)
+        failToDemo({ name: "PoseRunError", message: e && e.message });
+    });
+  }
+  raf = requestAnimationFrame(function () { sendLoop(gen); });
+}
+
+function requestCamera() {
+  var md = navigator.mediaDevices;
+  return md.getUserMedia({
+    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+    audio: false
+  }).catch(function (err) {
+    if (err && (err.name === "OverconstrainedError" ||
+                err.name === "ConstraintNotSatisfiedError"))
+      return md.getUserMedia({ video: true, audio: false });
+    throw err;
+  });
+}
+
+function startWebcam() {
+  if (mode === "webcam" || mode === "starting") return;
+  var gen = ++generation;
+  if (raf) cancelAnimationFrame(raf);
+  if (!window.isSecureContext || !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia) {
+    failToDemo({ name: "InsecureContextError" });
+    return;
+  }
+  mode = "starting";
+  setButtons();
+  setStatus("Loading the MediaPipe Pose model, then your browser will ask for camera permission. Video stays on your device.");
+  loadPoseScript().then(function () {
+    if (gen !== generation) return null;
+    ensurePose();
+    setStatus("Allow camera access when your browser asks. Side view, whole body in frame.");
+    return requestCamera();
+  }).then(function (s) {
+    if (!s) return;
+    if (gen !== generation) { // Stop was pressed while permission was pending.
+      s.getTracks().forEach(function (track) { track.stop(); });
+      return;
+    }
+    stream = s;
+    var v = $("faVideo");
+    v.srcObject = s;
+    v.style.display = "block";
+    var track = s.getTracks && s.getTracks()[0];
+    if (track) track.onended = function () {
+      if (mode === "webcam" && gen === generation)
+        failToDemo({ name: "NotReadableError", message: "camera disconnected" });
+    };
+    return v.play().then(function () {
+      if (gen !== generation) { stopStream(); return; }
+      fitStage(v.videoWidth || 960, v.videoHeight || 540);
+      mode = "webcam";
+      smoother.reset();
+      setButtons();
+      setStatus("Webcam live. Side view, whole body in frame, good light. Video stays on your device. Press Stop camera to return to the demo.");
+      setFeedback(exercise === "squat" ?
+        "Squats: side view, feet shoulder width, hips back and down." :
+        "Push-ups: side view, straight line from head to heels.");
+      sendLoop(gen);
+    });
+  }).catch(function (err) {
+    if (gen === generation) failToDemo(err);
+  });
+}
+
+function stopWebcam() {
+  generation++;
+  if (raf) cancelAnimationFrame(raf);
+  stopStream();
+  startDemo("Camera stopped. Demo skeleton is running. Press Start webcam any time to use your camera again.");
+}
+
+function setExercise(ex) {
+  exercise = ex;
+  counter = new FormAnalyzer.RepCounter(ex);
+  smoother.reset();
+  demoStart = performance.now();
+  lastCue = "";
+  $("faBadge").textContent = "REPS 0";
+  $("faDepth").textContent = "-";
+  $("faTempo").textContent = "-";
+  $("faScore").textContent = "-";
+  setButtons();
+  setFeedback(ex === "squat" ?
+    "Squats: side view, feet shoulder width, hips back and down." :
+    "Push-ups: side view, straight line from head to heels.");
+}
+
+$("faPush").addEventListener("click", function () { setExercise("pushup"); });
+$("faSquat").addEventListener("click", function () { setExercise("squat"); });
+$("faCamStart").addEventListener("click", startWebcam);
+$("faCamStop").addEventListener("click", stopWebcam);
+$("faDemo").addEventListener("click", stopWebcam);
+$("faReset").addEventListener("click", function () {
+  counter.reset();
+  smoother.reset();
+  $("faBadge").textContent = "REPS 0";
+  $("faDepth").textContent = "-";
+  $("faTempo").textContent = "-";
+  $("faScore").textContent = "-";
+  setFeedback("Reps reset. Get into position, side view, whole body in frame.");
+});
+
+setButtons();
+startDemo("Demo skeleton running. Press Start webcam to analyze your own push-ups or squats. Nothing is uploaded.");
 })();
 </script>
 </section>
+
 <section class="block" id="accessibility-daily" data-group-section="daily" style="padding-top:26px">
-    <div class="sec-head"><div><div class="sec-index">SECTION 03</div><h2 class="sec-title">Accessibility and Daily Tools</h2><p class="sec-sub">Sign language translation, air writing, and smaller tools for everyday problems.</p></div></div>
+    <div class="sec-head"><div><div class="sec-index">SECTION 03</div><h2 class="sec-title">Accessibility and Daily Tools</h2><p class="sec-sub">Air writing and smaller tools for everyday problems.</p></div></div>
   </section>
-<section id="sign-language-translator" data-group-section="daily" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
-<p style="color:#37d67a;font-weight:800;letter-spacing:.08em">COMPUTER VISION AND MACHINE LEARNING</p><h2>Sign Language Translator</h2>
-<p>Live webcam or uploaded video in, English text out. MediaPipe Hands, a pretrained landmark detector, finds 21 landmarks per hand in your browser, so video never leaves your device. My original classifier normalizes landmarks to the wrist and hand scale, measures finger extension, curl angles, thumb position, and wrist motion, then predicts ASL fingerspelling A to Z plus hello, thank you, please, yes, no, and I love you with a confidence score. Hold a sign steady and it builds into a sentence you can speak aloud or download. Browser camera permission is required for webcam mode. Works best with one hand facing the camera in good light. Honest limits: J and Z motion is hard, A, S, and T look similar, M and N look similar, and full sign language needs face, body, context, and a large dataset. This is fingerspelling plus common signs, not full ASL grammar.</p>
-<div style="display:flex;gap:10px;margin:12px 0"><button id="sltTabSign" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Sign mode</button><button id="sltTabAir" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Air Writing mode</button></div>
-
-<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0">
-<button id="sltStart" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Start webcam</button>
-<button id="sltStop" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Stop</button>
-<label>Upload video <input id="sltUpload" type="file" accept="video/*"></label>
-<label><input id="sltMirror" type="checkbox" checked> Mirror selfie view</label>
-<span id="sltStatus">MediaPipe loads from a CDN on first use.</span></div>
-<div id="sltSignStage" style="position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:760px">
-<video id="sltVideo" playsinline muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)"></video>
-<canvas id="sltCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
-<div style="display:flex;gap:16px;align-items:center;margin-top:12px"><div id="sltLetter" style="font-size:3rem;font-weight:900">?</div><div id="sltConf">Confidence: 0%</div></div>
-<div id="sltSentence" style="font-size:1.4rem;min-height:2rem;border:1px solid #263b5c;border-radius:12px;padding:12px;margin:10px 0"></div>
-<div style="display:flex;gap:10px;flex-wrap:wrap">
-<button id="sltSpace" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Space</button>
-<button id="sltDel" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Delete</button>
-<button id="sltSpeak" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Speak</button>
-<button id="sltDownload" style="padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer">Download transcript</button></div>
-
-<div id="awAirPanel" style="display:none">
-<p><b>Point your index finger</b> at the camera: pen down, draw capital letters left to right. <b>Ball your hand into a fist</b>: pen up, move to the next letter. Point again to keep drawing. The big badge shows PEN DOWN green or PEN UP red, and the ring marks your fingertip. No camera? Draw with mouse or touch on the canvas.</p>
-<div style="position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:760px" id="awAirStage">
-<div id="awPenState" style="position:absolute;top:12px;left:12px;z-index:5;padding:10px 16px;border-radius:12px;border:3px solid #ef4444;background:#7f1d1d;color:#fca5a5;font-size:1.35rem;font-weight:900;pointer-events:none">PEN UP - point to draw</div><canvas id="awAirCanvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair"></canvas></div>
-<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
-<button id="awPenBtn">Pen: auto</button>
-<button id="awRecognize">Recognize word</button>
-<button id="awUndo">Undo stroke</button>
-<button id="awClearAir">Clear</button>
-<button id="awSpeakWord">Speak word</button></div>
-<div id="awAirWord" style="font-size:2rem;font-weight:900;min-height:2.4rem"></div>
-<div id="awAirGuesses"></div>
-<div id="awAirSuggest"></div>
-<p>Honest limits: capital letters only, drawn one word at a time with clear gaps. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown. Template matching, not a trained neural network.</p>
+<!-- Air Writing standalone card. Splice this whole block in place of
+     the old combined section. Self contained: scoped
+     styles (.aw2), MediaPipe Hands CDN, recognizer and UI inlined.
+     Element ids are aw2 prefixed so nothing collides with the page.
+     Generated by projects/air-writing/build_snippet.py, do not hand edit. -->
+<style>
+.aw2{max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff;font-family:system-ui,sans-serif}
+.aw2 h2{margin:6px 0 10px}
+.aw2 .aw2-kicker{color:#37d67a;font-weight:800;letter-spacing:.08em;margin:0}
+.aw2 button{font-size:1rem;padding:10px 14px;border-radius:10px;border:1px solid #35507a;background:#173057;color:#fff;cursor:pointer}
+.aw2 button:hover{background:#1f4070}
+.aw2 .aw2-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.aw2 .aw2-stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-width:860px}
+.aw2 video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.aw2 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.aw2 .aw2-badge{position:absolute;top:12px;left:12px;z-index:5;padding:10px 16px;border-radius:12px;border:3px solid #ef4444;background:#7f1d1d;color:#fca5a5;font-size:1.25rem;font-weight:900;pointer-events:none}
+.aw2 .aw2-word{font-size:2.2rem;font-weight:900;min-height:2.6rem;letter-spacing:.04em}
+.aw2 .aw2-sentence{font-size:1.4rem;min-height:2rem;background:#081120;border:1px solid #263b5c;border-radius:12px;padding:12px;word-wrap:break-word}
+.aw2 .aw2-muted{color:#a9bdd8}
+.aw2 .aw2-chip{padding:5px 10px;font-size:.95rem;margin:2px}
+.aw2 .aw2-chip-on{background:#14532d;border-color:#37d67a}
+.aw2 .aw2-guess-row{margin:4px 0}
+.aw2 label{cursor:pointer}
+</style>
+<section class="aw2" id="air-writing" data-group-section="daily">
+<div id="aw2Root" tabindex="0">
+<p class="aw2-kicker">COMPUTER VISION</p>
+<h2>Air Writing</h2>
+<p>Write capital letters in the air and watch them turn into text. MediaPipe Hands, a pretrained landmark detector, finds 21 landmarks per hand in your browser, so video never leaves your device. Point your index finger at the camera: pen down. Ball your hand into a fist: pen up, move to the next letter. My recognizer bridges dropped tracking frames, segments letters by gaps and guide slots, and template matches each letter against several common hand drawn forms, showing the top 3 guesses with confidence. Click a guess chip to fix a letter, then add the word to your sentence. No camera? Draw with mouse or touch on the stage. Browser camera permission is required for webcam mode. Works best with one hand facing the camera in good light.</p>
+<div class="aw2-row">
+<button id="aw2Start" type="button">Start webcam</button>
+<button id="aw2Stop" type="button">Stop</button>
+<label><input id="aw2Mirror" type="checkbox" checked> Mirror selfie view</label>
+<span id="aw2Status" class="aw2-muted">MediaPipe loads from a CDN, so the first run needs internet. Mouse and touch drawing work without a camera.</span>
 </div>
-<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sign-language-translator">Download Sign Language Translator source code</a>, including a Windows training helper to collect your own landmark samples and train a scikit-learn RandomForest or KNN model. This static portfolio demo uses the rule classifier. The local app loads your trained model.pkl and uses it live when you tick Use my trained model.</p>
+<div class="aw2-stage" id="aw2Stage">
+<video id="aw2Video" playsinline muted></video>
+<div class="aw2-badge" id="aw2Badge">PEN UP - point to draw</div>
+<canvas id="aw2Canvas" width="960" height="540"></canvas>
+</div>
+<div class="aw2-row">
+<button id="aw2PenBtn" type="button">Pen: auto</button>
+<button id="aw2Recognize" type="button">Recognize</button>
+<button id="aw2AddWord" type="button">Add word to sentence</button>
+<button id="aw2Undo" type="button">Undo stroke</button>
+<button id="aw2UndoLetter" type="button">Undo letter</button>
+<button id="aw2Clear" type="button">Clear</button>
+</div>
+<div class="aw2-row">
+<button id="aw2GuideBtn" type="button">Guide: on</button>
+<button id="aw2GuideMinus" type="button">Guide smaller</button>
+<button id="aw2GuidePlus" type="button">Guide bigger</button>
+<button id="aw2FitGuide" type="button">Fit guide to my letters</button>
+</div>
+<div class="aw2-word" id="aw2Word"></div>
+<div id="aw2Guesses"></div>
+<div id="aw2Suggest" style="margin:8px 0"></div>
+<h3>Sentence</h3>
+<div class="aw2-sentence" id="aw2Sentence"></div>
+<div class="aw2-row">
+<button id="aw2Backspace" type="button">Delete last word</button>
+<button id="aw2Speak" type="button">Speak</button>
+</div>
+<p class="aw2-muted">Honest limits: capital letters only, one word at a time, and letters still need a small gap or their own guide slot. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown and clickable. Template matching with hand tuned tracking, not a trained neural network. If the pen never lifts between letters the strokes join into one scribble, so make the fist clear between letters.</p>
+<p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/air-writing">Download Air Writing source code</a>, including the recognizer, tracking session, and synthetic tests.</p>
+</div>
+</section>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-<script>// Original rule based ASL fingerspelling classifier.
-// Input: 21 MediaPipe hand landmarks {x,y,z}. Output {label, confidence, features}.
-// MediaPipe supplies pretrained landmark detection. This classifier logic is original.
-(function(global){
-"use strict";
-function d(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
-function angle(a,b,c){var v1={x:a.x-b.x,y:a.y-b.y},v2={x:c.x-b.x,y:c.y-b.y};var m=Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y)||1;return Math.acos(Math.max(-1,Math.min(1,(v1.x*v2.x+v1.y*v2.y)/m)))*180/Math.PI;}
-var FINGERS={thumb:[1,2,3,4],index:[5,6,7,8],middle:[9,10,11,12],ring:[13,14,15,16],pinky:[17,18,19,20]};
-function features(lm){
-  var wrist=lm[0], scale=d(wrist,lm[9])||1;
-  // Normalize relative to wrist and hand scale (wrist to middle knuckle).
-  var n=lm.map(function(p){return {x:(p.x-wrist.x)/scale,y:(p.y-wrist.y)/scale,z:((p.z||0)-(wrist.z||0))/scale};});
-  var ext={},curl={},tipDist={};
-  Object.keys(FINGERS).forEach(function(name){
-    var ids=FINGERS[name],mcp=lm[ids[0]],pip=lm[ids[1]],dip=lm[ids[2]],tip=lm[ids[3]];
-    var straight=angle(mcp,pip,tip); // near 180 when straight
-    var reach=d(wrist,tip)/scale, pipReach=d(wrist,pip)/scale;
-    curl[name]=Math.max(0,Math.min(1,(180-straight)/130));
-    tipDist[name]=reach;
-    if(name==="thumb"){
-      ext[name]=(d(tip,lm[5])/scale>0.55 && straight>120);
-    }else{
-      ext[name]=(reach>pipReach*1.12 && straight>135);
-    }
-  });
-  var half={};
-  ["index","middle","ring","pinky"].forEach(function(name){
-    half[name]=!ext[name] && curl[name]>0.18 && curl[name]<0.78 && tipDist[name]>0.95;
-  });
-  var spread=d(lm[8],lm[12])/scale;
-  var pinch=d(lm[4],lm[8])/scale;
-  var thumbIndexMcp=d(lm[4],lm[5])/scale;
-  var thumbMiddle=d(lm[4],lm[10])/scale;
-  var thumbAcross=d(lm[4],lm[13])/scale;
-  var thumbUp=(lm[4].y<lm[5].y-0.08*scale && ext.thumb);
-  var thumbOut=(Math.abs(lm[4].x-lm[5].x)/scale>0.55);
-  var pointAngle=Math.atan2(lm[5].y-lm[8].y,lm[8].x-lm[5].x)*180/Math.PI; // 90 up, 0 right, -90 down
-  var palmWidth=d(lm[5],lm[17])/scale;
-  return {n:n,ext:ext,curl:curl,half:half,tipDist:tipDist,spread:spread,pinch:pinch,
-    thumbIndexMcp:thumbIndexMcp,thumbMiddle:thumbMiddle,thumbAcross:thumbAcross,
-    thumbUp:thumbUp,thumbOut:thumbOut,pointAngle:pointAngle,palmWidth:palmWidth,scale:scale};
-}
-function classify(lm,history){
-  if(!lm||lm.length<21)return {label:"",confidence:0,features:null};
-  var f=features(lm),e=f.ext;
-  var bits=[e.thumb,e.index,e.middle,e.ring,e.pinky].map(function(v){return v?1:0;}).join("");
-  var label="",conf=0.72;
-  // Common signs first where shape is distinctive.
-  if(bits==="11001"){label="I LOVE YOU";conf=0.94;}
-  else if(bits==="11111"){
-    var motion=motionLabel(history);
-    if(motion==="HELLO"){label="HELLO";conf=0.9;}
-    else if(motion==="PLEASE"){label="PLEASE";conf=0.82;}
-    else if(motion==="THANK YOU"){label="THANK YOU";conf=0.82;}
-    else {label="B";conf=0.8;} // open flat hand held still reads as B in fingerspelling
-  }
-  else if(bits==="10001"){label="Y";conf=0.93;}
-  else if(bits==="11000"){label=f.pinch<0.45?"F":"L";conf=0.9;}
-  else if(bits==="01100"){
-    if(f.pointAngle<-35)label="P";
-    else if(Math.abs(f.pointAngle)<35)label="H";
-    else label=f.spread>0.42?"V":"U";
-    conf=0.88;
-  }
-  else if(bits==="11100"){label=f.pointAngle<-35?"P":"W";conf=0.88;}
-  else if(bits==="01110"){label="W";conf=0.9;}
-  else if(bits==="01000"){
-    if(f.pointAngle<-35)label="Q";
-    else if(Math.abs(f.pointAngle)<35)label="G";
-    else label="D";
-    conf=0.86;
-  }
-  else if(bits==="00001"){label="I";conf=0.9;}
-  else if(bits==="01001"){label="R";conf=0.55;} // crossed fingers hard from landmarks alone
-  else if(bits==="01111"){label="B";conf=0.9;}
-  else if(bits==="00111"){label="F";conf=0.85;}
-  else if(bits==="00000"){
-    var motion2=motionLabel(history);
-    if(motion2==="YES"){label="YES";conf=0.84;}
-    else if(f.half.index&&f.half.middle&&f.half.ring&&f.half.pinky){label="C";conf=0.84;}
-    else if(f.thumbUp||f.thumbIndexMcp>0.75){label="A";conf=0.82;}
-    else if(f.thumbAcross<0.55){label="S";conf=0.68;}
-    else if(f.thumbMiddle<0.5){label="T";conf=0.66;}
-    else {label="A";conf=0.62;}
-  }
-  else if(bits==="10000"){label=f.thumbUp?"A":"S";conf=0.7;}
-  else if(bits==="00100"){label="D";conf=0.55;}
-  else if(bits==="00011"){label="M";conf=0.5;}
-  else if(bits==="00110"){label="N";conf=0.5;}
-  else {
-    // Fallbacks by count of extended fingers.
-    var count=bits.split("1").length-1;
-    if(f.half.index&&f.half.middle&&f.half.ring&&f.half.pinky){label="C";conf=0.78;}
-    else if(count>=4){label="B";conf=0.7;}
-    else if(count===3){label="W";conf=0.62;}
-    else if(count===2){label="V";conf=0.6;}
-    else if(count===1){label="D";conf=0.58;}
-    else {label="A";conf=0.55;}
-  }
-  // Motion letters override static I and U shapes.
-  var m=motionLabel(history);
-  if(label==="I"&&m==="J"){label="J";conf=0.8;}
-  if((label==="D"||label==="G")&&m==="Z"){label="Z";conf=0.78;}
-  if(label==="V"&&m==="NO"){label="NO";conf=0.8;}
-  return {label:label,confidence:conf,features:f,bits:bits};
-}
-function motionLabel(history){
-  if(!history||history.length<8)return "";
-  var pts=history.slice(-24);
-  var xs=pts.map(function(p){return p.x;}),ys=pts.map(function(p){return p.y;});
-  var xRange=Math.max.apply(null,xs)-Math.min.apply(null,xs);
-  var yRange=Math.max.apply(null,ys)-Math.min.apply(null,ys);
-  var turns=0,prev=0;
-  for(var i=1;i<xs.length;i++){var s=Math.sign(xs[i]-xs[i-1]);if(s&&prev&&s!==prev)turns++;if(s)prev=s;}
-  var yTurns=0;prev=0;
-  for(var j=1;j<ys.length;j++){var sy=Math.sign(ys[j]-ys[j-1]);if(sy&&prev&&sy!==prev)yTurns++;if(sy)prev=sy;}
-  var dx=xs[xs.length-1]-xs[0],dy=ys[ys.length-1]-ys[0];
-  if(xRange>0.12&&turns>=2&&yRange<xRange*0.8)return "HELLO";
-  if(yRange>0.08&&yTurns>=2&&xRange<yRange)return "YES";
-  if(xRange>0.08&&yRange>0.08&&turns>=2&&yTurns>=2)return "PLEASE";
-  if(dy>0.14&&Math.abs(dx)<0.1)return "THANK YOU";
-  if(yRange>0.1&&dy>0.05&&xRange>0.05)return "J";
-  if(xRange>0.14&&yRange>0.06&&turns>=1)return "Z";
-  return "";
-}
-// Smoothing and debounce: emit a label only after it is stable, then require a gap or change.
-function Smoother(holdFrames){
-  this.hold=holdFrames||10;this.current="";this.count=0;this.lastEmitted="";this.gap=0;
-}
-Smoother.prototype.push=function(label,confidence){
-  if(!label||confidence<0.55){this.gap++;if(this.gap>8){this.lastEmitted="";this.current="";this.count=0;}return "";}
-  this.gap=0;
-  if(label===this.current)this.count++;else{this.current=label;this.count=1;}
-  if(this.count>=this.hold&&label!==this.lastEmitted){this.lastEmitted=label;return label;}
-  return "";
-};
-global.SignClassifier={classify:classify,features:features,motionLabel:motionLabel,Smoother:Smoother};
-if(typeof module!=="undefined"&&module.exports)module.exports=global.SignClassifier;
-})(typeof window!=="undefined"?window:globalThis);
-</script>
 <script>
-(function(){
-var video=document.getElementById('sltVideo'),canvas=document.getElementById('sltCanvas'),ctx=canvas.getContext('2d');
-var statusEl=document.getElementById('sltStatus'),letterEl=document.getElementById('sltLetter'),confEl=document.getElementById('sltConf'),sentEl=document.getElementById('sltSentence');
-var sentence='',history=[],smoother=new SignClassifier.Smoother(10),camera=null,hands=null,uploadMode=false;
-window.__mirrorView=true;
-var CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-function add(label){if(!label)return;if(label.length>1){if(sentence&&!sentence.endsWith(' '))sentence+=' ';sentence+=label+' ';}else sentence+=label;sentEl.textContent=sentence;}
-function onResults(res){ctx.clearRect(0,0,canvas.width,canvas.height);var lm=res.multiHandLandmarks&&res.multiHandLandmarks[0];
-if(!lm){letterEl.textContent='?';confEl.textContent='Confidence: 0% (no hand found)';smoother.push('',0);if(window.__airHandle)window.__airHandle(null);return;}
-ctx.strokeStyle='#37d67a';ctx.lineWidth=3;var sp=function(p){return AirWriting.coverPoint(p,window.__mirrorView!==false,video.videoWidth,video.videoHeight,960,540);};CONN.forEach(function(c){var pa=sp(lm[c[0]]),pb=sp(lm[c[1]]);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();});
-ctx.fillStyle='#f5c518';lm.forEach(function(p){var pp=sp(p);ctx.beginPath();ctx.arc(pp.x,pp.y,5,0,7);ctx.fill();});
-if(window.__airHandle)window.__airHandle(lm);history.push({x:lm[0].x,y:lm[0].y});if(history.length>30)history.shift();
-var r=SignClassifier.classify(lm,history);letterEl.textContent=r.label||'?';confEl.textContent='Confidence: '+Math.round(r.confidence*100)+'%';add(smoother.push(r.label,r.confidence));}
-function makeHands(){if(typeof Hands==='undefined'){statusEl.textContent='MediaPipe CDN did not load. Check internet and refresh.';return null;}
-var h=new Hands({locateFile:function(f){return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/'+f;}});
-h.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.6});h.onResults(onResults);return h;}
-document.getElementById('sltStart').onclick=async function(){uploadMode=false;hands=hands||makeHands();if(!hands)return;
-try{camera=new Camera(video,{onFrame:async function(){await hands.send({image:video});},width:960,height:540});await camera.start();
-statusEl.textContent='Webcam running. Hold one hand up, palm facing camera.';}
-catch(e){statusEl.textContent='Camera blocked. Allow permission or upload a video.';}};
-document.getElementById('sltStop').onclick=function(){if(camera)camera.stop();video.pause();statusEl.textContent='Stopped.';};
-document.getElementById('sltUpload').onchange=async function(ev){var file=ev.target.files[0];if(!file)return;uploadMode=true;hands=hands||makeHands();if(!hands)return;
-if(camera)camera.stop();video.srcObject=null;video.src=URL.createObjectURL(file);video.muted=true;statusEl.textContent='Processing uploaded video.';
-await video.play();var step=async function(){if(video.ended||video.paused){statusEl.textContent='Upload finished.';return;}await hands.send({image:video});
-if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(step);else requestAnimationFrame(step);};step();};
-document.getElementById('sltSpace').onclick=function(){sentence+=' ';sentEl.textContent=sentence;};
-document.getElementById('sltDel').onclick=function(){sentence=sentence.slice(0,-1);sentEl.textContent=sentence;};
-document.getElementById('sltSpeak').onclick=function(){if(sentence.trim())speechSynthesis.speak(new SpeechSynthesisUtterance(sentence));};
-document.getElementById('sltDownload').onclick=function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([sentence],{type:'text/plain'}));a.download='sign-transcript.txt';a.click();};
-})();
-</script><script>// Original air writing letter recognizer.
-// Input strokes: array of strokes, each an array of {x,y} points in any scale.
-// Method: segment strokes into letters by horizontal gaps, normalize each letter,
-// then template matching by chamfer distance against capital letter templates.
-(function(global){
-"use strict";
-// Capital letter templates as polylines in a 0..1 box, y down.
-var T={
-A:[[[0,1],[.5,0],[1,1]],[[.25,.65],[.75,.65]]],
-B:[[[0,0],[0,1]],[[0,0],[.6,0],[.85,.2],[.6,.48],[0,.48]],[[0,.48],[.65,.48],[.9,.72],[.65,1],[0,1]]],
-C:[[[.9,.2],[.55,0],[.15,.25],[0,.55],[.15,.85],[.55,1],[.9,.8]]],
-D:[[[0,0],[0,1]],[[0,0],[.55,0],[.95,.35],[.95,.65],[.55,1],[0,1]]],
-E:[[[.9,0],[0,0],[0,1],[.9,1]],[[0,.5],[.7,.5]]],
-F:[[[.9,0],[0,0],[0,1]],[[0,.5],[.7,.5]]],
-G:[[[.9,.2],[.55,0],[.15,.25],[0,.55],[.15,.85],[.55,1],[.95,.85],[.95,.55],[.6,.55]]],
-H:[[[0,0],[0,1]],[[1,0],[1,1]],[[0,.5],[1,.5]]],
-I:[[[.5,0],[.5,1]],[[.2,0],[.8,0]],[[.2,1],[.8,1]]],
-J:[[[.85,0],[.85,.75],[.6,1],[.25,.95],[.05,.7]]],
-K:[[[0,0],[0,1]],[[.9,0],[0,.55],[.95,1]]],
-L:[[[0,0],[0,1],[.9,1]]],
-M:[[[0,1],[0,0],[.5,.55],[1,0],[1,1]]],
-N:[[[0,1],[0,0],[1,1],[1,0]]],
-O:[[[.5,0],[.9,.15],[1,.5],[.9,.85],[.5,1],[.1,.85],[0,.5],[.1,.15],[.5,0]]],
-P:[[[0,1],[0,0],[.65,0],[.95,.25],[.65,.52],[0,.52]]],
-Q:[[[.5,0],[.9,.15],[1,.5],[.9,.85],[.5,1],[.1,.85],[0,.5],[.1,.15],[.5,0]],[[.6,.7],[1,1]]],
-R:[[[0,1],[0,0],[.65,0],[.95,.25],[.65,.52],[0,.52]],[[.5,.52],[.95,1]]],
-S:[[[.9,.18],[.5,0],[.12,.22],[.2,.48],[.8,.58],[.88,.82],[.5,1],[.1,.82]]],
-T:[[[0,0],[1,0]],[[.5,0],[.5,1]]],
-U:[[[0,0],[0,.7],[.25,1],[.75,1],[1,.7],[1,0]]],
-V:[[[0,0],[.5,1],[1,0]]],
-W:[[[0,0],[.22,1],[.5,.35],[.78,1],[1,0]]],
-X:[[[0,0],[1,1]],[[1,0],[0,1]]],
-Y:[[[0,0],[.5,.45],[1,0]],[[.5,.45],[.5,1]]],
-Z:[[[0,0],[1,0],[0,1],[1,1]]]
-};
-function sampleStroke(stroke,step){
-  var pts=[];
-  for(var i=0;i<stroke.length;i++){
-    if(i===0){pts.push(stroke[0]);continue;}
-    var a=stroke[i-1],b=stroke[i],dist=Math.hypot(b.x-a.x,b.y-a.y);
-    var n=Math.max(1,Math.round(dist/step));
-    for(var j=1;j<=n;j++)pts.push({x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n});
-  }
-  return pts;
-}
-function normalizePoints(pts){
-  var xs=pts.map(function(p){return p.x;}),ys=pts.map(function(p){return p.y;});
-  var minX=Math.min.apply(null,xs),maxX=Math.max.apply(null,xs);
-  var minY=Math.min.apply(null,ys),maxY=Math.max.apply(null,ys);
-  var w=Math.max(maxX-minX,1e-6),h=Math.max(maxY-minY,1e-6);
-  var s=Math.max(w,h);
-  // Preserve aspect ratio, center in unit box. Narrow letters like I stay narrow.
-  return pts.map(function(p){return {x:(p.x-minX)/s+(1-w/s)/2,y:(p.y-minY)/s+(1-h/s)/2};});
-}
-var templatePoints={};
-Object.keys(T).forEach(function(letter){
-  var pts=[];
-  T[letter].forEach(function(line){
-    var stroke=line.map(function(p){return {x:p[0],y:p[1]};});
-    pts=pts.concat(sampleStroke(stroke,0.04));
-  });
-  templatePoints[letter]=normalizePoints(pts);
-});
-function chamfer(a,b){
-  function meanNearest(from,to){
-    var sum=0;
-    from.forEach(function(p){
-      var best=1e9;
-      to.forEach(function(q){var d=(p.x-q.x)*(p.x-q.x)+(p.y-q.y)*(p.y-q.y);if(d<best)best=d;});
-      sum+=Math.sqrt(best);
-    });
-    return sum/from.length;
-  }
-  return (meanNearest(a,b)+meanNearest(b,a))/2;
-}
-function recognizeLetter(strokes){
-  var pts=[];
-  strokes.forEach(function(s){pts=pts.concat(sampleStroke(s,0.02));});
-  if(pts.length<3)return [];
-  var norm=normalizePoints(pts);
-  // Thin to at most 220 points for speed.
-  if(norm.length>220){var step=norm.length/220,thinned=[];for(var i=0;i<norm.length;i+=step)thinned.push(norm[Math.floor(i)]);norm=thinned;}
-  var scored=Object.keys(T).map(function(letter){
-    return {letter:letter,distance:chamfer(norm,templatePoints[letter])};
-  }).sort(function(a,b){return a.distance-b.distance;});
-  var weights=scored.map(function(s){return Math.exp(-s.distance*32);});
-  var total=weights.reduce(function(a,b){return a+b;},0)||1;
-  return scored.slice(0,3).map(function(s,i){
-    return {letter:s.letter,confidence:weights[i]/total,distance:s.distance};
-  });
-}
-// Group strokes into letters: a new letter starts when a stroke begins well
-// to the right of everything drawn so far for the current letter.
-function segmentStrokes(strokes){
-  var clean=strokes.filter(function(s){return s&&s.length>1;});
-  if(!clean.length)return [];
-  var boxes=clean.map(function(s){
-    var xs=s.map(function(p){return p.x;}),ys=s.map(function(p){return p.y;});
-    return {stroke:s,minX:Math.min.apply(null,xs),maxX:Math.max.apply(null,xs),
-            minY:Math.min.apply(null,ys),maxY:Math.max.apply(null,ys),
-            cx:xs.reduce(function(a,b){return a+b;},0)/xs.length};
-  });
-  var allY=boxes.reduce(function(a,b){return Math.max(a,b.maxY-b.minY);},0)||1;
-  boxes.sort(function(a,b){return a.cx-b.cx;});
-  var letters=[],current=[boxes[0]],curMaxX=boxes[0].maxX,curMinX=boxes[0].minX;
-  for(var i=1;i<boxes.length;i++){
-    var b=boxes[i];
-    var gap=b.minX-curMaxX;
-    var width=Math.max(curMaxX-curMinX,allY*0.3);
-    if(gap>Math.max(allY*0.22,width*0.35)){
-      letters.push(current.map(function(x){return x.stroke;}));
-      current=[b];curMaxX=b.maxX;curMinX=b.minX;
-    }else{
-      current.push(b);curMaxX=Math.max(curMaxX,b.maxX);curMinX=Math.min(curMinX,b.minX);
-    }
-  }
-  letters.push(current.map(function(x){return x.stroke;}));
-  return letters;
-}
-function recognizeWord(strokes){
-  var segments=segmentStrokes(strokes);
-  var letters=segments.map(function(seg){return recognizeLetter(seg);});
-  var word=letters.map(function(top){return top.length?top[0].letter:"?";}).join("");
-  return {word:word,letters:letters,segments:segments.length};
-}
-var DICTIONARY=["HELLO","WORLD","THANK","PLEASE","YES","NO","LOVE","SIGN","HAND","AIR","WRITE","LETTER","WORD","SCHOOL","FRIEND","FAMILY","HAPPY","GOOD","GREAT","LEARN","TEACH","HELP","NAME","HOME","TEAM","PLAY","WIN","GOAL","SPACE","ROCKET","PILOT","FLY","JET","EARTH","STAR","MOON","LIGHT","WATER","FIRE","TIME","TODAY","TOMORROW"];
-function editDistance(a,b){
-  var dp=[];for(var i=0;i<=a.length;i++){dp.push([i]);for(var j=1;j<=b.length;j++)dp[i].push(i===0?j:0);}
-  for(var x=1;x<=a.length;x++)for(var y=1;y<=b.length;y++)
-    dp[x][y]=Math.min(dp[x-1][y]+1,dp[x][y-1]+1,dp[x-1][y-1]+(a[x-1]===b[y-1]?0:1));
-  return dp[a.length][b.length];
-}
-function suggestWord(word){
-  if(!word||DICTIONARY.indexOf(word)>=0)return "";
-  var best="",bestDist=3;
-  DICTIONARY.forEach(function(w){
-    if(Math.abs(w.length-word.length)>2)return;
-    var d=editDistance(word,w);
-    if(d<bestDist){bestDist=d;best=w;}
-  });
-  return bestDist<=2?best:"";
-}
-// One coordinate system everywhere: screen coordinates, left to right as the
-// user sees them. MediaPipe landmark x is camera coordinates. In mirrored
-// selfie view the video is flipped, so a landmark at camera x 0.2 appears on
-// screen at x 0.8, and the trail must use that same screen x to sit under
-// the fingertip. Mouse and touch already report screen coordinates.
-function screenPoint(point,mirror,width,height){
-  return {x:(mirror?1-point.x:point.x)*width,y:point.y*height};
-}
+// Air Writing recognizer and pen tracking, version 2.
+// Standalone: no sign code. Input strokes are arrays of strokes,
+// each an array of {x,y} points in any scale, in screen coordinates
+// (left to right as the user sees them).
+//
+// What changed from version 1, and why it missed things:
+// 1. Letter segmentation merged whole words. The old split threshold was
+//    max(0.22 * height, 0.35 * current width), so a normal 25 px gap
+//    between 150 px letters never split, and the merged blob then crashed
+//    recognition (see point 2). Segmentation now walks strokes in drawing
+//    order, splits on a much smaller gap, uses x overlap to keep crossbars
+//    and tails with their letter, and can use guide box slots as a hint.
+// 2. Recognition resampled strokes with a 0.02 step in raw pixel units,
+//    which exploded a word into 100k+ points, was slow, and overflowed
+//    the call stack in Math.min.apply on long input. Strokes are now
+//    normalized first, then resampled by arc length to a fixed budget.
+// 3. One template per letter. People draw A with the crossbar as part of
+//    one stroke, B and D in one stroke, I as a plain line or with serifs,
+//    and so on. Each letter now has several common forms and the best
+//    form wins. Aspect ratio is partially normalized (square root), so a
+//    squeezed or stretched letter still matches without erasing the
+//    difference between I and T. Ink length, aspect, and stroke count add
+//    small penalties that separate O/Q, C/G, E/F, and P/R.
+// 4. Tracking dropped strokes. Losing the hand for one frame ended the
+//    stroke, a fingertip jump over 300 px froze drawing for good, and an
+//    unclear gesture froze the pen forever. The Session class below holds
+//    the stroke through short dropouts and interpolates across them,
+//    confirms jumps instead of freezing, and times out unclear gestures.
+// 5. Smoothing was frame based, so lag changed with frame rate. A One Euro
+//    filter with velocity prediction keeps slow motion steady and fast
+//    motion on the fingertip.
+(function (global) {
+  "use strict";
 
-// ---- Air pen gesture, mapping, and smoothing ----
-// Finger straightness: tip to knuckle distance divided by total finger
-// segment length. Near 1 when straight, well under 0.75 when balled up.
-// Reach: fingertip distance from wrist divided by knuckle distance.
-function _dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
-var FINGER_IDS={index:[5,6,7,8],middle:[9,10,11,12],ring:[13,14,15,16],pinky:[17,18,19,20]};
-function fingerState(lm,ids){
-  var mcp=lm[ids[0]],pip=lm[ids[1]],dip=lm[ids[2]],tip=lm[ids[3]],wrist=lm[0];
-  var seg=_dist(mcp,pip)+_dist(pip,dip)+_dist(dip,tip)||1e-6;
-  var straightness=_dist(mcp,tip)/seg;
-  var reach=_dist(wrist,tip)/(_dist(wrist,mcp)||1e-6);
-  var v1={x:mcp.x-pip.x,y:mcp.y-pip.y},v2={x:dip.x-pip.x,y:dip.y-pip.y};
-  var m=(Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y))||1e-6;
-  var pipAngle=Math.acos(Math.max(-1,Math.min(1,(v1.x*v2.x+v1.y*v2.y)/m)))*180/Math.PI;
-  return {straightness:straightness,reach:reach,pipAngle:pipAngle,
-    curled:(straightness<0.74||reach<1.28||pipAngle<105),
-    extended:(straightness>0.82&&reach>1.42&&pipAngle>135)};
-}
-function gesture(lm){
-  if(!lm||lm.length<21)return {name:"none",fingers:null,curledCount:0};
-  var fingers={};
-  Object.keys(FINGER_IDS).forEach(function(k){fingers[k]=fingerState(lm,FINGER_IDS[k]);});
-  var curledCount=["index","middle","ring","pinky"].filter(function(k){return fingers[k].curled;}).length;
-  // Fist wins over everything. Pinch is deliberately not a pen gesture:
-  // inside a fist the thumb sits near the index tip, so pinch used to
-  // keep drawing exactly when the user balled their hand to stop.
-  var fist=fingers.index.curled&&fingers.middle.curled&&curledCount>=3;
-  var pointing=fingers.index.extended&&!fingers.middle.extended&&!fingers.ring.extended;
-  return {name:fist?"fist":(pointing?"point":"other"),fingers:fingers,curledCount:curledCount};
-}
-// Pen state with hysteresis. First fist frame freezes drawing at once,
-// second fist frame finalizes the stroke. Pointing needs 2 frames to
-// resume so one noisy frame cannot restart a stroke mid move.
-function PenController(){this.state="up";this.fistFrames=0;this.pointFrames=0;}
-PenController.prototype.update=function(name){
-  var changed=false;
-  if(name==="fist"){
-    this.pointFrames=0;this.fistFrames++;
-    if(this.state==="down"&&this.fistFrames>=2){this.state="up";changed=true;}
-    else if(this.state==="down")return {pen:"pending-up",changed:false};
-  }else if(name==="point"){
-    this.fistFrames=0;this.pointFrames++;
-    if(this.state==="up"&&this.pointFrames>=2){this.state="down";changed=true;}
-    else if(this.state==="up")return {pen:"pending-down",changed:false};
-  }else{
-    this.fistFrames=0;this.pointFrames=0;
-    if(this.state==="down")return {pen:"pending-up",changed:false};
+  // ---- Letter templates: several common hand drawn forms per letter ----
+  // Polylines in a 0..1 box, y down. arc() builds curved parts.
+  function arc(cx, cy, rx, ry, a0, a1, n) {
+    var pts = [], i, a;
+    n = n || 12;
+    for (i = 0; i <= n; i++) {
+      a = a0 + (a1 - a0) * i / n;
+      pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+    }
+    return pts;
   }
-  return {pen:this.state,changed:changed};
-};
-PenController.prototype.lost=function(){
-  var changed=this.state==="down";this.state="up";this.fistFrames=0;this.pointFrames=0;
-  return {pen:"up",changed:changed};
-};
-// Map a landmark through object-fit: cover. The stage crops the video,
-// so plain x*width is wrong whenever camera aspect differs from stage
-// aspect (a 4:3 webcam in a 16:9 stage is the common case). Scale to
-// cover, center, then apply mirror inside the displayed image.
-function coverPoint(point,mirror,videoW,videoH,width,height){
-  if(!videoW||!videoH){videoW=width;videoH=height;}
-  var scale=Math.max(width/videoW,height/videoH);
-  var dispW=videoW*scale,dispH=videoH*scale;
-  var offX=(width-dispW)/2,offY=(height-dispH)/2;
-  var cx=mirror?1-point.x:point.x;
-  return {x:offX+cx*dispW,y:offY+point.y*dispH};
-}
-// Adaptive smoothing: gentle when moving slowly (kills jitter), nearly
-// raw when moving fast (low lag, trail stays on the fingertip).
-function PointSmoother(){this.p=null;}
-PointSmoother.prototype.reset=function(p){this.p=p?{x:p.x,y:p.y}:null;return this.p;};
-PointSmoother.prototype.push=function(p){
-  if(!this.p){this.p={x:p.x,y:p.y};return {x:p.x,y:p.y};}
-  var dist=Math.hypot(p.x-this.p.x,p.y-this.p.y);
-  var alpha=Math.min(0.9,0.38+dist/90);
-  this.p={x:this.p.x+(p.x-this.p.x)*alpha,y:this.p.y+(p.y-this.p.y)*alpha};
-  return {x:this.p.x,y:this.p.y};
-};
-function interpolate(a,b,step){
-  step=step||7;
-  var dist=Math.hypot(b.x-a.x,b.y-a.y);
-  var n=Math.max(1,Math.ceil(dist/step)),pts=[];
-  for(var i=1;i<=n;i++)pts.push({x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n});
-  return pts;
-}
-global.AirWriting={recognizeLetter:recognizeLetter,recognizeWord:recognizeWord,screenPoint:screenPoint,
-  segmentStrokes:segmentStrokes,suggestWord:suggestWord,templates:T,gesture:gesture,
-  fingerState:fingerState,PenController:PenController,coverPoint:coverPoint,
-  PointSmoother:PointSmoother,interpolate:interpolate};
-if(typeof module!=="undefined"&&module.exports)module.exports=global.AirWriting;
-})(typeof window!=="undefined"?window:globalThis);
+  var PI = Math.PI;
+  function cat() {
+    var out = [], i;
+    for (i = 0; i < arguments.length; i++) out = out.concat(arguments[i]);
+    return out;
+  }
+  // Each letter maps to a list of variants; each variant is a list of strokes.
+  var T = {
+    A: [
+      [[[0, 1], [.5, 0], [1, 1]], [[.24, .66], [.76, .66]]],
+      [[[0, 1], [.5, 0], [1, 1], [.74, .66], [.26, .66]]],
+      [[[0, 1], [.5, 0], [1, 1]]]
+    ],
+    B: [
+      [[[0, 0], [0, 1]], cat([[0, 0], [.52, 0]], arc(.52, .25, .3, .25, -PI / 2, PI / 2, 9), [[0, .5]]),
+       cat([[0, .5], [.58, .5]], arc(.58, .75, .32, .25, -PI / 2, PI / 2, 9), [[0, 1]])],
+      [cat([[0, 1], [0, 0], [.52, 0]], arc(.52, .25, .3, .25, -PI / 2, PI / 2, 9),
+           [[.02, .5], [.58, .5]], arc(.58, .75, .32, .25, -PI / 2, PI / 2, 9), [[0, 1]])]
+    ],
+    C: [
+      [arc(.52, .5, .46, .48, -PI * .28, -PI * 1.72, 18)],
+      [arc(.52, .5, .44, .47, -PI * .18, -PI * 1.82, 18)]
+    ],
+    D: [
+      [[[0, 0], [0, 1]], cat([[0, 0], [.42, 0]], arc(.42, .5, .52, .5, -PI / 2, PI / 2, 14), [[0, 1]])],
+      [cat([[0, 1], [0, 0], [.42, 0]], arc(.42, .5, .52, .5, -PI / 2, PI / 2, 14), [[0, 1]])]
+    ],
+    E: [
+      [[[.88, 0], [0, 0], [0, 1], [.88, 1]], [[0, .5], [.68, .5]]],
+      [[[.88, 0], [0, 0], [0, .5], [.68, .5], [0, .5], [0, 1], [.88, 1]]]
+    ],
+    F: [
+      [[[.88, 0], [0, 0], [0, 1]], [[0, .48], [.64, .48]]],
+      [[[.88, 0], [0, 0], [0, .48], [.64, .48], [0, .48], [0, 1]]]
+    ],
+    G: [
+      [cat(arc(.52, .5, .46, .48, -PI * .28, -PI * 1.62, 18), [[.96, .62], [.6, .62]])],
+      [arc(.52, .5, .46, .48, -PI * .28, -PI * 1.72, 18), [[.6, .58], [.96, .58], [.96, .9]]]
+    ],
+    H: [
+      [[[0, 0], [0, 1]], [[1, 0], [1, 1]], [[0, .5], [1, .5]]],
+      [[[0, 0], [0, 1], [0, .5], [1, .5], [1, 0], [1, 1]]]
+    ],
+    I: [
+      [[[.5, 0], [.5, 1]]],
+      [[[.22, 0], [.78, 0]], [[.5, 0], [.5, 1]], [[.22, 1], [.78, 1]]],
+      [[[.25, 0], [.75, 0], [.5, 0], [.5, 1], [.25, 1], [.75, 1]]]
+    ],
+    J: [
+      [cat([[.82, 0], [.82, .68]], arc(.46, .68, .36, .32, 0, PI * .9, 10))],
+      [[[.2, 0], [.85, 0]], cat([[.72, 0], [.72, .7]], arc(.4, .7, .32, .3, 0, PI * .9, 10))]
+    ],
+    K: [
+      [[[0, 0], [0, 1]], [[.88, 0], [.05, .52], [.94, 1]]],
+      [[[0, 0], [0, 1], [0, .52], [.88, 0], [.05, .52], [.94, 1]]]
+    ],
+    L: [
+      [[[.05, 0], [.05, 1], [.88, 1]]],
+      [[[.05, 0], [.05, .96], [.5, 1], [.9, .94]]]
+    ],
+    M: [
+      [[[0, 1], [0, 0], [.5, .58], [1, 0], [1, 1]]],
+      [[[0, 1], [0, 0], [.5, .42], [1, 0], [1, 1]]]
+    ],
+    N: [
+      [[[0, 1], [0, 0], [1, 1], [1, 0]]]
+    ],
+    O: [
+      [arc(.5, .5, .47, .49, -PI / 2, PI * 1.5, 22)]
+    ],
+    P: [
+      [[[0, 1], [0, 0]], cat([[0, 0], [.56, 0]], arc(.56, .26, .34, .26, -PI / 2, PI / 2, 10), [[0, .52]])],
+      [cat([[0, 1], [0, 0], [.56, 0]], arc(.56, .26, .34, .26, -PI / 2, PI / 2, 10), [[0, .52]])]
+    ],
+    Q: [
+      [arc(.5, .48, .47, .47, -PI / 2, PI * 1.5, 22), [[.6, .7], [1, 1]]],
+      [cat(arc(.5, .48, .47, .47, -PI / 2, PI * 1.45, 22), [[.98, .98]])]
+    ],
+    R: [
+      [cat([[0, 1], [0, 0], [.56, 0]], arc(.56, .26, .34, .26, -PI / 2, PI / 2, 10), [[0, .52]]),
+       [[.46, .52], [.94, 1]]],
+      [cat([[0, 1], [0, 0], [.56, 0]], arc(.56, .26, .34, .26, -PI / 2, PI / 2, 10),
+           [[0, .52], [.46, .52], [.94, 1]])]
+    ],
+    S: [
+      [cat(arc(.5, .27, .37, .26, -PI * .32, -PI * 1.05, 11),
+           arc(.5, .74, .39, .27, -PI * .52, PI * .72, 11))]
+    ],
+    T: [
+      [[[0, 0], [1, 0]], [[.5, 0], [.5, 1]]],
+      [[[0, 0], [1, 0], [.5, 0], [.5, 1]]]
+    ],
+    U: [
+      [cat([[.04, 0], [.07, .66]], arc(.5, .66, .43, .33, PI, 0, 12), [[.96, 0]])]
+    ],
+    V: [
+      [[[0, 0], [.5, 1], [1, 0]]],
+      [cat([[0, 0], [.34, .82]], arc(.5, .82, .17, .18, PI, 0, 7), [[1, 0]])]
+    ],
+    W: [
+      [[[0, 0], [.22, 1], [.5, .34], [.78, 1], [1, 0]]]
+    ],
+    X: [
+      [[[0, 0], [1, 1]], [[1, 0], [0, 1]]],
+      [[[0, 0], [1, 1], [1, 0], [0, 1]]]
+    ],
+    Y: [
+      [[[0, 0], [.5, .44], [1, 0]], [[.5, .44], [.5, 1]]],
+      [[[0, 0], [.5, .44], [1, 0], [.5, .44], [.5, 1]]]
+    ],
+    Z: [
+      [[[0, 0], [1, 0], [0, 1], [1, 1]]],
+      [[[.05, .04], [.95, 0], [.05, .96], [.95, 1]]]
+    ]
+  };
+
+  // ---- Geometry helpers ----
+  function bboxOf(strokes) {
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, i, j, p;
+    for (i = 0; i < strokes.length; i++) for (j = 0; j < strokes[i].length; j++) {
+      p = strokes[i][j];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    if (minX > maxX) return null;
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY,
+             w: maxX - minX, h: maxY - minY,
+             cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+  }
+  function strokeLength(s) {
+    var L = 0, i;
+    for (i = 1; i < s.length; i++) L += Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y);
+    return L;
+  }
+  // Drop specks (a fingertip blip) unless they are all we have. A speck is
+  // tiny in both length and extent next to the whole letter.
+  function cleanStrokes(strokes) {
+    var clean = (strokes || []).filter(function (s) { return s && s.length > 0; });
+    if (clean.length <= 1) return clean;
+    var bb = bboxOf(clean);
+    if (!bb) return clean;
+    var diag = Math.hypot(bb.w, bb.h) || 1;
+    var kept = clean.filter(function (s) {
+      var b = bboxOf([s]);
+      return strokeLength(s) > diag * 0.045 || Math.hypot(b.w, b.h) > diag * 0.09;
+    });
+    return kept.length ? kept : clean;
+  }
+  // Normalize into a unit box. Aspect is square root compressed: a letter
+  // drawn half as wide as tall lands at 0.71 of the box width instead of
+  // 0.5, close to its template, while a plain I stays clearly narrow.
+  function normalizeStrokes(strokes) {
+    var bb = bboxOf(strokes);
+    if (!bb) return { strokes: [], aspect: 1, ink: 0, box: null };
+    var w = Math.max(bb.w, 1e-6), h = Math.max(bb.h, 1e-6);
+    var aspect = w / h;
+    var tw = Math.min(1.04, Math.sqrt(Math.min(aspect, 1.35)));
+    var th = Math.min(1.04, Math.sqrt(Math.min(1 / aspect, 1.35)));
+    if (aspect >= 1) { tw = Math.min(1.04, Math.sqrt(aspect)); th = 1 / tw > 1 ? 1 : Math.max(.62, 1 / Math.sqrt(aspect)); }
+    else { th = 1; tw = Math.max(.16, Math.sqrt(aspect)); }
+    var norm = strokes.map(function (s) {
+      return s.map(function (p) {
+        return { x: (p.x - bb.minX) / w * tw + (1 - tw) / 2,
+                 y: (p.y - bb.minY) / h * th + (1 - th) / 2 };
+      });
+    });
+    var ink = 0;
+    norm.forEach(function (s) { ink += strokeLength(s); });
+    return { strokes: norm, aspect: aspect, ink: ink, box: bb };
+  }
+  // Resample by arc length to a shared point budget, so slow careful parts
+  // do not outweigh fast parts and cost stays flat for any input size.
+  function resample(strokes, budget) {
+    budget = budget || 110;
+    var lengths = strokes.map(strokeLength);
+    var total = lengths.reduce(function (a, b) { return a + b; }, 0) || 1;
+    var pts = [];
+    strokes.forEach(function (s, si) {
+      var n = Math.max(4, Math.round(budget * lengths[si] / total));
+      if (s.length === 1) { pts.push(s[0]); return; }
+      var step = lengths[si] / (n - 1), acc = 0, i, seg, a, b, t;
+      pts.push(s[0]);
+      for (i = 1; i < s.length; i++) {
+        a = s[i - 1]; b = s[i];
+        seg = Math.hypot(b.x - a.x, b.y - a.y);
+        while (acc + seg >= step && seg > 0) {
+          t = (step - acc) / seg;
+          pts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+          a = pts[pts.length - 1];
+          seg = Math.hypot(b.x - a.x, b.y - a.y);
+          acc = 0;
+        }
+        acc += seg;
+      }
+      pts.push(s[s.length - 1]);
+    });
+    return pts;
+  }
+  // Symmetric chamfer distance with a cap, so one extra flourish or one
+  // missing bar cannot dominate the whole score.
+  function chamfer(a, b) {
+    function meanNearest(from, to) {
+      var sum = 0, i, j, best, d;
+      for (i = 0; i < from.length; i++) {
+        best = 1e9;
+        for (j = 0; j < to.length; j++) {
+          d = (from[i].x - to[j].x) * (from[i].x - to[j].x) +
+              (from[i].y - to[j].y) * (from[i].y - to[j].y);
+          if (d < best) best = d;
+        }
+        sum += Math.min(Math.sqrt(best), 0.2);
+      }
+      return sum / from.length;
+    }
+    return (meanNearest(a, b) + meanNearest(b, a)) / 2;
+  }
+
+  var templateData = {};
+  Object.keys(T).forEach(function (letter) {
+    templateData[letter] = T[letter].map(function (variant) {
+      var strokes = variant.map(function (line) {
+        return line.map(function (p) { return { x: p[0], y: p[1] }; });
+      });
+      var norm = normalizeStrokes(strokes);
+      return { pts: resample(norm.strokes, 110), aspect: norm.aspect,
+               ink: norm.ink, strokeCount: strokes.length };
+    });
+  });
+
+  function recognizeLetter(strokes) {
+    var clean = cleanStrokes(strokes);
+    if (!clean.length) return [];
+    var norm = normalizeStrokes(clean);
+    var pts = resample(norm.strokes, 110);
+    if (pts.length < 3) return [];
+    var scored = Object.keys(T).map(function (letter) {
+      var best = 1e9;
+      templateData[letter].forEach(function (tpl) {
+        var d = chamfer(pts, tpl.pts);
+        d += 0.028 * Math.abs(Math.log(Math.max(norm.aspect, .05) / Math.max(tpl.aspect, .05)));
+        d += 0.016 * Math.abs(Math.log(Math.max(norm.ink, .1) / Math.max(tpl.ink, .1)));
+        d += 0.006 * Math.min(3, Math.abs(clean.length - tpl.strokeCount));
+        if (d < best) best = d;
+      });
+      return { letter: letter, distance: best };
+    }).sort(function (a, b) { return a.distance - b.distance; });
+    // Softmax over all 26 letters, temperature picked so a clear winner
+    // reads high and a genuine coin flip reads near half.
+    var weights = scored.map(function (s) { return Math.exp(-(s.distance - scored[0].distance) * 55); });
+    var total = weights.reduce(function (a, b) { return a + b; }, 0) || 1;
+    return scored.slice(0, 3).map(function (s, i) {
+      return { letter: s.letter, confidence: weights[i] / total, distance: s.distance };
+    });
+  }
+
+  // ---- Segmentation: strokes in drawing order into letters ----
+  // Options: guideHeight (px), slotWidth (px), guideX (px) from the guide
+  // box. Slots only lower the split threshold when a stroke lands in a new
+  // slot, and mark a space when a letter starts two or more slots later.
+  function segmentStrokes(strokes, options) {
+    options = options || {};
+    var clean = (strokes || []).filter(function (s) { return s && s.length > 1; });
+    if (!clean.length) return [];
+    var boxes = clean.map(function (s) {
+      var b = bboxOf([s]);
+      b.stroke = s;
+      b.len = strokeLength(s);
+      return b;
+    });
+    var all = bboxOf(clean);
+    var tall = boxes.map(function (b) { return b.h; }).sort(function (a, b) { return b - a; });
+    var H = options.guideHeight || Math.max(tall[0] || 1, all.h * 0.8, 1);
+    var slotOf = function (x) {
+      return options.slotWidth ? Math.floor((x - (options.guideX || 0)) / options.slotWidth) : null;
+    };
+    var letters = [], cur = null;
+    function startLetter(b) {
+      cur = { strokes: [b.stroke], minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY,
+              lastSlot: slotOf(b.cx), firstSlot: slotOf(b.cx) };
+      letters.push(cur);
+    }
+    boxes.forEach(function (b) {
+      if (!cur) { startLetter(b); return; }
+      var curW = cur.maxX - cur.minX;
+      var overlap = Math.max(0, Math.min(b.maxX, cur.maxX) - Math.max(b.minX, cur.minX));
+      var overlapFrac = overlap / Math.max(b.w, 1);
+      var gap = b.minX - cur.maxX;
+      var slot = slotOf(b.cx);
+      var newSlot = slot !== null && cur.lastSlot !== null && slot > cur.lastSlot;
+      // A stroke that mostly sits inside the current letter's x range is a
+      // crossbar, tail, or serif, not a new letter. Q tails and A bars
+      // live here. A stroke far to the left belongs to an earlier letter
+      // (a bar added late), so attach it there instead of splitting.
+      if (b.cx < cur.minX - H * 0.08) {
+        var host = null;
+        letters.forEach(function (L) {
+          if (b.cx >= L.minX - H * 0.15 && b.cx <= L.maxX + H * 0.15) host = L;
+        });
+        if (host && host !== cur) {
+          host.strokes.push(b.stroke);
+          host.minX = Math.min(host.minX, b.minX); host.maxX = Math.max(host.maxX, b.maxX);
+          return;
+        }
+      }
+      var split = false;
+      if (overlapFrac < 0.55) {
+        if (gap > H * (newSlot ? 0.03 : 0.1)) split = true;
+        // Next letter overlapping slightly: current letter is already a
+        // plausible full width and this stroke starts well inside where
+        // the next letter should begin.
+        if (curW > H * 0.55 && b.minX > cur.minX + H * 0.62 && b.cx > cur.maxX - H * 0.12) split = true;
+        if (newSlot && curW > H * 0.4 && b.minX > cur.minX + H * 0.5) split = true;
+      }
+      if (split) {
+        var prevSlot = cur.lastSlot;
+        startLetter(b);
+        if (slot !== null && prevSlot !== null && slot - prevSlot >= 2) cur.spaceBefore = true;
+      } else {
+        cur.strokes.push(b.stroke);
+        cur.minX = Math.min(cur.minX, b.minX); cur.maxX = Math.max(cur.maxX, b.maxX);
+        cur.minY = Math.min(cur.minY, b.minY); cur.maxY = Math.max(cur.maxY, b.maxY);
+        if (slot !== null) cur.lastSlot = Math.max(cur.lastSlot === null ? slot : cur.lastSlot, slot);
+      }
+    });
+    // Merge pass: H is often drawn left stem, right stem, then crossbar.
+    // The right stem splits before the crossbar arrives, then the crossbar
+    // stretches that segment back over the left stem. Two neighbouring
+    // segments whose x ranges overlap heavily cannot be separate letters
+    // written left to right, so merge them. Tight but separate letters
+    // have disjoint boxes and stay split.
+    var merged = true;
+    while (merged) {
+      merged = false;
+      for (var i = 0; i + 1 < letters.length; i++) {
+        var a = letters[i], b = letters[i + 1];
+        var ov = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+        var narrow = Math.min(a.maxX - a.minX, b.maxX - b.minX);
+        var combinedW = Math.max(a.maxX, b.maxX) - Math.min(a.minX, b.minX);
+        if (ov > narrow * 0.5 - 3 && combinedW < H * 1.25) {
+          a.strokes = a.strokes.concat(b.strokes);
+          a.minX = Math.min(a.minX, b.minX); a.maxX = Math.max(a.maxX, b.maxX);
+          a.minY = Math.min(a.minY, b.minY); a.maxY = Math.max(a.maxY, b.maxY);
+          letters.splice(i + 1, 1);
+          merged = true;
+          break;
+        }
+      }
+    }
+    return letters.map(function (L) {
+      return { strokes: L.strokes, spaceBefore: !!L.spaceBefore,
+               box: { minX: L.minX, maxX: L.maxX, minY: L.minY, maxY: L.maxY } };
+    });
+  }
+
+  function recognizeWord(strokes, options) {
+    var segments = segmentStrokes(strokes, options);
+    var letters = [], word = "";
+    segments.forEach(function (seg, i) {
+      var top = recognizeLetter(seg.strokes);
+      letters.push(top);
+      if (i > 0 && seg.spaceBefore) word += " ";
+      word += top.length ? top[0].letter : "?";
+    });
+    return { word: word, letters: letters, segments: segments.length,
+             segmentBoxes: segments.map(function (s) { return s.box; }) };
+  }
+
+  // ---- Dictionary suggestion, using top 3 alternatives per letter ----
+  var DICTIONARY = ("HELLO WORLD THANK PLEASE YES NO LOVE HAND AIR WRITE LETTER WORD SCHOOL FRIEND FAMILY " +
+    "HAPPY GOOD GREAT LEARN TEACH HELP NAME HOME TEAM PLAY WIN GOAL SPACE ROCKET PILOT FLY JET EARTH STAR " +
+    "MOON LIGHT WATER FIRE TIME TODAY TOMORROW THE AND YOU ARE FOR WITH THIS THAT HAVE FROM THEY KNOW WANT " +
+    "BEEN MUCH SOME VERY WHEN COME HERE JUST LIKE LONG MAKE MANY MORE ONLY OVER SUCH TAKE THAN THEM WELL WERE " +
+    "NAVY ARMY FORCE ACADEMY CADET FLIGHT ENGINE SCIENCE MATH ENGLISH HISTORY MUSIC SPORT SOCCER SWIM TEAM " +
+    "MORNING NIGHT WEEK YEAR PEOPLE THING WOMAN CHILD PLACE WORK WEEK CASE POINT GOVERNMENT COMPANY SYSTEM " +
+    "PROGRAM QUESTION NIGHT WORK PLAY GOVERNMENT NUMBER").split(" ");
+  DICTIONARY = DICTIONARY.filter(function (w, i) { return DICTIONARY.indexOf(w) === i; });
+  function editDistance(a, b) {
+    var dp = [], i, j;
+    for (i = 0; i <= a.length; i++) { dp.push([i]); for (j = 1; j <= b.length; j++) dp[i].push(i === 0 ? j : 0); }
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1,
+                          dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    return dp[a.length][b.length];
+  }
+  function suggestWord(word) {
+    if (!word || DICTIONARY.indexOf(word) >= 0) return "";
+    var best = "", bestDist = 3;
+    DICTIONARY.forEach(function (w) {
+      if (Math.abs(w.length - word.length) > 2) return;
+      var d = editDistance(word, w);
+      if (d < bestDist) { bestDist = d; best = w; }
+    });
+    return bestDist <= 2 ? best : "";
+  }
+  // Score dictionary words of the same length against the per letter top 3
+  // lists, so HELLO still wins when one letter read as HELLQ with O second.
+  function suggestFromLetters(letters) {
+    if (!letters || !letters.length) return "";
+    var plain = letters.map(function (t) { return t.length ? t[0].letter : "?"; }).join("");
+    if (DICTIONARY.indexOf(plain) >= 0) return "";
+    var best = "", bestScore = 1e9;
+    DICTIONARY.forEach(function (w) {
+      if (w.length !== letters.length) return;
+      var score = 0, i, rank;
+      for (i = 0; i < w.length; i++) {
+        rank = -1;
+        letters[i].forEach(function (t, r) { if (t.letter === w[i]) rank = r; });
+        score += rank === 0 ? 0 : rank === 1 ? 0.7 : rank === 2 ? 1.1 : 2.2;
+      }
+      if (score < bestScore) { bestScore = score; best = w; }
+    });
+    if (best && bestScore <= Math.max(1.2, letters.length * 0.55)) return best;
+    return suggestWord(plain);
+  }
+
+  // ---- Coordinate mapping ----
+  // One coordinate system everywhere: screen coordinates, left to right as
+  // the user sees them. MediaPipe landmark x is camera coordinates. In
+  // mirrored selfie view the video is flipped, so a landmark at camera
+  // x 0.2 appears on screen at x 0.8, and the trail must use that same
+  // screen x to sit under the fingertip. Mouse and touch already report
+  // screen coordinates.
+  function screenPoint(point, mirror, width, height) {
+    return { x: (mirror ? 1 - point.x : point.x) * width, y: point.y * height };
+  }
+  // Map a landmark through object-fit: cover. The stage crops the video,
+  // so plain x*width is wrong whenever camera aspect differs from stage
+  // aspect (a 4:3 webcam in a 16:9 stage is the common case). Scale to
+  // cover, center, then apply mirror inside the displayed image.
+  function coverPoint(point, mirror, videoW, videoH, width, height) {
+    if (!videoW || !videoH) { videoW = width; videoH = height; }
+    var scale = Math.max(width / videoW, height / videoH);
+    var dispW = videoW * scale, dispH = videoH * scale;
+    var offX = (width - dispW) / 2, offY = (height - dispH) / 2;
+    var cx = mirror ? 1 - point.x : point.x;
+    return { x: offX + cx * dispW, y: offY + point.y * dispH };
+  }
+
+  // ---- Hand gesture: point is pen down, fist is pen up ----
+  function _dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+  var FINGER_IDS = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] };
+  function fingerState(lm, ids) {
+    var mcp = lm[ids[0]], pip = lm[ids[1]], dip = lm[ids[2]], tip = lm[ids[3]], wrist = lm[0];
+    var seg = _dist(mcp, pip) + _dist(pip, dip) + _dist(dip, tip) || 1e-6;
+    var straightness = _dist(mcp, tip) / seg;
+    var reach = _dist(wrist, tip) / (_dist(wrist, mcp) || 1e-6);
+    var v1 = { x: mcp.x - pip.x, y: mcp.y - pip.y }, v2 = { x: dip.x - pip.x, y: dip.y - pip.y };
+    var m = (Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y)) || 1e-6;
+    var pipAngle = Math.acos(Math.max(-1, Math.min(1, (v1.x * v2.x + v1.y * v2.y) / m))) * 180 / PI;
+    return { straightness: straightness, reach: reach, pipAngle: pipAngle,
+             curled: (straightness < 0.76 || reach < 1.3 || pipAngle < 108),
+             extended: (straightness > 0.8 && reach > 1.4 && pipAngle > 132) };
+  }
+  function gesture(lm) {
+    if (!lm || lm.length < 21) return { name: "none", fingers: null, curledCount: 0 };
+    var fingers = {};
+    Object.keys(FINGER_IDS).forEach(function (k) { fingers[k] = fingerState(lm, FINGER_IDS[k]); });
+    var curledCount = ["index", "middle", "ring", "pinky"].filter(function (k) { return fingers[k].curled; }).length;
+    // Fist wins over everything. Pinch is deliberately not a pen gesture:
+    // inside a fist the thumb sits near the index tip, so pinch used to
+    // keep drawing exactly when the user balled their hand to stop.
+    var fist = fingers.index.curled && fingers.middle.curled && curledCount >= 3;
+    // Pointing is relaxed on purpose: a natural point often leaves the
+    // middle finger half up. What matters is the index clearly reaching
+    // farther than the middle and the ring finger staying down.
+    var pointing = fingers.index.extended && !fingers.ring.extended &&
+      (fingers.index.reach > fingers.middle.reach + 0.16 || !fingers.middle.extended);
+    return { name: fist ? "fist" : (pointing ? "point" : "other"), fingers: fingers, curledCount: curledCount };
+  }
+
+  // Pen state with hysteresis. First fist frame freezes drawing at once,
+  // second fist frame finalizes the stroke. Pointing needs 2 frames to
+  // resume so one noisy frame cannot restart a stroke mid move. An unclear
+  // gesture while drawing freezes for up to 3 frames, then lifts the pen
+  // instead of freezing forever.
+  function PenController() { this.state = "up"; this.fistFrames = 0; this.pointFrames = 0; this.otherFrames = 0; }
+  PenController.prototype.update = function (name) {
+    var changed = false;
+    if (name === "fist") {
+      this.pointFrames = 0; this.otherFrames = 0; this.fistFrames++;
+      if (this.state === "down" && this.fistFrames >= 2) { this.state = "up"; changed = true; }
+      else if (this.state === "down") return { pen: "pending-up", changed: false };
+    } else if (name === "point") {
+      this.fistFrames = 0; this.otherFrames = 0; this.pointFrames++;
+      if (this.state === "up" && this.pointFrames >= 2) { this.state = "down"; changed = true; }
+      else if (this.state === "up") return { pen: "pending-down", changed: false };
+    } else {
+      this.fistFrames = 0; this.pointFrames = 0; this.otherFrames++;
+      if (this.state === "down") {
+        if (this.otherFrames >= 4) { this.state = "up"; changed = true; this.otherFrames = 0; }
+        else return { pen: "pending-up", changed: false };
+      }
+    }
+    return { pen: this.state, changed: changed };
+  };
+  PenController.prototype.lost = function () {
+    var changed = this.state === "down";
+    this.state = "up"; this.fistFrames = 0; this.pointFrames = 0; this.otherFrames = 0;
+    return { pen: "up", changed: changed };
+  };
+
+  // ---- Smoothing: One Euro filter, frame rate aware ----
+  // Slow movement gets heavy smoothing (jitter dies), fast movement gets
+  // almost none (the trail stays on the fingertip). A short velocity
+  // prediction cancels the remaining lag.
+  function PointSmoother() { this.p = null; this.v = { x: 0, y: 0 }; this.t = null; }
+  PointSmoother.prototype.reset = function (p, t) {
+    this.p = p ? { x: p.x, y: p.y } : null;
+    this.v = { x: 0, y: 0 };
+    this.t = (t == null ? null : t);
+    return this.p;
+  };
+  PointSmoother.prototype.push = function (p, t) {
+    if (!this.p) { this.reset(p, t); return { x: p.x, y: p.y }; }
+    var dt = (t != null && this.t != null) ? Math.max(1, Math.min(120, t - this.t)) / 1000 : 1 / 30;
+    this.t = (t == null ? this.t : t);
+    var speed = Math.hypot(p.x - this.p.x, p.y - this.p.y) / dt; // px per second
+    var cutoff = 1.1 + speed * 0.012; // Hz, rises with speed
+    var alpha = 1 / (1 + 1 / (2 * PI * cutoff * dt));
+    alpha = Math.max(0.22, Math.min(0.94, alpha));
+    var nx = this.p.x + (p.x - this.p.x) * alpha;
+    var ny = this.p.y + (p.y - this.p.y) * alpha;
+    this.v = { x: (nx - this.p.x) / dt, y: (ny - this.p.y) / dt };
+    this.p = { x: nx, y: ny };
+    // Predict a fraction of one frame ahead, capped, to cancel lag.
+    var ahead = Math.min(dt * 0.55, 0.022);
+    var px = nx + this.v.x * ahead, py = ny + this.v.y * ahead;
+    var lead = Math.hypot(px - nx, py - ny);
+    if (lead > 26) { px = nx + (px - nx) * 26 / lead; py = ny + (py - ny) * 26 / lead; }
+    return { x: px, y: py };
+  };
+  function interpolate(a, b, step) {
+    step = step || 7;
+    var dist = Math.hypot(b.x - a.x, b.y - a.y);
+    var n = Math.max(1, Math.ceil(dist / step)), pts = [], i;
+    for (i = 1; i <= n; i++) pts.push({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n });
+    return pts;
+  }
+
+  // ---- Session: strokes, pen, dropout recovery, undo ----
+  // Feed it fingertip points (or null when the hand is lost) plus the
+  // gesture name each frame. It owns stroke continuity so the UI does not
+  // have to: short dropouts are bridged with interpolated points, long
+  // ones finalize the stroke, and a confirmed jump starts a fresh stroke
+  // instead of drawing a line across the stage or freezing.
+  function Session(options) {
+    options = options || {};
+    this.width = options.width || 960;
+    this.lostGraceMs = options.lostGraceMs == null ? 320 : options.lostGraceMs;
+    this.strokes = [];
+    this.current = null;
+    this.controller = new PenController();
+    this.smoother = new PointSmoother();
+    this.pen = "up";
+    this.tip = null;
+    this.lastPoint = null;     // last point added to the current stroke
+    this.lastSeenAt = null;    // timestamp of last hand frame
+    this.lostSince = null;
+    this.droppedFrames = 0;    // total lost hand frames this session
+    this.bridgedGaps = 0;      // dropouts interpolated across
+    this.jumpHold = null;      // unconfirmed jump candidate
+    this.pendingBuffer = [];   // points seen while pen state is unconfirmed
+    this.lastSpeed = 0;        // px per second, for dropout plausibility
+    this.manualPen = null;     // "down", "up", or null for auto
+  }
+  Session.prototype._addPoint = function (p) {
+    if (!this.current) { this.current = [{ x: p.x, y: p.y }]; this.lastPoint = p; return; }
+    var last = this.current[this.current.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) < 1.6) { this.lastPoint = p; return; }
+    var self = this;
+    interpolate(last, p, 6).forEach(function (pt) { self.current.push(pt); });
+    this.lastPoint = p;
+  };
+  Session.prototype._finalize = function () {
+    if (this.current && this.current.length > 1) this.strokes.push(this.current);
+    this.current = null; this.lastPoint = null;
+    this.smoother.reset(null);
+  };
+  Session.prototype.setManualPen = function (mode) {
+    this.manualPen = mode;
+    if (mode === "up") { this._finalize(); this.pen = "up"; }
+    if (mode === null) { this.controller.lost(); this.pen = "up"; this._finalize(); }
+  };
+  // point: {x,y} in stage coordinates, or null when no hand is found.
+  // gestureName: "point", "fist", "other". t: milliseconds timestamp.
+  // Returns {pen, tip, lost, bridged} for the UI badge and ring.
+  Session.prototype.frame = function (point, gestureName, t) {
+    t = (t == null ? Date.now() : t);
+    if (!point) {
+      this.droppedFrames++;
+      if (this.lostSince === null) this.lostSince = t;
+      var lostFor = t - this.lostSince;
+      if (lostFor > this.lostGraceMs && (this.current || this.pen === "down")) {
+        this._finalize(); this.controller.lost(); this.pen = "up";
+      }
+      return { pen: this.current ? "pending-up" : "up", tip: this.tip,
+               lost: true, lostMs: lostFor, bridged: false };
+    }
+    var wasLostMs = this.lostSince === null ? 0 : t - this.lostSince;
+    this.lostSince = null;
+    this.lastSeenAt = t;
+    this.tip = point;
+
+    var res;
+    if (this.manualPen === "down") res = { pen: "down", changed: this.pen !== "down" };
+    else if (this.manualPen === "up") res = { pen: "up", changed: this.pen !== "up" };
+    else res = this.controller.update(gestureName);
+    this.pen = res.pen === "down" ? "down" : (res.pen === "up" ? "up" : this.pen);
+
+    if (res.pen !== "down") {
+      // Buffer points while the pen state is unconfirmed. A gesture
+      // misread mid stroke (point read as other for a frame or two) used
+      // to delete those fingertip positions, leaving a chord across the
+      // gap. If drawing resumes, the buffered points are flushed into the
+      // stroke. If the pen really lifts, they are discarded, so a fist
+      // transition never adds a hook to the end of a stroke.
+      if (res.pen === "pending-up" || res.pen === "pending-down") {
+        this.pendingBuffer.push({ x: point.x, y: point.y });
+        if (this.pendingBuffer.length > 6) this.pendingBuffer.shift();
+      } else {
+        this.pendingBuffer = [];
+      }
+      if (res.pen === "up" && this.current) this._finalize();
+      if (res.pen === "pending-down") this.smoother.reset(point, t);
+      this.jumpHold = null;
+      return { pen: res.pen, tip: point, lost: false, lostMs: 0, bridged: false };
+    }
+    if (this.pendingBuffer.length && this.current && this.lastPoint &&
+        Math.hypot(this.pendingBuffer[0].x - this.lastPoint.x,
+                   this.pendingBuffer[0].y - this.lastPoint.y) < 85) {
+      var buffered = this.pendingBuffer;
+      this.pendingBuffer = [];
+      for (var bi = 0; bi < buffered.length; bi++) this._addPoint(buffered[bi]);
+    } else {
+      this.pendingBuffer = [];
+    }
+
+    // Pen is down. Bridge a short dropout: interpolate from the last
+    // drawn point to here so a missed frame or three does not split the
+    // stroke or leave a hole in the letter.
+    var bridged = false;
+    if (wasLostMs > 0 && this.current && this.lastPoint) {
+      var lostDist = Math.hypot(point.x - this.lastPoint.x, point.y - this.lastPoint.y);
+      // How far could the fingertip plausibly have drawn while lost?
+      // Much farther than that means the pen lifted and travelled to the
+      // next letter during the dropout, so bridging would weld two
+      // letters into one stroke. Finalize and start fresh instead.
+      var plausible = Math.max(150, this.lastSpeed * (wasLostMs / 1000) * 1.9 + 45);
+      if (wasLostMs <= this.lostGraceMs && lostDist < this.width * 0.42 && lostDist <= plausible) {
+        bridged = true; this.bridgedGaps++;
+        this.smoother.reset(point, t);
+        this._addPoint(point);
+        return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: true };
+      }
+      this._finalize();
+      this.smoother.reset(point, t);
+      this._addPoint(point);
+      return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: false };
+    }
+
+    // Jump guard: one wild frame is held, not drawn. If the next frame
+    // confirms the new spot, start a fresh stroke there. Version 1
+    // discarded the frame and kept the stale reference point, so every
+    // later frame also looked like a jump and drawing froze.
+    if (this.current && this.lastPoint &&
+        Math.hypot(point.x - this.lastPoint.x, point.y - this.lastPoint.y) > this.width * 0.34) {
+      if (this.jumpHold && Math.hypot(point.x - this.jumpHold.x, point.y - this.jumpHold.y) < 90) {
+        this._finalize();
+        this.smoother.reset(point, t);
+        this.jumpHold = null;
+        this._addPoint(point);
+        return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: false, jumped: true };
+      }
+      this.jumpHold = { x: point.x, y: point.y };
+      return { pen: "down", tip: this.lastPoint, lost: false, lostMs: 0, bridged: false, held: true };
+    }
+    this.jumpHold = null;
+    if (res.changed || !this.current) this.smoother.reset(point, t);
+    var smoothed = this.smoother.push(point, t);
+    this.lastSpeed = Math.hypot(this.smoother.v.x, this.smoother.v.y);
+    this._addPoint(smoothed);
+    return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: bridged };
+  };
+  Session.prototype.allStrokes = function () {
+    return this.strokes.concat(this.current && this.current.length > 1 ? [this.current] : []);
+  };
+  Session.prototype.undoStroke = function () {
+    if (this.current) { this.current = null; this.lastPoint = null; return true; }
+    return !!this.strokes.pop();
+  };
+  // Remove the strokes that make up the last recognized letter.
+  Session.prototype.undoLetter = function (options) {
+    this._finalize();
+    var segments = segmentStrokes(this.strokes, options);
+    if (!segments.length) return false;
+    var lastCount = segments[segments.length - 1].strokes.length;
+    this.strokes.splice(this.strokes.length - lastCount, lastCount);
+    return true;
+  };
+  Session.prototype.clear = function () {
+    this.strokes = []; this.current = null; this.lastPoint = null;
+    this.controller.lost(); this.pen = "up"; this.smoother.reset(null);
+  };
+  Session.prototype.recognize = function (options) {
+    return recognizeWord(this.allStrokes(), options);
+  };
+
+  global.AirWriting = {
+    recognizeLetter: recognizeLetter, recognizeWord: recognizeWord,
+    segmentStrokes: segmentStrokes, suggestWord: suggestWord,
+    suggestFromLetters: suggestFromLetters, templates: T,
+    gesture: gesture, fingerState: fingerState, PenController: PenController,
+    coverPoint: coverPoint, screenPoint: screenPoint,
+    PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 2
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
+})(typeof window !== "undefined" ? window : globalThis);
+
 </script>
 <script>
-(function(){
-var canvas=document.getElementById('awAirCanvas'),ctx=canvas.getContext('2d');
-var videoEl=document.getElementById('sltVideo');
-var strokes=[],current=null,penMode='auto',word='';
-var controller=new AirWriting.PenController();
-var smoother=new AirWriting.PointSmoother();
-var tip=null,penState='up',lastRaw=null;
-var wordEl=document.getElementById('awAirWord'),guessEl=document.getElementById('awAirGuesses'),sugEl=document.getElementById('awAirSuggest');
-var stateEl=document.getElementById('awPenState');
-function fitCanvas(){
- var r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
- var dpr=Math.min(window.devicePixelRatio||1,2);
- var w=Math.round(r.width*dpr),h=Math.round(r.height*dpr);
- if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
- redraw();
-}
-window.addEventListener('resize',fitCanvas);
-function setIndicator(state,label){
- penState=state;if(!stateEl)return;
- stateEl.textContent=label;
- stateEl.style.background=state==='down'?'#14532d':(state==='up'?'#7f1d1d':'#713f12');
- stateEl.style.color=state==='down'?'#86efac':(state==='up'?'#fca5a5':'#fde68a');
- stateEl.style.borderColor=state==='down'?'#37d67a':(state==='up'?'#ef4444':'#f5c518');
-}
-function redraw(){
- ctx.setTransform(canvas.width/960,0,0,canvas.height/540,0,0);
- ctx.clearRect(0,0,960,540);ctx.lineCap='round';ctx.lineJoin='round';
- strokes.concat(current?[current]:[]).forEach(function(s){if(s.length<2)return;
-  ctx.strokeStyle='#37d67a';ctx.lineWidth=7;ctx.shadowColor='#37d67a';ctx.shadowBlur=16;
-  ctx.beginPath();ctx.moveTo(s[0].x,s[0].y);s.forEach(function(pt){ctx.lineTo(pt.x,pt.y);});ctx.stroke();
-  ctx.strokeStyle='#eafff2';ctx.lineWidth=2.5;ctx.shadowBlur=0;ctx.stroke();});
- if(tip){
-  ctx.shadowBlur=0;
-  ctx.strokeStyle=penState==='down'?'#37d67a':'#ef4444';ctx.lineWidth=3;
-  ctx.beginPath();ctx.arc(tip.x,tip.y,14,0,7);ctx.stroke();
-  ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(tip.x,tip.y,4,0,7);ctx.fill();
- }
-}
-function addPoint(p){
- if(!current){current=[{x:p.x,y:p.y}];redraw();return;}
- var last=current[current.length-1];
- AirWriting.interpolate(last,p,7).forEach(function(pt){current.push(pt);});
- redraw();
-}
-function penUpFinalize(){if(current&&current.length>1)strokes.push(current);current=null;smoother.reset(null);lastRaw=null;}
-window.__airHandle=function(lm){
- if(!window.__airActive)return;
- fitCanvas();
- if(!lm){
-  controller.lost();penUpFinalize();tip=null;
-  setIndicator('up','PEN UP - no hand');redraw();return;
- }
- var pt=AirWriting.coverPoint(lm[8],window.__mirrorView!==false,
-   videoEl?videoEl.videoWidth:0,videoEl?videoEl.videoHeight:0,960,540);
- tip=pt;
- if(penMode==='down'){setIndicator('down','PEN DOWN');addPoint(smoother.push(pt));return;}
- if(penMode==='up'){penUpFinalize();setIndicator('up','PEN UP');redraw();return;}
- var g=AirWriting.gesture(lm);
- var res=controller.update(g.name);
- if(res.pen==='down'){
-  setIndicator('down','PEN DOWN - drawing');
-  if(res.changed){smoother.reset(pt);lastRaw=pt;addPoint(pt);return;}
-  if(lastRaw&&Math.hypot(pt.x-lastRaw.x,pt.y-lastRaw.y)>300){redraw();return;}
-  lastRaw=pt;addPoint(smoother.push(pt));
- }else if(res.pen==='pending-up'){
-  // First fist or unclear frame: freeze, add nothing, keep stroke open
-  // one more frame in case it was noise.
-  setIndicator('pending','PEN UP? - fist');
-  smoother.reset(null);redraw();
- }else if(res.pen==='pending-down'){
-  setIndicator('pending','PEN DOWN? - point');
-  smoother.reset(pt);redraw();
- }else{
-  if(res.changed||current)penUpFinalize();
-  setIndicator('up',g.name==='fist'?'PEN UP - fist':'PEN UP - point to draw');
-  redraw();
- }
-};
-function pos(ev){var r=canvas.getBoundingClientRect();return {x:(ev.clientX-r.left)*960/r.width,y:(ev.clientY-r.top)*540/r.height};}
-var mouseDown=false;
-canvas.addEventListener('pointerdown',function(ev){mouseDown=true;var p=pos(ev);tip=p;setIndicator('down','PEN DOWN - mouse');smoother.reset(p);addPoint(p);});
-canvas.addEventListener('pointermove',function(ev){if(mouseDown){var p=pos(ev);tip=p;addPoint(p);}});
-canvas.addEventListener('pointerup',function(){mouseDown=false;penUpFinalize();setIndicator('up','PEN UP - point to draw');redraw();});
-canvas.addEventListener('pointerleave',function(){if(mouseDown){mouseDown=false;penUpFinalize();setIndicator('up','PEN UP - point to draw');redraw();}});
-document.getElementById('awPenBtn').onclick=function(){
- penMode=penMode==='auto'?'down':(penMode==='down'?'up':'auto');
- this.textContent='Pen: '+penMode;
- if(penMode==='up'){penUpFinalize();setIndicator('up','PEN UP - manual');redraw();}
- if(penMode==='auto'){controller.lost();setIndicator('up','PEN UP - point to draw');}
-};
-document.getElementById('awUndo').onclick=function(){strokes.pop();redraw();};
-document.getElementById('awClearAir').onclick=function(){strokes=[];current=null;word='';wordEl.textContent='';guessEl.innerHTML='';sugEl.innerHTML='';redraw();};
-document.getElementById('awRecognize').onclick=function(){
- penUpFinalize();controller.lost();setIndicator('up','PEN UP - point to draw');redraw();
- if(!strokes.length){wordEl.textContent='Draw something first';return;}
- var r=AirWriting.recognizeWord(strokes);word=r.word;wordEl.textContent=word;
- guessEl.innerHTML=r.letters.map(function(top,i){
-   return 'Letter '+(i+1)+': '+top.map(function(t){return t.letter+' '+Math.round(t.confidence*100)+'%';}).join(', ');
- }).join('<br>');
- var sug=AirWriting.suggestWord(word);
- sugEl.innerHTML=sug?('Did you mean <button id="awAcceptSug">'+sug+'</button>?'):'';
- if(sug)document.getElementById('awAcceptSug').onclick=function(){word=sug;wordEl.textContent=word;sugEl.innerHTML='';};
-};
-document.getElementById('awSpeakWord').onclick=function(){if(word)speechSynthesis.speak(new SpeechSynthesisUtterance(word));};
-var mirrorEl=document.getElementById('sltMirror');
-if(mirrorEl)mirrorEl.onchange=function(){
- window.__mirrorView=mirrorEl.checked;
- if(videoEl)videoEl.style.transform=mirrorEl.checked?'scaleX(-1)':'none';
- strokes.forEach(function(st){st.forEach(function(pt){pt.x=960-pt.x;});});
- if(current)current.forEach(function(pt){pt.x=960-pt.x;});
- if(tip)tip.x=960-tip.x;
- redraw();
-};
-window.__airFitCanvas=fitCanvas;
-setIndicator('up','PEN UP - point to draw');
-fitCanvas();
+// Air Writing demo UI. Works in two homes with the same element ids:
+// the standalone local app index.html, and the self contained portfolio
+// snippet (air-writing-snippet.html) where this file is inlined.
+// Webcam tracking uses MediaPipe Hands from a CDN. Mouse and touch always
+// work, camera or not. Video never leaves the device.
+(function () {
+  "use strict";
+  var root = document.getElementById("aw2Root");
+  if (!root || typeof AirWriting === "undefined") return;
+  function el(id) { return document.getElementById(id); }
+  var video = el("aw2Video"), canvas = el("aw2Canvas"), ctx = canvas.getContext("2d");
+  var badge = el("aw2Badge"), statusEl = el("aw2Status"), wordEl = el("aw2Word");
+  var guessEl = el("aw2Guesses"), suggestEl = el("aw2Suggest"), sentenceEl = el("aw2Sentence");
+  var W = 960, H = 540;
+  var session = new AirWriting.Session({ width: W });
+  var mirror = true;
+  var guideOn = true;
+  var guideH = 240;
+  try {
+    var saved = parseInt(localStorage.getItem("aw2GuideH"), 10);
+    if (saved >= 120 && saved <= 420) guideH = saved;
+  } catch (e) { /* storage unavailable, keep default */ }
+  var guideTop = function () { return Math.round((H - guideH) / 2); };
+  var slotWidth = function () { return Math.round(guideH * 0.92); };
+  var guideX = 36;
+  var sentence = "";
+  var preview = null;        // last recognizeWord result
+  var previewWord = "";      // preview after top 3 chip edits
+  var hands = null, camera = null, camOn = false;
+  var lastLandmarks = null, lastFrameAt = 0, recognizeTimer = null;
+  var mouseDown = false;
+
+  function guideOptions() {
+    return guideOn ? { guideHeight: guideH, slotWidth: slotWidth(), guideX: guideX }
+                   : {};
+  }
+  function fitCanvas() {
+    var r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    redraw();
+  }
+  window.addEventListener("resize", fitCanvas);
+
+  function setBadge(state, label) {
+    badge.textContent = label;
+    var colors = {
+      down: ["#14532d", "#86efac", "#37d67a"],
+      up: ["#7f1d1d", "#fca5a5", "#ef4444"],
+      pending: ["#713f12", "#fde68a", "#f5c518"]
+    }[state] || ["#713f12", "#fde68a", "#f5c518"];
+    badge.style.background = colors[0];
+    badge.style.color = colors[1];
+    badge.style.borderColor = colors[2];
+  }
+  function redraw() {
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (guideOn) {
+      var top = guideTop(), base = top + guideH, sw = slotWidth(), x;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(125,211,252,0.55)"; ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath(); ctx.moveTo(guideX, top); ctx.lineTo(W - 20, top); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(guideX, base); ctx.lineTo(W - 20, base); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(125,211,252,0.22)"; ctx.lineWidth = 1.5;
+      for (x = guideX; x < W - 20; x += sw) {
+        ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, base); ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(125,211,252,0.8)";
+      ctx.font = "600 17px system-ui, sans-serif";
+      ctx.fillText("write capital letters in the guide lane, one per slot", guideX + 6, top - 12);
+    }
+    // Faint hand skeleton so the user can see what the tracker sees.
+    if (lastLandmarks && camOn) {
+      var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+                  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(55,214,122,0.45)"; ctx.lineWidth = 2;
+      CONN.forEach(function (c) {
+        var a = AirWriting.coverPoint(lastLandmarks[c[0]], mirror, video.videoWidth, video.videoHeight, W, H);
+        var b = AirWriting.coverPoint(lastLandmarks[c[1]], mirror, video.videoWidth, video.videoHeight, W, H);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      });
+    }
+    session.allStrokes().forEach(function (s) {
+      if (s.length < 2) return;
+      ctx.strokeStyle = "#37d67a"; ctx.lineWidth = 7;
+      ctx.shadowColor = "#37d67a"; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.moveTo(s[0].x, s[0].y);
+      s.forEach(function (pt) { ctx.lineTo(pt.x, pt.y); });
+      ctx.stroke();
+      ctx.strokeStyle = "#eafff2"; ctx.lineWidth = 2.5; ctx.shadowBlur = 0;
+      ctx.stroke();
+    });
+    if (session.tip) {
+      var down = session.pen === "down";
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = down ? "#37d67a" : "#ef4444"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(session.tip.x, session.tip.y, 15, 0, 7); ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(session.tip.x, session.tip.y, 4, 0, 7); ctx.fill();
+    }
+  }
+
+  function showPreview() {
+    if (!session.allStrokes().length) {
+      preview = null; previewWord = "";
+      wordEl.textContent = ""; guessEl.innerHTML = ""; suggestEl.innerHTML = "";
+      return;
+    }
+    preview = session.recognize(guideOptions());
+    previewWord = preview.word;
+    renderPreview();
+  }
+  function renderPreview() {
+    wordEl.textContent = previewWord;
+    guessEl.innerHTML = "";
+    if (!preview) return;
+    preview.letters.forEach(function (top, i) {
+      var row = document.createElement("div");
+      row.className = "aw2-guess-row";
+      var label = document.createElement("span");
+      label.textContent = "Letter " + (i + 1) + ": ";
+      row.appendChild(label);
+      top.forEach(function (t) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "aw2-chip" + (previewWord[i] === t.letter ? " aw2-chip-on" : "");
+        chip.textContent = t.letter + " " + Math.round(t.confidence * 100) + "%";
+        chip.title = "Use " + t.letter + " for letter " + (i + 1);
+        chip.onclick = function () {
+          previewWord = previewWord.slice(0, i) + t.letter + previewWord.slice(i + 1);
+          renderPreview();
+        };
+        row.appendChild(chip);
+      });
+      guessEl.appendChild(row);
+    });
+    var sug = AirWriting.suggestFromLetters(preview.letters);
+    suggestEl.innerHTML = "";
+    if (sug && sug !== previewWord) {
+      var span = document.createElement("span");
+      span.textContent = "Did you mean ";
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.className = "aw2-chip"; btn.textContent = sug;
+      btn.onclick = function () { previewWord = sug; renderPreview(); };
+      suggestEl.appendChild(span); suggestEl.appendChild(btn);
+      var q = document.createElement("span"); q.textContent = " ?";
+      suggestEl.appendChild(q);
+    }
+  }
+  function schedulePreview() {
+    if (recognizeTimer) clearTimeout(recognizeTimer);
+    recognizeTimer = setTimeout(showPreview, 450);
+  }
+
+  function onHand(lm, t) {
+    lastLandmarks = lm;
+    if (!lm) {
+      var lost = session.frame(null, "none", t);
+      setBadge("up", lost.lostMs > 320 ? "PEN UP - no hand" : "PEN UP? - hand lost, holding stroke");
+      statusEl.textContent = "No hand found. Good light and one hand facing the camera work best. " +
+        "Short dropouts are bridged, so keep pointing and it should pick the stroke back up.";
+      redraw();
+      return;
+    }
+    var pt = AirWriting.coverPoint(lm[8], mirror, video.videoWidth, video.videoHeight, W, H);
+    var g = AirWriting.gesture(lm);
+    var res = session.frame(pt, g.name, t);
+    if (res.pen === "down") setBadge("down", res.bridged ? "PEN DOWN - gap bridged" : "PEN DOWN - drawing");
+    else if (res.pen === "pending-up") setBadge("pending", "PEN UP? - fist or unclear");
+    else if (res.pen === "pending-down") setBadge("pending", "PEN DOWN? - point");
+    else setBadge("up", g.name === "fist" ? "PEN UP - fist" : "PEN UP - point to draw");
+    statusEl.textContent = "Tracking your index fingertip. Point to draw, ball your hand into a fist to lift the pen. " +
+      "Dropped frames bridged so far: " + session.bridgedGaps + ".";
+    if (res.pen === "up") schedulePreview();
+    redraw();
+  }
+
+  function makeHands() {
+    if (typeof Hands === "undefined") {
+      statusEl.textContent = "MediaPipe did not load from the CDN, so webcam tracking is off. " +
+        "Check your internet connection and refresh, or draw with mouse or touch below.";
+      return null;
+    }
+    var h = new Hands({ locateFile: function (f) { return "https://cdn.jsdelivr.net/npm/@mediapipe/hands/" + f; } });
+    // Lower confidence gates than version 1 (0.6) so the hand is caught in
+    // more frames. The pen hysteresis and dropout bridging absorb the
+    // extra noise that comes with that.
+    h.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    h.onResults(function (res) {
+      var lm = res.multiHandLandmarks && res.multiHandLandmarks[0];
+      onHand(lm || null, performance.now());
+    });
+    return h;
+  }
+  el("aw2Start").onclick = function () {
+    hands = hands || makeHands();
+    if (!hands) return;
+    var startFallback = function () {
+      navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } })
+        .then(function (stream) {
+          video.srcObject = stream; camOn = true;
+          return video.play();
+        })
+        .then(function () {
+          var loop = function () {
+            if (!camOn) return;
+            hands.send({ image: video }).then(function () { requestAnimationFrame(loop); },
+                                                 function () { requestAnimationFrame(loop); });
+          };
+          loop();
+          statusEl.textContent = "Webcam running. Point your index finger to draw.";
+        })
+        .catch(function () {
+          statusEl.textContent = "Camera blocked or unavailable. Allow camera permission, or draw with mouse or touch.";
+        });
+    };
+    if (typeof Camera !== "undefined") {
+      camera = new Camera(video, {
+        onFrame: function () { return hands.send({ image: video }); },
+        width: 1280, height: 720
+      });
+      camera.start().then(function () {
+        camOn = true;
+        statusEl.textContent = "Webcam running. Point your index finger to draw.";
+      }).catch(startFallback);
+    } else startFallback();
+  };
+  el("aw2Stop").onclick = function () {
+    camOn = false;
+    if (camera) { try { camera.stop(); } catch (e) { /* already stopped */ } }
+    if (video.srcObject) { video.srcObject.getTracks().forEach(function (t) { t.stop(); }); video.srcObject = null; }
+    video.pause();
+    lastLandmarks = null;
+    session.frame(null, "none", performance.now() + 1000);
+    setBadge("up", "PEN UP - point to draw");
+    statusEl.textContent = "Webcam stopped. Mouse and touch drawing still work.";
+    redraw();
+  };
+
+  // Mouse and touch fallback, always on.
+  function pos(ev) {
+    var r = canvas.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) * W / r.width, y: (ev.clientY - r.top) * H / r.height };
+  }
+  canvas.addEventListener("pointerdown", function (ev) {
+    mouseDown = true;
+    canvas.setPointerCapture(ev.pointerId);
+    var p = pos(ev);
+    session.setManualPen("down");
+    session.frame(p, "point", performance.now());
+    setBadge("down", "PEN DOWN - mouse");
+    redraw();
+  });
+  canvas.addEventListener("pointermove", function (ev) {
+    if (!mouseDown) return;
+    session.frame(pos(ev), "point", performance.now());
+    redraw();
+  });
+  function mouseUp() {
+    if (!mouseDown) return;
+    mouseDown = false;
+    session.setManualPen(null);
+    el("aw2PenBtn").textContent = "Pen: auto";
+    setBadge("up", "PEN UP - point to draw");
+    schedulePreview();
+    redraw();
+  }
+  canvas.addEventListener("pointerup", mouseUp);
+  canvas.addEventListener("pointercancel", mouseUp);
+
+  el("aw2PenBtn").onclick = function () {
+    var next = session.manualPen === null ? "down" : (session.manualPen === "down" ? "up" : null);
+    session.setManualPen(next);
+    this.textContent = "Pen: " + (next === null ? "auto" : next);
+    setBadge(next === "down" ? "down" : "up",
+             next === "down" ? "PEN DOWN - manual" : next === "up" ? "PEN UP - manual" : "PEN UP - point to draw");
+    redraw();
+  };
+  el("aw2Undo").onclick = function () { session.undoStroke(); showPreview(); redraw(); };
+  el("aw2UndoLetter").onclick = function () { session.undoLetter(guideOptions()); showPreview(); redraw(); };
+  el("aw2Clear").onclick = function () {
+    session.clear(); preview = null; previewWord = "";
+    wordEl.textContent = ""; guessEl.innerHTML = ""; suggestEl.innerHTML = "";
+    setBadge("up", "PEN UP - point to draw");
+    redraw();
+  };
+  el("aw2Recognize").onclick = function () { showPreview(); redraw(); };
+  el("aw2AddWord").onclick = function () {
+    showPreview();
+    if (!previewWord) { statusEl.textContent = "Draw a word first, then add it to the sentence."; return; }
+    sentence += (sentence && !sentence.endsWith(" ") ? " " : "") + previewWord + " ";
+    sentenceEl.textContent = sentence;
+    session.clear(); preview = null; previewWord = "";
+    wordEl.textContent = ""; guessEl.innerHTML = ""; suggestEl.innerHTML = "";
+    redraw();
+  };
+  el("aw2Backspace").onclick = function () {
+    sentence = sentence.replace(/\s*\S+\s*$/, " ");
+    if (sentence.trim() === "") sentence = "";
+    sentenceEl.textContent = sentence;
+  };
+  el("aw2Speak").onclick = function () {
+    var text = (sentence + " " + previewWord).trim();
+    if (text && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  };
+  el("aw2GuideBtn").onclick = function () {
+    guideOn = !guideOn;
+    this.textContent = "Guide: " + (guideOn ? "on" : "off");
+    showPreview(); redraw();
+  };
+  function setGuideH(h) {
+    guideH = Math.max(120, Math.min(420, Math.round(h)));
+    try { localStorage.setItem("aw2GuideH", String(guideH)); } catch (e) { /* ignore */ }
+    showPreview(); redraw();
+  }
+  el("aw2GuideMinus").onclick = function () { setGuideH(guideH - 30); };
+  el("aw2GuidePlus").onclick = function () { setGuideH(guideH + 30); };
+  el("aw2FitGuide").onclick = function () {
+    var bb = AirWriting.bboxOf(session.allStrokes());
+    if (!bb || bb.h < 30) {
+      statusEl.textContent = "Draw one letter at your natural size first, then fit the guide to it.";
+      return;
+    }
+    setGuideH(bb.h);
+    statusEl.textContent = "Guide fitted to your letter height (" + guideH + " px). It is remembered on this device.";
+  };
+  el("aw2Mirror").onchange = function () {
+    // Applies to new strokes only. Version 1 flipped the existing drawing
+    // too, which mirrored letters the user had already written correctly.
+    mirror = this.checked;
+    video.style.transform = mirror ? "scaleX(-1)" : "none";
+    statusEl.textContent = mirror
+      ? "Mirror selfie view on: letters read left to right as you draw facing the camera."
+      : "Mirror off: fingertip uses raw camera coordinates. Existing strokes are unchanged.";
+    redraw();
+  };
+  root.addEventListener("keydown", function (ev) {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
+      ev.preventDefault(); session.undoStroke(); showPreview(); redraw();
+    }
+  });
+
+  setBadge("up", "PEN UP - point to draw");
+  fitCanvas();
+  setTimeout(fitCanvas, 60);
 })();
+
 </script>
-<script>
-(function(){var video=document.getElementById('sltVideo');
-document.getElementById('sltTabAir').onclick=function(){window.__airActive=true;
- document.getElementById('awAirPanel').style.display='block';
- document.getElementById('sltSentence').style.display='none';
- var stage=document.getElementById('awAirStage');stage.insertBefore(video,stage.firstChild);if(window.__airFitCanvas)setTimeout(window.__airFitCanvas,50);};
-document.getElementById('sltTabSign').onclick=function(){window.__airActive=false;
- document.getElementById('awAirPanel').style.display='none';
- document.getElementById('sltSentence').style.display='block';
- var stage=document.getElementById('sltSignStage');stage.insertBefore(video,stage.firstChild);};})();
-</script>
-</section>
 <section class="block" id="daily" data-group-section="daily" style="padding-top:30px">
     <div class="sec-head">
       <div>
@@ -1938,14 +2705,14 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
               <div class="field"><label for="mcWeight">Current weight (lb)</label><input id="mcWeight" type="number" step="1" min="80" value="160" /></div>
               <div class="field"><label for="mcGoal">Goal weight (lb)</label><input id="mcGoal" type="number" step="1" min="80" value="175" /></div>
               <div class="field"><label for="mcHeight">Height (inches)</label><input id="mcHeight" type="number" step="0.5" min="48" value="70" /></div>
-              <div class="field"><label for="mcAge">Age</label><input id="mcAge" type="number" step="1" min="13" value="17" /></div>
+              <div class="field"><label for="mcAge">Age</label><input id="mcAge" type="number" step="1" min="13" value="16" /></div>
               <div class="field"><label for="mcActivity">Activity level</label>
                 <select id="mcActivity">
                   <option value="1.2">Sedentary, 1.2</option>
                   <option value="1.375">Light, 1.375</option>
                   <option value="1.55">Moderate, 1.55</option>
                   <option value="1.725">Active, 1.725</option>
-                  <option value="1.805" selected>Athlete, 1.805</option>
+                  <option value="1.8" selected>Athlete, 1.8</option>
                 </select>
               </div>
               <div class="field"><label for="mcMeals">Meals per day</label><input id="mcMeals" type="number" step="1" min="1" max="8" value="4" /></div>
@@ -1972,7 +2739,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 </ul>
 <h3>Project case studies</h3>
 <h4>Pitch Replay Stats</h4>
-<p><strong>Problem:</strong> ordinary soccer footage does not come with player tracking, heatmaps, or space control.<br><strong>Approach:</strong> Python and OpenCV map players from video onto a 2D pitch using visible field landmarks, camera tracking for pans and zooms, and motion detection.<br><strong>Result:</strong> tested end to end on a panning and zooming match clip with 9.3 players found per sampled frame and nonzero heatmap and movement stats.<br><strong>What went wrong:</strong> the first versions needed all four field corners and failed on zoomed footage, so calibration and detection had to be rebuilt.<br><strong>Learnt:</strong> real footage breaks clean assumptions, and diagnostics matter as much as the demo.</p>
+<p><strong>Problem:</strong> ordinary soccer footage does not come with player tracking, heatmaps, or space control.<br><strong>Approach:</strong> Python and OpenCV map players from video onto a 2D pitch using visible field landmarks, camera tracking for pans and zooms, and motion detection.<br><strong>Result:</strong> synthetic panning test found 11.7 players per sampled frame in v12, and a real 15 second wide angle segment is tracked in the demo above with 21 to 22 people shown. Full match verification on real footage is still in progress.<br><strong>What went wrong:</strong> the first versions needed all four field corners and failed on zoomed footage, so calibration and detection had to be rebuilt.<br><strong>Learnt:</strong> real footage breaks clean assumptions, and diagnostics matter as much as the demo.</p>
 <h4>Rocket Flight Simulator</h4>
 <p><strong>Problem:</strong> rocket height is not just thrust, drag and parachute descent change the whole flight.<br><strong>Approach:</strong> model thrust, propellant mass loss, gravity, altitude dependent air density, drag, coast, and parachute descent.<br><strong>Result:</strong> interactive flight path, apogee, max speed, flight time, range, and CSV export.<br><strong>What went wrong:</strong> early runs treated drag as a minor correction and produced unrealistic height, so the model had to include air density changing with altitude.<br><strong>Learnt:</strong> small drag coefficient changes can move apogee a lot.</p>
 <h4>Satellite Tracker</h4>
@@ -1995,25 +2762,19 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 </section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
-<p>Download all sixteen Python projects in one zip, or open each project folder to view the source code.</p>
+<p>Download the project source files in one zip, or open each project folder to view the source code.</p>
 <p><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
 <ul>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/rocket-flight-simulator">Rocket Flight Simulator source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/satellite-tracker">Satellite Tracker source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/reentry-heating-estimator">Reentry Heating Estimator source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/orbital-rendezvous-planner">Orbital Rendezvous Planner source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/radar-cross-section-estimator">Radar Cross Section Estimator source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/constellation-coverage-planner">Constellation Coverage Planner source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/check-splitter">Check Splitter source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sleep-calculator">Sleep Calculator source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/muscle-macro-planner">Muscle Macro Planner source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/virtual-wind-tunnel">Virtual Wind Tunnel source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/premier-league-predictor">Premier League Match Predictor source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/sign-language-translator">Sign Language Translator source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/swim-stroke-analyzer">Swim Stroke Analyzer source code</a></li>
+<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/air-writing">Air Writing source code</a></li>
 <li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/form-analyzer">Push-Up and Squat Form Analyzer source code</a></li>
-<li><a href="https://github.com/nikowberg2010-pixel/nikowberg2010-pixel.github.io/tree/main/projects/athlete-os">Athlete Operating System source code</a></li>
 </ul>
 </section>
 <h2 class="sec-title" id="about">About Niko</h2>
@@ -2104,14 +2865,14 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
 
   /* ---------- Rocket mini simulator ---------- */
   function runRocket(){
-    var dry = parseFloat($("rkDry").value) || 1.2;
-    var prop = parseFloat($("rkProp").value) || 0;
-    var thrust = parseFloat($("rkThrust").value) || 85;
-    var burn = parseFloat($("rkBurn").value) || 2.4;
-    var cd = parseFloat($("rkCd").value) || 0;
-    var ang = (parseFloat($("rkAngle").value) || 90) * Math.PI / 180;
-    var area = Math.PI * Math.pow(0.075 / 2, 2) * 100; /* 7.5 cm diameter body, scaled for the mini model */
-    area = 0.0044;
+    var clamp = function(v, lo, hi, def){ v = parseFloat(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
+    var dry = clamp($("rkDry").value, 0.2, 20, 0.45);
+    var prop = clamp($("rkProp").value, 0, 10, 0.08);
+    var thrust = clamp($("rkThrust").value, 1, 500, 28);
+    var burn = clamp($("rkBurn").value, 0.2, 20, 1.6);
+    var cd = clamp($("rkCd").value, 0, 2, 0.55);
+    var ang = clamp($("rkAngle").value, 45, 90, 88) * Math.PI / 180;
+    var area = Math.PI * Math.pow(0.066 / 2, 2); /* 6.6 cm diameter body, same as the Python default */
     var dt = 0.02, t = 0, x = 0, y = 0;
     var vx = 0, vy = 0, mass = dry + prop, maxV = 0, apogee = 0;
     var pts = [[0, 0]];
@@ -2119,15 +2880,14 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
     var guard = 0;
     while (guard++ < 20000) {
       var burning = t < burn && prop > 0;
-      var mdot = burning ? (parseFloat($("rkProp").value) || 0) / burn : 0;
-      var m = dry + Math.max(0, (parseFloat($("rkProp").value) || 0) - mdot * t);
+      var mdot = burning ? (prop || 0) / burn : 0;
+      var m = dry + Math.max(0, (prop || 0) - mdot * t);
       var rho = 1.225 * Math.exp(-y / 8500);
       var v = Math.sqrt(vx * vx + vy * vy);
       var drag = 0.5 * rho * v * v * cd * area;
       var ax = 0, ay = -9.81;
       if (burning) { ax += (thrust / m) * Math.cos(ang); ay += (thrust / m) * Math.sin(ang); }
       if (v > 0.01) { ax += -(drag / m) * (vx / v); ay += -(drag / m) * (vy / v); }
-      if (t === 0 && tw <= 1 && Math.sin(ang) > 0.9) { ay = Math.max(ay, 0.2); }
       vx += ax * dt; vy += ay * dt; x += vx * dt; y += vy * dt; t += dt;
       if (y > apogee) apogee = y;
       if (v > maxV) maxV = v;
@@ -2135,6 +2895,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
       if (t > 1 && y <= 0) { y = 0; break; }
     }
     pts.push([x, 0]);
+    if (apogee <= 0.05) { $("rkApogee").textContent = "No liftoff"; $("rkSpeed").textContent = "0 km/h"; $("rkRange").textContent = "0 m"; $("rkTime").textContent = "0 s"; $("rkTW").textContent = tw.toFixed(2); return; }
     $("rkApogee").textContent = fmt(apogee, 1) + " m";
     $("rkSpeed").textContent = fmt(maxV * 3.6, 0) + " km/h";
     $("rkRange").textContent = fmt(Math.abs(x), 1) + " m";
@@ -2191,7 +2952,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
       var inp = document.createElement("input");
       inp.type = "number"; inp.step = "0.25"; inp.min = "0"; inp.value = item.price.toFixed(2);
       inp.style.width = "92px"; inp.setAttribute("aria-label", "Price of " + item.name);
-      inp.addEventListener("change", function(){ splitItems[idx].price = parseFloat(inp.value) || 0; });
+      inp.addEventListener("input", function(){ splitItems[idx].price = Math.max(0, parseFloat(inp.value) || 0); });
       tdPrice.appendChild(inp);
       tr.appendChild(tdName); tr.appendChild(tdWho); tr.appendChild(tdPrice);
       tb.appendChild(tr);
@@ -2199,8 +2960,8 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
   }
   renderSplitRows();
   $("spCalc").addEventListener("click", function(){
-    var taxPct = parseFloat($("spTax").value) || 0;
-    var tipPct = parseFloat($("spTip").value) || 0;
+    var taxPct = Math.min(30, Math.max(0, parseFloat($("spTax").value) || 0));
+    var tipPct = Math.min(100, Math.max(0, parseFloat($("spTip").value) || 0));
     var payer = $("spPayer").value;
     var sub = { Niko: 0, Alex: 0, Sam: 0 };
     splitItems.forEach(function(item){
@@ -2246,7 +3007,7 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
     var parts = val.split(":");
     var wake = new Date(); wake.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
     var cycles = [6, 5, 4];
-    var labels = { 6: "9 hours, teen recommendation", 5: "7.5 hours, solid night", 4: "6 hours, short night minimum" };
+    var labels = { 6: "9 hours, teen recommendation", 5: "7.5 hours, solid night", 4: "6 hours, short night" };
     var html = "";
     cycles.forEach(function(n){
       var bed = new Date(wake.getTime() - (n * 90 + 15) * 60000);
@@ -2256,19 +3017,19 @@ document.getElementById('sltTabSign').onclick=function(){window.__airActive=fals
     var bedRec = new Date(wake.getTime() - (6 * 90 + 15) * 60000);
     var wind = new Date(bedRec.getTime() - 60 * 60000);
     var screens = new Date(bedRec.getTime() - 30 * 60000);
-    var caff = new Date(wake.getTime() - 14 * 60 * 60000);
-    $("sleepPlan").textContent = "For the recommended night: start winding down at " + fmtTime(wind) + ", dim screens at " + fmtTime(screens) + ", and cut off caffeine by " + fmtTime(caff) + " the day before.";
+    var caff = new Date(bedRec.getTime() - 8 * 60 * 60000);
+    $("sleepPlan").textContent = "For the recommended night: start winding down at " + fmtTime(wind) + ", dim screens at " + fmtTime(screens) + ", and cut off caffeine by " + fmtTime(caff) + ". Cycles average 90 minutes and vary, so treat these as planning times, not guarantees.";
   }
   $("slCalc").addEventListener("click", runSleep);
 
   /* ---------- Muscle Macro mini demo ---------- */
   function runMacro(){
-    var cur = parseFloat($("mcWeight").value) || 160;
-    var goal = parseFloat($("mcGoal").value) || 175;
-    var heightIn = parseFloat($("mcHeight").value) || 70;
+    var cur = Math.min(400, Math.max(80, parseFloat($("mcWeight").value) || 160));
+    var goal = Math.min(400, Math.max(80, parseFloat($("mcGoal").value) || 175));
+    var heightIn = Math.min(84, Math.max(48, parseFloat($("mcHeight").value) || 70));
     var age = parseFloat($("mcAge").value) || 17;
-    var act = parseFloat($("mcActivity").value) || 1.805;
-    var meals = Math.max(1, parseInt($("mcMeals").value, 10) || 4);
+    var act = parseFloat($("mcActivity").value) || 1.8;
+    var meals = Math.min(8, Math.max(1, parseInt($("mcMeals").value, 10) || 4));
     var kg = cur * 0.453592, cm = heightIn * 2.54;
     var bmr = 10 * kg + 6.25 * cm - 5 * age + 5;
     var maintenance = bmr * act;

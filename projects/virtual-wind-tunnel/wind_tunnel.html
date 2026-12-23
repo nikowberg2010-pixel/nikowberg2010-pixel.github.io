@@ -15,7 +15,6 @@ const W=900,H=280,NX=180,NY=56,CS=5,N=NX*NY;
 const ex=[0,1,0,-1,0,1,-1,-1,1],ey=[0,0,1,0,-1,1,1,-1,-1],w=[4/9,1/9,1/9,1/9,1/9,1/36,1/36,1/36,1/36],opp=[0,3,4,1,2,7,8,5,6];
 let f=new Float32Array(N*9),g=new Float32Array(N*9),solid=new Uint8Array(N),ux=new Float32Array(N),uy=new Float32Array(N),spd=new Float32Array(N);
 let curKey='',frame=0,angleState=6,lastObj='';
-const data={airfoil:[.0315,.658],jet:[.0434,.48],car:[.32,0],sphere:[.47,0],cylinder:[1.1,0],box:[1.05,0],teardrop:[.04,0]};
 
 const RHO=1.225,MU=1.81e-5; // sea level air density kg/m3, dynamic viscosity Pa s
 // Reference areas m2 and characteristic lengths m, stated in readout so numbers are checkable
@@ -28,9 +27,9 @@ function aero(obj,spKmh,angDeg){
   // Thin airfoil theory pre-stall: Cl = 2 pi alpha (alpha in radians), stall near 15 deg, then Cl falls
   const stall=15*Math.PI/180;
   if(Math.abs(alpha)<=stall)cl=2*Math.PI*alpha;
-  else cl=Math.sign(alpha)*Math.max(0.35,2*Math.PI*stall-(Math.abs(alpha)-stall)*1.1);
+  else cl=Math.sign(alpha)*Math.max(0,2*Math.PI*stall-(Math.abs(angDeg)-15)*0.022); // lift decays to zero broadside at 90 deg
   // Cd: profile + induced (k Cl^2) + separation growth past stall
-  cd=(obj==='jet'?0.035:0.008)+0.045*cl*cl+Math.max(0,Math.abs(angDeg)-15)*0.016+Math.max(0,Math.abs(angDeg)-45)*0.02;
+  cd=Math.min(2.0,(obj==='jet'?0.035:0.008)+0.045*cl*cl+Math.max(0,Math.abs(angDeg)-15)*0.016+Math.max(0,Math.abs(angDeg)-45)*0.02);
   A=geom[obj].A; // planform area, standard for lift
  }else{
   cl=0;
@@ -55,7 +54,7 @@ function inside(px,py,obj,ang){
  const a=-ang*Math.PI/180,dx=px-450,dy=py-140;
  const lx=dx*Math.cos(a)-dy*Math.sin(a),ly=dx*Math.sin(a)+dy*Math.cos(a);
  if(obj==='sphere')return dx*dx+dy*dy<55*55;
- if(obj==='cylinder')return Math.abs(dx)<34&&Math.abs(dy)<70;
+ if(obj==='cylinder')return Math.abs(lx)<34&&Math.abs(ly)<70; // mask rotates with the drawing
  if(obj==='box')return Math.abs(lx)<70&&Math.abs(ly)<45;
  if(obj==='teardrop')return Math.abs(ly)<tearHalf(lx);
  if(obj==='car')return (Math.abs(lx)<110&&Math.abs(ly+5)<28)||(Math.abs(lx+5)<55&&ly>-62&&ly<-20);
@@ -194,7 +193,7 @@ function draw(){
  if(Math.abs(lift)>10)arrow(450,140,450,140-Math.sign(lift)*Math.min(68,18+Math.abs(lift)/60),'#22d3ee','LIFT');
  arrow(628,168,628+Math.min(95,24+drag/40),168,'#fb923c','DRAG');
  x.fillStyle='rgba(255,255,255,.72)';x.font='12px sans-serif';
- x.fillText('White smoke streamlines: smooth flow hugs streamlined shapes, bluff shapes shed curling wake vortices',24,268);
+ x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
  document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
