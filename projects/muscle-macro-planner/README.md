@@ -14,7 +14,10 @@ general 1.6 to 2.2 g per kg guidance range. It also reports the
 calorie split percent by macro, with a sanity check that the macro
 calories from the general 4, 4 and 9 kcal per gram factors add up to
 the reported daily total and the percents add to 100 within rounding.
-General information only, not medical advice.
+It also splits the day meal by meal: carbs and fat follow a meal size
+template for the chosen meal count while protein stays even, and the
+meal grams and calories add up to the daily totals exactly. General
+information only, not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -28,9 +31,16 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.5.0
+Version: 1.6.0
 
 Changelog:
+- 2026-12-23 (1.6.0): Added a meal by meal split template. Carbs and
+  fat follow a meal size template for the chosen meal count (25, 30, 30
+  and 15 percent for 4 meals) while protein is split evenly so each meal
+  stays near the per meal protein target. Grams are allocated by
+  largest remainder and meal calories are derived from those grams, so
+  meals add up to the daily totals exactly. It shows in the results and
+  the CSV export. General information only, not medical advice.
 - 2026-12-23 (1.5.0): Added calorie split percent by macro with a
   reconciliation sanity check. Protein, carbs and fat calories use the
   general 4, 4 and 9 kcal per gram factors, the check confirms they add
@@ -60,3 +70,4 @@ Dec 23 update: protein spread check per meal against the roughly 0.4 grams per k
 Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice.
 Dec 23 update: protein, carbs and fat in grams per kg of body weight, with protein shown against a general 1.6 to 2.2 g per kg guidance range. General information only, not medical advice.
 Dec 23 update: calorie split percent by macro with a sanity check that macro calories reconcile with the reported daily total. Planning summary only, not medical advice.
+Dec 23 update: meal by meal split template with even protein and meal size carbs and fat, reconciling exactly to daily totals. General information only, not medical advice.

@@ -1,5 +1,5 @@
 import pytest
-from physics import analyse
+from physics import analyse, best_glide
 
 
 def test_default_flies():
@@ -93,3 +93,59 @@ def test_climb_gradient_and_obstacle_clearance():
     hover = analyse(wind_ms=12, wind_dir_deg=0)
     assert hover["climb_gradient_pct"] is None
     assert "not meaningful" in hover["climb_gradient_verdict"]
+
+
+def test_best_glide_engine_out():
+    r = analyse()
+    # Default draggy biplane: best glide above stall, modest ratio.
+    assert r["best_glide_kmh"] == pytest.approx(38.3, abs=0.2)
+    assert r["best_glide_kmh"] > r["stall_kmh"]
+    assert r["max_glide_ratio"] == pytest.approx(7.14, abs=0.05)
+    assert r["glide_sink_ms"] == pytest.approx(1.47, abs=0.05)
+    # Still-air range from 100 m is altitude times glide ratio, and
+    # time aloft is altitude over sink rate.
+    assert r["glide_range_still_air_m"] == pytest.approx(
+        100 * r["max_glide_ratio"], abs=1.0)
+    assert r["glide_time_s"] == pytest.approx(
+        100 / r["glide_sink_ms"], abs=1.0)
+    assert "modest glide ratio" in r["glide_verdict"]
+    # Default 2 m/s headwind shortens ground range, tailwind extends it.
+    assert r["glide_range_ground_m"] < r["glide_range_still_air_m"]
+    tail = analyse(wind_ms=4, wind_dir_deg=180)
+    assert tail["glide_range_ground_m"] > tail["glide_range_still_air_m"]
+    # Weight does not change ratio or still-air range, only speed,
+    # sink rate and time aloft.
+    heavy = analyse(bottles=6)
+    assert heavy["max_glide_ratio"] == r["max_glide_ratio"]
+    assert heavy["glide_range_still_air_m"] == r["glide_range_still_air_m"]
+    assert heavy["best_glide_kmh"] > r["best_glide_kmh"]
+    assert heavy["glide_sink_ms"] > r["glide_sink_ms"]
+    assert heavy["glide_time_s"] < r["glide_time_s"]
+    # Range and time scale with start altitude.
+    low = analyse(glide_altitude_m=50)
+    assert low["glide_range_still_air_m"] == pytest.approx(
+        r["glide_range_still_air_m"] / 2, abs=0.2)
+    assert low["glide_time_s"] == pytest.approx(r["glide_time_s"] / 2, abs=0.2)
+    # A headwind stronger than glide horizontal speed drifts backwards.
+    strong = analyse(wind_ms=12, wind_dir_deg=0)
+    assert strong["glide_range_ground_m"] < 0
+    assert any("drifts backwards" in w for w in strong["warnings"])
+
+
+def test_best_glide_edge_cases():
+    # Zero altitude means zero range and time, but a real glide speed.
+    ground = best_glide(3.05, altitude_m=0)
+    assert ground["glide_range_still_air_m"] == 0
+    assert ground["glide_time_s"] == 0
+    assert ground["best_glide_kmh"] > 0
+    assert "no altitude" in ground["glide_verdict"]
+    with pytest.raises(ValueError):
+        best_glide(0)
+    with pytest.raises(ValueError):
+        best_glide(-1)
+    with pytest.raises(ValueError):
+        best_glide(3.05, altitude_m=-10)
+    with pytest.raises(ValueError):
+        best_glide(3.05, altitude_m=float("nan"))
+    with pytest.raises(ValueError):
+        analyse(glide_altitude_m=-5)

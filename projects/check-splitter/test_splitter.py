@@ -185,3 +185,43 @@ def test_tip_fairness_equal_orders_and_no_tip():
     ghost=split_bill({'people':['A','B'],'tax':0,'tip_percent':20,
       'items':[{'name':'x','price':10,'shared_by':['A']}]})
     assert ghost['tip_fairness']['per_person'][1]['effective_tip_percent_of_subtotal'] is None
+
+def test_tip_tax_basis_pre_vs_post_tax_exact_cents():
+    # A ordered 75, B ordered 25, tax 8, tip 20 percent. Pre tax tip is
+    # 20.00 on 100, post tax tip is 21.60 on 108, so tipping on the tax
+    # adds 1.60, split 1.20 and 0.40 in proportion to the orders.
+    result=split_bill({'people':['A','B'],'payer':'A','tax':8,'tip_percent':20,
+      'items':[{'name':'x','price':75,'shared_by':['A']},
+               {'name':'y','price':25,'shared_by':['B']}]})
+    basis=result['tip_tax_basis']
+    assert basis['pre_tax_base']==100.0 and basis['post_tax_base']==108.0
+    assert basis['pre_tax_tip']==20.0 and basis['post_tax_tip']==21.60
+    assert basis['tip_on_tax']==1.60
+    assert [p['extra_if_post_tax'] for p in basis['per_person']]==[1.20,0.40]
+    assert round(sum(p['extra_if_post_tax'] for p in basis['per_person']),2)==basis['tip_on_tax']
+    # Readout only: the charged tip stays the pre tax amount.
+    assert result['summary']['tip']==20.0
+
+def test_tip_tax_basis_discount_no_tax_and_round_up():
+    # Discount comes off the tip base first: 100 minus 10 is 90, plus 9
+    # tax is 99, so at 10 percent the tips are 9.00 and 9.90.
+    result=split_bill({'people':['A','B'],'tax':9,'discount':10,'tip_percent':10,
+      'items':[{'name':'x','price':100,'shared_by':['A','B']}]})
+    basis=result['tip_tax_basis']
+    assert basis['pre_tax_tip']==9.0 and basis['post_tax_tip']==9.90
+    assert basis['tip_on_tax']==0.90
+    assert round(sum(p['extra_if_post_tax'] for p in basis['per_person']),2)==0.90
+    # No tax means no difference, and odd cents still reconcile exactly.
+    no_tax=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':18,
+      'items':[{'name':'x','price':67,'shared_by':['A','B','C']}]})
+    assert no_tax['tip_tax_basis']['tip_on_tax']==0
+    assert all(p['extra_if_post_tax']==0 for p in no_tax['tip_tax_basis']['per_person'])
+    odd=split_bill({'people':['A','B','C'],'tax':4.80,'tip_percent':18,
+      'tip_round_up_dollars':1,
+      'items':[{'name':'x','price':67,'shared_by':['A','B','C']}]})
+    # Comparison uses the unrounded percent amounts even when the
+    # charged tip is rounded up, and per person extras sum to the cent.
+    assert odd['tip_tax_basis']['tip_on_tax']==0.86
+    assert round(sum(p['extra_if_post_tax']
+                     for p in odd['tip_tax_basis']['per_person']),2)==0.86
+    assert odd['summary']['tip']==13.0

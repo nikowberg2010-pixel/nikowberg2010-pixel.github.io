@@ -306,6 +306,35 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.strokeFit(null).drawnStrokes === 0 &&
         AW.strokeFit(undefined).verdict === 'no letter read');
 })();
-check('version bumped', AW.version === 8);
+
+// Letter size consistency across a word.
+(function () {
+  const even = AW.letterSizeFit([100, 104, 98, 102, 100]);
+  check('size fit consistent', even.verdict === 'consistent sizes' &&
+        even.medianHeight === 100 && even.outlierLetter === null &&
+        even.spreadCvPct < 5, JSON.stringify(even));
+  const small = AW.letterSizeFit([100, 102, 45, 99, 101]);
+  check('size fit small outlier named', small.verdict === 'one letter stands out' &&
+        small.outlierLetter === 3 && small.outlierRatio === 0.45 &&
+        /Letter 3 is about 45 percent/.test(small.label) &&
+        /Heuristic/.test(small.label), JSON.stringify(small));
+  const big = AW.letterSizeFit([{minY:0,maxY:100},{minY:0,maxY:210},
+                                 {minY:10,maxY:108},{minY:0,maxY:102}]);
+  check('size fit big outlier from boxes', big.outlierLetter === 2 &&
+        big.outlierRatio > 1.8, JSON.stringify(big));
+  const uneven = AW.letterSizeFit([70, 100, 130, 85, 120]);
+  check('size fit uneven no single outlier',
+        uneven.verdict === 'uneven sizes' && uneven.outlierLetter === null &&
+        uneven.spreadCvPct > 18, JSON.stringify(uneven));
+  // Boundary: exactly 55 percent of median counts as standing out,
+  // 56 percent does not.
+  check('size fit boundary',
+        AW.letterSizeFit([100, 100, 55, 100]).outlierLetter === 3 &&
+        AW.letterSizeFit([100, 100, 56, 100]).outlierLetter === null);
+  check('size fit too few safe', AW.letterSizeFit([100, 50]).verdict === 'too few letters' &&
+        AW.letterSizeFit(null).letters === 0 &&
+        AW.letterSizeFit(['x', NaN, null]).medianHeight === null);
+})();
+check('version bumped', AW.version === 9);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

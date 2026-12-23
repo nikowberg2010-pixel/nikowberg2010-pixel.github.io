@@ -179,6 +179,52 @@ def plan(data):
                 'is approximate. The sanity check confirms the macro '
                 'calories add up to the reported daily total and the '
                 'percents add to 100 within rounding.')}
+    # Meal by meal split template. A flat per meal average ignores that
+    # dinner is usually bigger than a snack, so carbs and fat follow a
+    # meal size template for the chosen meal count. Protein is split
+    # evenly instead, on purpose, so every meal stays near the per meal
+    # protein target checked above rather than the snack getting almost
+    # none. Grams are allocated by largest remainder, so each macro
+    # across meals adds up to the daily total exactly, and meal
+    # calories are derived from those grams with the 4, 4 and 9 factors
+    # so they also add up to the reported daily calories exactly. The
+    # template is a starting point to adjust to schedule and appetite,
+    # general information only, not medical advice.
+    meal_templates={1:[100],2:[45,55],3:[30,35,35],4:[25,30,30,15],
+                    5:[20,25,25,15,15],6:[18,22,22,14,14,10],
+                    7:[16,20,20,12,12,10,10],8:[14,18,18,12,12,10,8,8]}
+    weights=meal_templates[meals]
+    def allocate_grams(total_grams,shares):
+        raw=[total_grams*s/100 for s in shares]
+        out=[int(v) for v in raw]; left=total_grams-sum(out)
+        for i in sorted(range(len(shares)),key=lambda i:raw[i]-out[i],reverse=True)[:left]:
+            out[i]+=1
+        return out
+    meal_protein=allocate_grams(protein_g,[100/meals]*meals)
+    meal_carbs=allocate_grams(carb_g,weights)
+    meal_fat=allocate_grams(fat_g,weights)
+    meal_rows=[]
+    for i in range(meals):
+        meal_kcal=meal_protein[i]*4+meal_carbs[i]*4+meal_fat[i]*9
+        meal_rows.append({'meal':i+1,'template_share_percent':weights[i],
+                          'protein_g':meal_protein[i],'carbs_g':meal_carbs[i],
+                          'fat_g':meal_fat[i],'calories':meal_kcal,
+                          'calorie_share_percent':(round(100*meal_kcal/actual_calories,1)
+                                                   if actual_calories else 0.0)})
+    meal_split={'meals':meal_rows,'meals_planned':meals,
+      'totals':{'protein_g':sum(meal_protein),'carbs_g':sum(meal_carbs),
+                'fat_g':sum(meal_fat),
+                'calories':sum(r['calories'] for r in meal_rows)},
+      'reconciles':(sum(meal_protein)==protein_g and sum(meal_carbs)==carb_g
+                    and sum(meal_fat)==fat_g
+                    and sum(r['calories'] for r in meal_rows)==actual_calories),
+      'note':('General information only, not medical advice. Carbs and '
+              'fat follow a meal size template so bigger meals get more '
+              'fuel, while protein is split evenly so each meal stays '
+              'near the per meal protein target. Grams add up to the '
+              'daily totals exactly. Adjust the split to your schedule '
+              'and appetite, the daily totals matter more than the '
+              'exact template.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -206,7 +252,7 @@ def plan(data):
                 'Fewer, bigger protein meals or a protein snack would '
                 'spread the same daily total better.')},
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
-      'calorie_split':calorie_split,
+      'calorie_split':calorie_split,'meal_split':meal_split,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -246,6 +292,13 @@ def export():
         w.writerow(['carbs_percent_of_calories',cs['carbs_percent']])
         w.writerow(['fat_percent_of_calories',cs['fat_percent']])
         w.writerow(['calorie_split_reconciles',cs['reconciles']])
+    if r.get('meal_split'):
+        for m in r['meal_split']['meals']:
+            w.writerow([f"meal_{m['meal']}_calories",m['calories']])
+            w.writerow([f"meal_{m['meal']}_protein_g",m['protein_g']])
+            w.writerow([f"meal_{m['meal']}_carbs_g",m['carbs_g']])
+            w.writerow([f"meal_{m['meal']}_fat_g",m['fat_g']])
+        w.writerow(['meal_split_reconciles',r['meal_split']['reconciles']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -291,6 +344,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Per kg of body weight (${result.macros_per_kg.body_weight_kg} kg): protein <b>${result.macros_per_kg.protein_g_per_kg} g/kg</b>, carbs <b>${result.macros_per_kg.carbs_g_per_kg} g/kg</b>, fat <b>${result.macros_per_kg.fat_g_per_kg} g/kg</b>. Protein sits <b>${result.macros_per_kg.protein_position}</b> the general 1.6 to 2.2 g/kg guidance range.</p><p class="muted">${result.macros_per_kg.note}</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
+ <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein, ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}

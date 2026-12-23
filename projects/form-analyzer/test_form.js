@@ -217,6 +217,39 @@ check("tempo trend boundary", F.tempoTrend([
 check("tempo trend too few reps", F.tempoTrend([{tempoSec:2},{tempoSec:3}]).verdict === "too-few-reps" &&
       F.summarizeSet([],0).tempoTrend.tempoChangePct === null &&
       F.tempoTrend([{score:90},{score:90},{score:90},{score:90}]).verdict === "too-few-reps");
-check("form version bumped", F.version === 8);
+
+// Clean rep streak: clean count, longest run, first break rep.
+var cleanSet = F.cleanStreak([95, 92, 90, 88, 91].map(function (score, i) {
+  return { n: i + 1, score: score }; }));
+check("clean streak throughout", cleanSet.verdict === "clean-throughout" &&
+      cleanSet.cleanReps === 5 && cleanSet.cleanRatePct === 100 &&
+      cleanSet.longestStreak === 5 && cleanSet.currentStreak === 5 &&
+      cleanSet.firstBreakRep === null, cleanSet.label);
+var brokeLate = F.summarizeSet([95, 93, 90, 88, 84, 72, 64].map(
+  function (score, i) { return { n: i + 1, score: score, tempoSec: 2,
+    depthAngle: 85 }; }), 0).cleanStreak;
+check("clean streak broke late", brokeLate.verdict === "broke-late" &&
+      brokeLate.cleanReps === 4 && brokeLate.longestStreak === 4 &&
+      brokeLate.currentStreak === 0 && brokeLate.firstBreakRep === 7 &&
+      /first rep under 70 was rep 7/.test(brokeLate.label), brokeLate.label);
+var brokeEarly = F.cleanStreak([{score:90},{score:62},{score:88},{score:91}]);
+check("clean streak broke early and recovered",
+      brokeEarly.verdict === "broke-early" && brokeEarly.firstBreakRep === 2 &&
+      brokeEarly.longestStreak === 2 && brokeEarly.currentStreak === 2,
+      brokeEarly.label);
+var mixedSet = F.cleanStreak([{score:84},{score:82},{score:80},{score:78}]);
+check("clean streak mixed no break", mixedSet.verdict === "mixed" &&
+      mixedSet.cleanReps === 0 && mixedSet.firstBreakRep === null &&
+      mixedSet.cleanRatePct === 0, mixedSet.label);
+// Boundary scores: 85 is clean, 70 is not a break, 69 is.
+check("clean streak boundaries",
+      F.cleanStreak([{score:85},{score:70}]).cleanReps === 1 &&
+      F.cleanStreak([{score:85},{score:70}]).firstBreakRep === null &&
+      F.cleanStreak([{score:69}]).firstBreakRep === 1);
+check("clean streak empty safe", F.cleanStreak([]).verdict === "no-reps" &&
+      F.cleanStreak(null).cleanRatePct === null &&
+      F.summarizeSet([], 0).cleanStreak.longestStreak === 0 &&
+      F.cleanStreak([{tempoSec:2}]).verdict === "no-reps");
+check("form version bumped", F.version === 9);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

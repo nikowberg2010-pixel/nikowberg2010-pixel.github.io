@@ -292,6 +292,56 @@ function tempoTrend(reps) {
     verdict: verdict, label: label };
 }
 
+
+// Clean rep streak across a set (v9). Averages hide where form
+// actually broke: a set can average 88 while the last four reps
+// fell apart. A clean rep here means a form score of at least 85
+// and a break rep means under 70, both plain heuristic cutoffs on
+// the 2D video score, not a CFA judge and not medical advice.
+// Reports clean rep count and rate, the longest clean streak, the
+// streak still running at the end of the set, and the first break
+// rep, which is roughly where the set stopped being repeatable.
+function cleanStreak(reps) {
+  reps = reps || [];
+  var scored = reps.filter(function (r) {
+    return typeof r.score === "number"; });
+  if (!scored.length)
+    return { cleanReps: 0, cleanRatePct: null, longestStreak: 0,
+      currentStreak: 0, firstBreakRep: null, cleanThreshold: 85,
+      breakThreshold: 70, verdict: "no-reps",
+      label: "No scored reps yet, so no clean streak to judge" };
+  var clean = 0, longest = 0, run = 0, firstBreak = null;
+  scored.forEach(function (r, i) {
+    if (r.score >= 85) { clean++; run++; longest = Math.max(longest, run); }
+    else run = 0;
+    if (firstBreak === null && r.score < 70)
+      firstBreak = typeof r.n === "number" ? r.n : i + 1;
+  });
+  var rate = Math.round(clean / scored.length * 100);
+  var verdict = firstBreak === null && rate >= 80 ? "clean-throughout"
+    : firstBreak !== null && firstBreak <= Math.ceil(scored.length / 2)
+      ? "broke-early"
+      : firstBreak !== null ? "broke-late" : "mixed";
+  var detail = clean + " of " + scored.length + " reps scored 85 or better (" +
+    rate + " percent), longest clean streak " + longest +
+    (run && run !== longest ? ", still on a streak of " + run : "") +
+    (firstBreak !== null ? ", first rep under 70 was rep " + firstBreak : "");
+  var label = verdict === "clean-throughout"
+    ? "Clean throughout, " + detail
+    : verdict === "broke-early"
+      ? "Form broke early, " + detail +
+        ", the set was too hard or too long for clean reps"
+      : verdict === "broke-late"
+        ? "Clean until late, " + detail +
+          ", that break point is a good place to end the next set"
+        : "Mixed set, " + detail +
+          ", no rep fell under 70 but clean reps were not repeatable";
+  return { cleanReps: clean, cleanRatePct: rate,
+    longestStreak: longest, currentStreak: run,
+    firstBreakRep: firstBreak, cleanThreshold: 85,
+    breakThreshold: 70, verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -304,6 +354,7 @@ function summarizeSet(reps, partials) {
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" },
     depthTrend: depthTrend([]), tempoTrend: tempoTrend([]),
+    cleanStreak: cleanStreak([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -362,6 +413,7 @@ function summarizeSet(reps, partials) {
     avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
     depthTrend: depthTrend(reps), tempoTrend: tempoTrend(reps),
+    cleanStreak: cleanStreak(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -533,11 +585,11 @@ function cameraErrorMessage(err) {
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
-            tempoTrend: tempoTrend,
+            tempoTrend: tempoTrend, cleanStreak: cleanStreak,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 8 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 9 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

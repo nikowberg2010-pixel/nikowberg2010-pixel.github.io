@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=7
+VERSION=8
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -109,6 +109,39 @@ def _outcome(h,a,elo_diff,base_h,base_a):
  ph,pd,pa=.75*ph+.20*lh+.05*(pd),pd,.75*pa+.20*la+.05*(pd)
  s=ph+pd+pa; ph,pd,pa=ph/s,pd/s,pa/s
  return ph,pd,pa,xg_h,xg_a,matrix
+def goal_timing(xg_h,xg_a):
+ """First goal and first half timing from the expected goals rates.
+
+ Treats goals as a Poisson process with a constant scoring rate
+ across the 90 minutes, split between the teams in proportion to
+ their expected goals. That gives the chance the first half stays
+ goalless, which side scores first (or nobody does), and the average
+ minute of the first goal in matches that have one. Real matches
+ score more late than early, so the constant rate is a simplification
+ and these are timing estimates from the same hand picked model,
+ not measured rates and not betting advice.
+ """
+ total=xg_h+xg_a
+ pct=lambda v: round(v*100,1)
+ if total<=0:
+  return {"goalless_first_half_pct":100.0,"goal_in_first_half_pct":0.0,
+   "first_goal_home_pct":0.0,"first_goal_away_pct":0.0,
+   "no_goal_pct":100.0,"expected_first_goal_minute":None,
+   "label":"No goals expected in this model, so no first goal timing."}
+ no_goal=math.exp(-total)
+ first_home=(xg_h/total)*(1-no_goal); first_away=(xg_a/total)*(1-no_goal)
+ goalless_half=math.exp(-total/2)
+ rate=total/90.0
+ # Mean of an exponential waiting time cut off at 90 minutes,
+ # conditional on the first goal arriving inside the match.
+ mean_first=1/rate-90*no_goal/(1-no_goal)
+ return {"goalless_first_half_pct":pct(goalless_half),
+  "goal_in_first_half_pct":round(100-pct(goalless_half),1),
+  "first_goal_home_pct":pct(first_home),
+  "first_goal_away_pct":pct(first_away),
+  "no_goal_pct":round(100-pct(first_home)-pct(first_away),1),
+  "expected_first_goal_minute":round(mean_first),
+  "label":f"First goal: home {pct(first_home)} percent, away {pct(first_away)} percent, no goal {round(100-pct(first_home)-pct(first_away),1)} percent. Goalless first half {pct(goalless_half)} percent. When a goal comes, the model puts the first one around minute {round(mean_first)} on average, assuming a constant scoring rate."}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -144,7 +177,7 @@ def predict(home,away):
  return {"home":home,"away":away,"home_win_pct":round(ph*100,1),"draw_pct":round(pd*100,1),"away_win_pct":round(100-round(ph*100,1)-round(pd*100,1),1),
  "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
  "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),
- "home_advantage":home_advantage_sensitivity(home,away),"home_features":h,"away_features":a,
+ "home_advantage":home_advantage_sensitivity(home,away),"goal_timing":goal_timing(xg_h,xg_a),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -189,6 +222,7 @@ def home():
   <div class=xg>Draw no bet {p['markets']['draw_no_bet_home_pct']}% to {p['markets']['draw_no_bet_away_pct']}%, scoreline spread {p['markets']['effective_scorelines']} effective scorelines, {p['markets']['spread_label'].lower()}</div>
   <div class=xg>Double chance: home or draw {p['markets']['double_chance_home_or_draw_pct']}%, away or draw {p['markets']['double_chance_away_or_draw_pct']}%, home or away {p['markets']['double_chance_home_or_away_pct']}% (scoreline matrix)</div>
   <div class=xg>Home advantage check: {p['home_advantage']['label']}</div>
+  <div class=xg>Goal timing: {p['goal_timing']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

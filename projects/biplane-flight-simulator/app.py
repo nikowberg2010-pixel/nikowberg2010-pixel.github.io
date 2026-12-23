@@ -11,7 +11,13 @@ PAGE = """<!doctype html><title>Biplane Flight Simulator</title>
 <p>Educational RC biplane model. Set payload bottles, motor thrust, electronics
 weight and position, wind, gusts, elevator trim and throttle, then analyse.
 Climb gradient and the distance to clear a 15 m obstacle are estimates at
-1.3 x stall climb speed, ignoring the rotation transition after liftoff.</p>
+1.3 x stall climb speed, ignoring the rotation transition after liftoff.
+Engine-out best glide speed, glide ratio, sink rate, time aloft and range
+from the glide start altitude are educational estimates from a fixed drag
+polar, with no stopped propeller drag and no turns. Still-air range ignores
+wind, ground range holds the current heading and wind component all the
+way down. Extra weight does not change glide ratio or still-air range, it
+only raises glide speed and sink rate.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>
@@ -24,6 +30,7 @@ Climb gradient and the distance to clear a 15 m obstacle are estimates at
 <label>Gusts m/s <input name=gust_ms type=number step=0.5 value=1></label>
 <label>Elevator trim deg <input name=elevator_trim_deg type=number step=1 value=0></label>
 <label>Throttle 0 to 1 <input name=throttle type=number step=0.05 value=0.85></label>
+<label>Glide start altitude m <input name=glide_altitude_m type=number step=10 value=100 min=0></label>
 <label>Left motor running <input name=left_running type=checkbox checked></label>
 <label>Right motor running <input name=right_running type=checkbox checked></label>
 <button>Analyse</button></form><pre id=out></pre>

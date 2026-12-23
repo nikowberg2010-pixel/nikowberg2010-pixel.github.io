@@ -142,3 +142,34 @@ def test_descent_duration_and_share():
     h=flight_time_budget(10,40,True)
     assert h['descent_duration_s']==30 and h['descent_share_of_flight_pct']==75
     assert flight_time_budget(10,40,False)['descent_duration_s'] is None
+
+def test_parachute_sizing_recommendation():
+    from app import parachute_sizing
+    s=simulate(DEFAULTS)['summary']
+    # Default 0.12 m2 canopy lands hard, and sizing says how big a
+    # canopy a 5 m/s landing actually needs for this dry mass.
+    assert s['recommended_parachute_area_m2']==0.206
+    assert s['recommended_parachute_diameter_m']==0.51
+    assert s['parachute_target_ms']==5.0
+    assert s['parachute_meets_target'] is False
+    # Flying the recommended area lands at about the target speed.
+    sized=simulate({**DEFAULTS,'parachute_area':s['recommended_parachute_area_m2']})['summary']
+    assert abs(sized['landing_vertical_ms']-5.0)<0.3
+    assert sized['parachute_meets_target'] is True
+    # A touch above the recommended area clears the safe threshold in
+    # the simulation too, since sizing is a sea level estimate.
+    bigger=simulate({**DEFAULTS,'parachute_area':0.22})['summary']
+    assert bigger['landing_verdict']=='safe landing speed'
+    # Heavier rocket or a draggier canopy shape changes the size the
+    # right way, and a gentler target needs a much bigger canopy.
+    assert parachute_sizing(0.9,1.4,0)['recommended_parachute_area_m2']>0.4
+    assert parachute_sizing(0.45,2.8,0)['recommended_parachute_area_m2']<0.11
+    assert parachute_sizing(0.45,1.4,0,target_ms=2.5)['recommended_parachute_area_m2']>0.8
+    # Diameter is the round canopy with that area.
+    import math
+    h=parachute_sizing(0.45,1.4,0.12)
+    assert abs(math.pi*(h['recommended_parachute_diameter_m']/2)**2
+               -h['recommended_parachute_area_m2'])<0.01
+    # No drag coefficient means no honest size, not a fake number.
+    assert parachute_sizing(0.45,0,0.12)['recommended_parachute_area_m2'] is None
+    assert simulate({**DEFAULTS,'parachute_cd':0})['summary']['parachute_meets_target'] is None

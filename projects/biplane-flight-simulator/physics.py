@@ -18,17 +18,78 @@ AIRFRAME_KG = 1.6
 MU_ROLL = 0.06       # grass
 
 
+def best_glide(mass_kg, altitude_m=100.0, headwind_ms=0.0):
+    """Engine-out best glide from the drag polar CD = CD0 + k x CL^2.
+
+    Best glide (max lift to drag) sits at CL = sqrt(CD0 / k), where
+    parasite and induced drag are equal. Weight does not change the
+    glide ratio or the still-air range from a given altitude, it only
+    raises the speed flown and the sink rate, so a heavier model
+    arrives sooner at about the same spot. Estimate only: fixed drag
+    polar constants, no propeller drag from a stopped or windmilling
+    prop, no turns, and the wind-adjusted range holds the current
+    heading and wind component all the way down.
+    """
+    for name, v in [("mass_kg", mass_kg), ("altitude_m", altitude_m),
+                    ("headwind_ms", headwind_ms)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if altitude_m < 0:
+        raise ValueError("altitude_m must be >= 0")
+    k = 1.0 / (math.pi * ASPECT_RATIO * OSWALD_E)
+    cl_best = math.sqrt(CD0 / k)
+    cd_best = 2.0 * CD0
+    glide_ratio = cl_best / cd_best
+    weight_n = mass_kg * G
+    speed_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * cl_best))
+    glide_angle_rad = math.atan(1.0 / glide_ratio)
+    sink_ms = speed_ms * math.sin(glide_angle_rad)
+    horizontal_ms = speed_ms * math.cos(glide_angle_rad)
+    time_s = altitude_m / sink_ms if sink_ms > 0 else 0.0
+    still_air_range_m = altitude_m * glide_ratio
+    ground_speed_ms = horizontal_ms - headwind_ms
+    # Signed on purpose: a headwind stronger than the glide horizontal
+    # speed means the model drifts backwards over the ground.
+    ground_range_m = ground_speed_ms * time_s
+    if altitude_m == 0:
+        verdict = "no altitude to trade, glide range is zero"
+    elif ground_speed_ms <= 0:
+        verdict = ("headwind matches or beats glide horizontal speed, "
+                   "it drifts backwards over the ground, turn downwind "
+                   "or land into wind short")
+    elif glide_ratio < 6:
+        verdict = "poor glide ratio, pick a landing spot close by"
+    elif glide_ratio < 9:
+        verdict = ("modest glide ratio, typical of a draggy biplane, "
+                   "plan the landing spot early")
+    else:
+        verdict = "good glide ratio for a biplane"
+    return {
+        "best_glide_kmh": round(speed_ms * 3.6, 1),
+        "max_glide_ratio": round(glide_ratio, 2),
+        "glide_sink_ms": round(sink_ms, 2),
+        "glide_time_s": round(time_s, 1),
+        "glide_range_still_air_m": round(still_air_range_m, 1),
+        "glide_range_ground_m": round(ground_range_m, 1),
+        "glide_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
             wind_ms=2.0, wind_dir_deg=0.0, gust_ms=1.0,
-            elevator_trim_deg=0.0, throttle=0.85):
+            elevator_trim_deg=0.0, throttle=0.85, glide_altitude_m=100.0):
     """wind_dir_deg: 0 = headwind, 180 = tailwind, 90 = crosswind.
     electronics_pos_cm: offset from ideal CG, positive = aft."""
     for name, v in [("bottles", bottles), ("bottle_kg", bottle_kg),
                     ("thrust_left_n", thrust_left_n), ("thrust_right_n", thrust_right_n),
                     ("electronics_kg", electronics_kg), ("wind_ms", wind_ms),
-                    ("gust_ms", gust_ms), ("throttle", throttle)]:
+                    ("gust_ms", gust_ms), ("throttle", throttle),
+                    ("glide_altitude_m", glide_altitude_m)]:
         if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) or v < 0:
             raise ValueError(f"{name} must be a finite number >= 0")
     throttle = min(throttle, 1.0)
@@ -102,6 +163,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         else:
             climb_gradient_verdict = ("very steep climb gradient for a model, "
                                       "typical of a light airframe with strong thrust")
+    # Engine-out glide from the chosen start altitude, same heading,
+    # so the current headwind component shortens the ground range.
+    glide = best_glide(mass, altitude_m=glide_altitude_m,
+                       headwind_ms=headwind)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -129,6 +194,8 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append("Climb rate is zero or negative at 1.3 x stall. It may lift off in ground effect and settle back.")
     elif climb_gradient_pct is not None and climb_gradient_pct < 5:
         warnings.append(f"Shallow climb gradient {climb_gradient_pct:.1f} percent. Obstacles at the end of the field are a real risk.")
+    if glide_altitude_m > 0 and glide["glide_range_ground_m"] <= 0:
+        warnings.append("Engine-out glide drifts backwards over the ground in this headwind. A landing spot ahead is out of reach on this heading.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -152,6 +219,14 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "climb_angle_deg": climb_angle_deg,
         "distance_to_clear_15m_m": clear_15m_m,
         "climb_gradient_verdict": climb_gradient_verdict,
+        "glide_altitude_m": glide_altitude_m,
+        "best_glide_kmh": glide["best_glide_kmh"],
+        "max_glide_ratio": glide["max_glide_ratio"],
+        "glide_sink_ms": glide["glide_sink_ms"],
+        "glide_time_s": glide["glide_time_s"],
+        "glide_range_still_air_m": glide["glide_range_still_air_m"],
+        "glide_range_ground_m": glide["glide_range_ground_m"],
+        "glide_verdict": glide["glide_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

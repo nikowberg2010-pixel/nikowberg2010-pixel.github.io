@@ -46,7 +46,8 @@ function aero(obj,spKmh,angDeg){
  // with speed squared, so this grows with speed cubed.
  const dragPowerW=drag*v,dragPowerHp=dragPowerW/745.7;
  const induced=inducedDrag(obj,cl,cd,q,A);
- return {v,q,A,L,cd,cl,lift,drag,Re,dragPowerW,dragPowerHp,inducedCd:induced.inducedCd,inducedDragN:induced.inducedDragN,inducedSharePct:induced.sharePct,inducedVerdict:induced.verdict};
+ const glide=glidePerformance(obj,cl,cd,v);
+ return {v,q,A,L,cd,cl,lift,drag,Re,dragPowerW,dragPowerHp,inducedCd:induced.inducedCd,inducedDragN:induced.inducedDragN,inducedSharePct:induced.sharePct,inducedVerdict:induced.verdict,glideRatio:glide.glideRatio,sinkRateMs:glide.sinkRateMs,sinkRateFpm:glide.sinkRateFpm,glideRangeKm:glide.glideRangeKm,glideVerdict:glide.verdict};
 }
 // Induced drag: the k Cl^2 part of Cd, the price of making lift. It
 // grows with lift squared, so it dominates at high angle. This page
@@ -60,6 +61,20 @@ function inducedDrag(obj,cl,cd,q,A){
  return {inducedCd:inducedCd,inducedDragN:q*A*inducedCd,sharePct:sharePct,verdict:verdict};
 }
 if(typeof window!=='undefined')window.__wtInducedDrag=inducedDrag;
+// Glide performance: if the engine quit at these settings, a steady
+// unpowered glide tilts down at an angle whose tangent is cd over cl,
+// so sink rate is speed times cd over sqrt(cl squared plus cd squared),
+// and range from 1,000 m up is 1,000 m times cl over cd. Assumes no
+// wind and holding this angle and speed, an educational estimate.
+// Bluff shapes and zero or negative lift report null, not a fake glide.
+function glidePerformance(obj,cl,cd,v){
+ if(obj!=='airfoil'&&obj!=='jet')return {glideRatio:null,sinkRateMs:null,sinkRateFpm:null,glideRangeKm:null,verdict:'no glide readout, this shape makes no lift in this model'};
+ if(!(cl>0)||!(cd>0)||!isFinite(v)||v<0)return {glideRatio:null,sinkRateMs:null,sinkRateFpm:null,glideRangeKm:null,verdict:'no glide at this angle, lift is zero or negative, raise the nose to glide'};
+ const sink=v*cd/Math.sqrt(cl*cl+cd*cd);
+ const verdict=sink<1?'sailplane like sink, altitude lasts a long time':sink<2.5?'typical small airplane glide, a few minutes per thousand metres':sink<5?'steep glide, altitude goes quickly':'very steep and fast glide, jet like, altitude goes in well under a minute per thousand metres';
+ return {glideRatio:cl/cd,sinkRateMs:sink,sinkRateFpm:sink*196.85,glideRangeKm:cl/cd,verdict:verdict};
+}
+if(typeof window!=='undefined')window.__wtGlide=glidePerformance;
 if(typeof window!=='undefined')window.__wtAero=aero;
 function dragPower(dragN,speedMs){const w=dragN*speedMs;return {watts:w,kw:w/1000,hp:w/745.7};}
 if(typeof window!=='undefined')window.__wtDragPower=dragPower;
@@ -235,7 +250,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Drag power required <strong>'+(ar.dragPowerW/1000).toFixed(2)+' kW ('+ar.dragPowerHp.toFixed(2)+' hp)</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+(ar.inducedSharePct!==null?'<br>Induced drag: <strong>'+fmtN(ar.inducedDragN)+' N, '+ar.inducedSharePct.toFixed(1)+'% of total drag</strong>, '+ar.inducedVerdict+'.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Drag power required = drag x speed, before engine and propeller losses, and it grows with speed cubed. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Drag power required <strong>'+(ar.dragPowerW/1000).toFixed(2)+' kW ('+ar.dragPowerHp.toFixed(2)+' hp)</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+(ar.inducedSharePct!==null?'<br>Induced drag: <strong>'+fmtN(ar.inducedDragN)+' N, '+ar.inducedSharePct.toFixed(1)+'% of total drag</strong>, '+ar.inducedVerdict+'.':'')+(ar.sinkRateMs!==null?'<br>Engine out glide at this angle and speed: sink rate <strong>'+ar.sinkRateMs.toFixed(1)+' m/s ('+fmtN(ar.sinkRateFpm)+' ft/min)</strong>, about <strong>'+ar.glideRangeKm.toFixed(1)+' km of glide from 1,000 m up</strong>, '+ar.glideVerdict+'. Steady glide, no wind, educational estimate.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Drag power required = drag x speed, before engine and propeller losses, and it grows with speed cubed. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }

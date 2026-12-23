@@ -11,9 +11,9 @@ const html = fs.readFileSync(path.join(__dirname, "rocket-builder.html"), "utf8"
 const start = html.indexOf("var NOSES");
 const end = html.indexOf("function fmtAlt");
 assert(start >= 0 && end > start, "could not find builder math in rocket-builder.html");
-const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict } =
+const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound } =
   eval(html.slice(start, end) +
-    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict })");
+    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound })");
 
 function preset(name) {
   const p = PRESETS.find((x) => x.name === name);
@@ -165,3 +165,42 @@ console.log("rocket-builder burnout state tests passed",
     balancedBurnoutKm: Number((balanced.burnoutAlt / 1000).toFixed(1)),
     balancedCoastKm: Number((balanced.coastGain / 1000).toFixed(1)),
     speedBurnoutMs: Math.round(speed.burnoutSpeed) });
+
+// Peak Mach prediction: speed of sound drops with altitude, so Mach
+// is not just top speed divided by 340.
+assert(speedOfSound(0) > 338 && speedOfSound(0) < 342, "sea level sound speed sane");
+assert(speedOfSound(11000) > 292 && speedOfSound(11000) < 298,
+  "sound speed at 11 km near 295 m/s, got " + speedOfSound(11000));
+assert(speedOfSound(5000) < speedOfSound(0), "colder air up high, slower sound");
+assert.strictEqual(speedOfSound(30000), speedOfSound(11000),
+  "approximation holds temperature flat above 11 km, as documented");
+for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+  const est = estimateFlight(preset(name));
+  assert(est.peakMach > 1, name + " goes supersonic in the estimate");
+  assert(est.machOneAlt !== null && est.machOneAlt > 0 &&
+    est.machOneAlt < est.peakMachAlt,
+    name + " crosses Mach 1 below its peak Mach altitude");
+  assert(est.peakMachAlt <= est.apogee, name + " peak Mach at or below apogee");
+}
+assert(balanced.peakMach > 1.9 && balanced.peakMach < 2.3,
+  "balanced peaks near Mach 2.1, got " + balanced.peakMach);
+assert(speed.peakMach > balanced.peakMach, "speed demon peaks at higher Mach");
+assert(heavy.peakMach < balanced.peakMach, "gentle heavy lifter peaks lower");
+// Heavy lifter burnout speed would be barely supersonic at sea level
+// sound speed, but up at burnout altitude it is clearly supersonic,
+// which is the altitude effect this readout exists to show.
+assert(heavy.burnoutSpeed / speedOfSound(0) < heavy.peakMach,
+  "altitude raises Mach for the same speed");
+// Little fuel stays subsonic and never crosses Mach 1.
+const lowFuelMach = estimateFlight(lowFuel);
+assert(lowFuelMach.peakMach < 1 && lowFuelMach.machOneAlt === null,
+  "low fuel build stays subsonic, got Mach " + lowFuelMach.peakMach);
+// A rocket that cannot lift off has no Mach number to report.
+assert.strictEqual(ionEst.peakMach, 0);
+assert.strictEqual(ionEst.machOneAlt, null);
+
+console.log("rocket-builder peak Mach tests passed",
+  { balancedMach: Number(balanced.peakMach.toFixed(2)),
+    balancedMachOneKm: Number((balanced.machOneAlt / 1000).toFixed(1)),
+    speedMach: Number(speed.peakMach.toFixed(2)),
+    heavyMach: Number(heavy.peakMach.toFixed(2)) });

@@ -163,3 +163,41 @@ def test_calorie_split_reconciles_for_cut_and_maintenance():
         assert cs['reconciles'] is True
         for key in ('protein_percent','carbs_percent','fat_percent'):
             assert 0<cs[key]<100
+
+def test_meal_split_template_reconciles_exactly():
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35,
+                 'meals':4,'training_days_per_week':5})
+    split=result['meal_split']
+    assert [m['template_share_percent'] for m in split['meals']]==[25,30,30,15]
+    # Protein stays even across meals while carbs and fat follow meal
+    # size, so the snack is smallest but still carries real protein.
+    proteins=[m['protein_g'] for m in split['meals']]
+    assert max(proteins)-min(proteins)<=1
+    assert split['meals'][3]['carbs_g']<split['meals'][1]['carbs_g']
+    assert split['meals'][3]['calories']<split['meals'][1]['calories']
+    # Every macro and the derived meal calories add up exactly.
+    assert split['totals']=={'protein_g':result['protein_g'],
+                             'carbs_g':result['carbs_g'],
+                             'fat_g':result['fat_g'],
+                             'calories':result['calories']}
+    assert split['reconciles'] is True
+    for m in split['meals']:
+        assert m['calories']==m['protein_g']*4+m['carbs_g']*4+m['fat_g']*9
+
+def test_meal_split_reconciles_for_every_meal_count():
+    for meals in range(1,9):
+        result=plan({'sex':'female','age':30,'weight_lb':140,'target_lb':130,
+                     'height_in':65,'activity':'moderate','meals':meals})
+        split=result['meal_split']
+        assert len(split['meals'])==meals
+        assert sum(m['template_share_percent'] for m in split['meals'])==100
+        assert sum(m['protein_g'] for m in split['meals'])==result['protein_g']
+        assert sum(m['carbs_g'] for m in split['meals'])==result['carbs_g']
+        assert sum(m['fat_g'] for m in split['meals'])==result['fat_g']
+        assert sum(m['calories'] for m in split['meals'])==result['calories']
+        assert split['reconciles'] is True
+    # One meal is the whole day, unchanged.
+    single=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'meals':1})['meal_split']['meals'][0]
+    assert single['calorie_share_percent']==100.0

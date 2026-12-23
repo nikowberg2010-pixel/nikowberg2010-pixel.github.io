@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 7.
+// Air Writing recognizer and pen tracking, version 9.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -650,6 +650,69 @@
         "for clear letters." };
   }
 
+
+  // Letter size consistency across a word (v9). Capital letters in
+  // one word should land at about the same height. When one letter
+  // comes out far smaller or far bigger than the rest, it is often
+  // the letter the recognizer misreads, or a sign that segmentation
+  // split one letter or merged two. Input is the segmentBoxes list
+  // from recognizeWord (or plain heights). Reports the median letter
+  // height, the height spread as a coefficient of variation, and
+  // the letter furthest from the median when it is under 55 percent
+  // or over 180 percent of it. Those cutoffs are a heuristic, not
+  // a measured accuracy score, and writing bigger on purpose for
+  // emphasis will trip it.
+  function letterSizeFit(boxes) {
+    var heights = (Array.isArray(boxes) ? boxes : []).map(function (b) {
+      if (typeof b === "number") return b;
+      if (!b) return NaN;
+      if (typeof b.h === "number") return b.h;
+      if (typeof b.maxY === "number" && typeof b.minY === "number")
+        return b.maxY - b.minY;
+      return NaN;
+    }).filter(function (h) { return isFinite(h) && h > 0; });
+    if (heights.length < 3)
+      return { letters: heights.length, medianHeight: null,
+        spreadCvPct: null, outlierLetter: null, outlierRatio: null,
+        verdict: "too few letters",
+        label: "Write at least 3 letters before letter sizes can be compared." };
+    var sorted = heights.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(sorted.length / 2);
+    var median = sorted.length % 2 ? sorted[mid]
+      : (sorted[mid - 1] + sorted[mid]) / 2;
+    var mean = heights.reduce(function (a, b) { return a + b; }, 0) / heights.length;
+    var sd = Math.sqrt(heights.reduce(function (a, h) {
+      return a + (h - mean) * (h - mean); }, 0) / heights.length);
+    var spreadCvPct = Math.round(sd / mean * 1000) / 10;
+    var outlierLetter = null, outlierRatio = null, worst = 0;
+    heights.forEach(function (h, i) {
+      var ratio = h / median;
+      var distance = Math.abs(Math.log(ratio));
+      if ((ratio <= 0.55 || ratio >= 1.8) && distance > worst) {
+        worst = distance; outlierLetter = i + 1;
+        outlierRatio = Math.round(ratio * 100) / 100;
+      }
+    });
+    var verdict = outlierLetter !== null ? "one letter stands out"
+      : spreadCvPct <= 18 ? "consistent sizes" : "uneven sizes";
+    var label = verdict === "consistent sizes"
+      ? "Letter sizes look consistent, height spread about " +
+        spreadCvPct + " percent across " + heights.length + " letters."
+      : verdict === "uneven sizes"
+        ? "Letter heights vary a lot, spread about " + spreadCvPct +
+          " percent. Keeping letters one size helps the recognizer. " +
+          "Heuristic, not an accuracy score."
+        : "Letter " + outlierLetter + " is about " +
+          Math.round(outlierRatio * 100) + " percent of the typical " +
+          "letter height in this word. Redraw it at the same size as " +
+          "the rest, it is the likeliest misread. Heuristic, not an " +
+          "accuracy score.";
+    return { letters: heights.length,
+      medianHeight: Math.round(median * 10) / 10,
+      spreadCvPct: spreadCvPct, outlierLetter: outlierLetter,
+      outlierRatio: outlierRatio, verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -973,11 +1036,12 @@
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters,
     suggestCompletions: suggestCompletions, writingPace: writingPace,
+    letterSizeFit: letterSizeFit,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 8
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 9
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

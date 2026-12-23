@@ -21,6 +21,9 @@ Features:
   with an even tip split, so it is clear who would subsidize whom if
   the tip were split evenly, plus who carries the largest share of
   the tip.
+- Tip before or after tax check: the tip charged here is figured on
+  the pre tax amount, and the app shows what the same percent on the
+  post tax total would add, split per person in exact cents.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -36,9 +39,15 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.5.0
+Version: 1.6.0
 
 Changelog:
+- 2026-12-23 (1.6.0): Added a tip before or after tax check. The tip
+  charged is figured on the pre tax amount (items minus discount), and
+  the same percent on the post tax total is shown beside it, with the
+  tip on tax difference split per person in proportion to subtotal in
+  exact cents. It shows in the results and the CSV export, and it never
+  changes what anyone owes.
 - 2026-12-23 (1.5.0): Added a tip fairness check. Each person's
   proportional tip share is compared with an even tip share in exact
   cents, with their share of the total tip, their effective tip percent
@@ -65,3 +74,4 @@ Dec 23 update: even split comparison showing what each person would pay split ev
 Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip.
 Dec 23 update: optional card surcharge percent, split proportionally in exact cents so the total still reconciles.
 Dec 23 update: tip fairness check comparing each proportional tip share with an even tip split, naming the largest tip payer.
+Dec 23 update: tip before or after tax check showing the tip on tax difference per person in exact cents.

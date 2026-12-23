@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 earth shadow check'
+VERSION='2026-12-23 orbital period estimate'
 # ISS amateur voice downlink. Used as the reference frequency for every
 # satellite unless the caller picks another, so the shift stays comparable.
 DEFAULT_DOWNLINK_MHZ=145.8
@@ -146,6 +146,27 @@ def horizon_footprint(alt_km):
     return {'horizon_central_angle_deg': round(math.degrees(central), 1),
             'horizon_footprint_radius_km': round(re * central),
             'visible_earth_fraction_pct': round(100 * (1 - math.cos(central)) / 2, 2)}
+
+def orbital_period_estimate(alt_km):
+    """Orbital period from altitude alone, assuming a circular orbit.
+
+    Kepler third law with Earth gravitational parameter 398600 km3/s2:
+    period is 2 pi sqrt(a cubed over mu), where a is Earth radius plus
+    altitude on the same spherical Earth model as the rest of this app.
+    Real orbits here are near circular, so the estimate is close, but
+    it is still an estimate from one altitude snapshot, not the exact
+    period in the TLE. Orbits per day uses a 1440 minute day. The
+    ground track shift uses the 1436 minute sidereal day, because
+    Earth rotates once relative to the stars in that time, which is
+    why each ISS orbit passes about 23 degrees farther west and the
+    same pass times do not repeat the next day.
+    """
+    if not math.isfinite(alt_km) or alt_km < 0:
+        raise ValueError('Altitude must be a finite number at or above zero.')
+    period_min = 2 * math.pi * math.sqrt((6371 + alt_km) ** 3 / 398600.4418) / 60
+    return {'orbital_period_min': round(period_min, 1),
+            'orbits_per_day': round(1440 / period_min, 2),
+            'ground_track_shift_deg_per_orbit': round(360 * period_min / 1436.07, 1)}
 
 def sun_direction_eci(dt):
     """Unit vector toward the Sun in Earth centred inertial coordinates.
@@ -250,6 +271,7 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     current.update(direction(current,obs_lat,obs_lon))
     current.update(doppler_estimate(downlink_mhz,range_rate_km_s(sat,now,obs_lat,obs_lon)))
     current.update(horizon_footprint(current['alt_km']))
+    current.update(orbital_period_estimate(current['alt_km']))
     current.update(eclipse_status(current,now))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
@@ -320,7 +342,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict]]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it']]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
  document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}

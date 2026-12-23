@@ -165,6 +165,14 @@
       var q = document.createElement("span"); q.textContent = " ?";
       suggestEl.appendChild(q);
     }
+    var sizeFit = AirWriting.letterSizeFit(preview.segmentBoxes);
+    if (sizeFit.verdict === "one letter stands out" ||
+        sizeFit.verdict === "uneven sizes") {
+      var sizeEl = document.createElement("div");
+      sizeEl.className = "aw2-muted";
+      sizeEl.textContent = sizeFit.label;
+      suggestEl.appendChild(sizeEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

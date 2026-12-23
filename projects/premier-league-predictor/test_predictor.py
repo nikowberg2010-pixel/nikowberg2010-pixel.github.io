@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 7
+    assert VERSION == 8
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -164,3 +164,37 @@ def test_home_advantage_sensitivity_neutral_venue():
         home_advantage_sensitivity('Manchester City', 'Arsenal')
     with pytest.raises(ValueError):
         home_advantage_sensitivity('Arsenal', ' arsenal ')
+
+
+def test_goal_timing_first_goal_split():
+    import math
+    from app import goal_timing
+    # Equal rates: first goal splits evenly, and the three first
+    # goal outcomes add to 100.
+    even = goal_timing(1.0, 1.0)
+    assert even['first_goal_home_pct'] == even['first_goal_away_pct']
+    assert round(even['first_goal_home_pct'] + even['first_goal_away_pct']
+                 + even['no_goal_pct'], 1) == 100.0
+    # No goal chance is exp(-total), goalless half is exp(-total/2).
+    assert abs(even['no_goal_pct'] - round(math.exp(-2.0) * 100, 1)) <= 0.1
+    assert abs(even['goalless_first_half_pct']
+               - round(math.exp(-1.0) * 100, 1)) <= 0.1
+    assert round(even['goalless_first_half_pct']
+                 + even['goal_in_first_half_pct'], 1) == 100.0
+    # A stronger home attack scores first more often, and a higher
+    # scoring match gets its first goal earlier on average.
+    strong = goal_timing(2.4, 0.8)
+    assert strong['first_goal_home_pct'] > strong['first_goal_away_pct']
+    assert strong['expected_first_goal_minute'] < even['expected_first_goal_minute']
+    assert goal_timing(0.4, 0.3)['expected_first_goal_minute'] > \
+        even['expected_first_goal_minute']
+    # Real prediction carries it, in range, with the label.
+    r = predict('Arsenal', 'Manchester United')['goal_timing']
+    assert 0 <= r['goalless_first_half_pct'] <= 100
+    assert r['first_goal_home_pct'] > r['first_goal_away_pct']
+    assert 1 <= r['expected_first_goal_minute'] <= 90
+    assert 'constant scoring rate' in r['label']
+    # Zero rates stay safe instead of dividing by zero.
+    zero = goal_timing(0.0, 0.0)
+    assert zero['no_goal_pct'] == 100.0
+    assert zero['expected_first_goal_minute'] is None

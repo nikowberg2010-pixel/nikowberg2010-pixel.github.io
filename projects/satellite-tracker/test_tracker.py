@@ -122,10 +122,14 @@ def test_track_carries_doppler(monkeypatch):
     assert result['current']['downlink_mhz']==145.8
     assert 'doppler_shift_khz' in result['current']
     assert result['passes']
-    p=result['passes'][0]
     # Synthetic sweep runs west to east, so it approaches then recedes
-    # and the Doppler sign flips across the pass.
-    assert p['doppler_start']['doppler_shift_khz']>0
+    # and the Doppler sign flips across a full pass. The first pass in
+    # the window can already be under way when the test runs, depending
+    # on the clock, so check a pass that starts at rise instead of
+    # assuming passes[0] is one.
+    full=[p for p in result['passes'] if p['doppler_start']['doppler_shift_khz']>0]
+    assert full, 'a full west to east pass should start approaching'
+    p=full[0]
     assert p['doppler_end']['doppler_shift_khz']<0
     assert abs(p['doppler_peak']['doppler_shift_khz'])<=abs(p['doppler_start']['doppler_shift_khz'])
 
@@ -222,3 +226,35 @@ def test_track_carries_eclipse_status(monkeypatch):
     assert result['passes']
     assert 'peak_eclipse' in result['passes'][0]
     assert isinstance(result['passes'][0]['peak_eclipse']['sunlit'],bool)
+
+def test_orbital_period_estimate_from_altitude():
+    import app, pytest
+    # ISS altitude: about 93 minutes per orbit, over 15 orbits a day,
+    # ground track shifting roughly 23 degrees west each orbit.
+    iss=app.orbital_period_estimate(420)
+    assert 92 < iss['orbital_period_min'] < 94
+    assert 15.3 < iss['orbits_per_day'] < 15.7
+    assert 22.5 < iss['ground_track_shift_deg_per_orbit'] < 24
+    # Higher is slower, always, which is Kepler third law.
+    assert app.orbital_period_estimate(850)['orbital_period_min']>iss['orbital_period_min']
+    assert app.orbital_period_estimate(850)['orbits_per_day']<iss['orbits_per_day']
+    # Geostationary altitude takes one sidereal day, so the ground
+    # track shift is a full turn and it hangs over one longitude.
+    geo=app.orbital_period_estimate(35786)
+    assert 1430 < geo['orbital_period_min'] < 1442
+    assert abs(geo['orbits_per_day']-1)<0.01
+    assert abs(geo['ground_track_shift_deg_per_orbit']-360)<1
+    # Even skimming the surface takes about 84 minutes. No orbit is
+    # faster than that around Earth, whatever the engine.
+    assert 83 < app.orbital_period_estimate(0)['orbital_period_min'] < 86
+    with pytest.raises(ValueError):
+        app.orbital_period_estimate(-10)
+
+def test_track_carries_orbital_period(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['orbital_period_min']==app.orbital_period_estimate(420)['orbital_period_min']
+    assert result['current']['orbits_per_day']>15
+    assert result['current']['ground_track_shift_deg_per_orbit']>20

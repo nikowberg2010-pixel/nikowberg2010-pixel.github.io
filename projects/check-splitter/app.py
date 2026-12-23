@@ -164,6 +164,28 @@ def split_bill(data):
               'Splitting the tip evenly instead would move the amounts '
               'shown as tip minus even tip from the bigger orders to the '
               'smaller ones.')}
+    # Tip on pre tax versus post tax amount. The tip charged here uses
+    # the pre tax base (items minus discount), which is the common
+    # convention, but card terminals often suggest tip percents on the
+    # post tax total, which quietly adds tip on the tax itself. This
+    # compares both bases at the chosen percent, before any round up,
+    # and splits the difference in proportion to subtotal in exact
+    # cents. Readout only, it never changes what anyone owes.
+    post_tax_tip=int(round((tip_base+tax)*tip_percent/100))
+    tip_on_tax=post_tax_tip-tip_before_rounding
+    tip_on_tax_share=allocate(tip_on_tax)
+    tip_tax_basis={
+      'pre_tax_base':money(tip_base),'post_tax_base':money(tip_base+tax),
+      'pre_tax_tip':money(tip_before_rounding),'post_tax_tip':money(post_tax_tip),
+      'tip_on_tax':money(tip_on_tax),
+      'per_person':[{'name':p,'extra_if_post_tax':money(tip_on_tax_share[p])}
+                    for p in people],
+      'note':('The tip charged here is figured on the pre tax amount. '
+              'Tipping the same percent on the post tax total would add '
+              'the tip on tax amount shown, split in proportion to what '
+              'each person ordered. Neither way is required, it is a '
+              'choice, but the difference should be a choice and not a '
+              'surprise from the card terminal.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -185,6 +207,7 @@ def split_bill(data):
          'itemized_minus_even':money(owed[p]-(total//len(people)+(1 if i<total%len(people) else 0)))}
         for i,p in enumerate(people)],
       'receipt_sanity_check':sanity,'tip_fairness':tip_fairness,
+      'tip_tax_basis':tip_tax_basis,
       'payments':payments}
 
 @app.get('/')
@@ -203,6 +226,12 @@ def export():
         w.writerow([]); w.writerow(['tip_fairness_person','tip','even_tip_share','tip_minus_even_tip','share_of_tip_percent'])
         for p in result['tip_fairness']['per_person']:
             w.writerow([p['name'],p['tip'],p['even_tip_share'],p['tip_minus_even_tip'],p['share_of_tip_percent']])
+    if result.get('tip_tax_basis'):
+        tb=result['tip_tax_basis']
+        w.writerow([]); w.writerow(['tip_basis','pre_tax_tip','post_tax_tip','tip_on_tax'])
+        w.writerow(['amount',tb['pre_tax_tip'],tb['post_tax_tip'],tb['tip_on_tax']])
+        w.writerow(['tip_on_tax_person','extra_if_post_tax'])
+        for p in tb['per_person']: w.writerow([p['name'],p['extra_if_post_tax']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -229,7 +258,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -268,6 +297,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('sanity').innerHTML=(sc&&!sc.ok)?'<h3>Receipt check</h3>'+[sc.receipt_subtotal,sc.receipt_total].filter(c=>c&&!c.matches).map(c=>`<p>${c.note}</p>`).join('')+sc.warnings.map(w=>`<p>${w}</p>`).join(''):(sc&&(sc.receipt_subtotal||sc.receipt_total)?'<p>Receipt check: the printed totals match the entered items.</p>':'');
  const tf=result.tip_fairness;
  $('tipFairness').innerHTML=tf&&result.summary.tip>0?`<h3>Tip fairness</h3><p>Largest share of the tip: <b>${tf.largest_tip_payer}</b> at ${tf.largest_tip_share_percent}% of the $${result.summary.tip.toFixed(2)} tip.</p>`+tf.per_person.map(p=>`<p>${p.name}: tip $${p.tip.toFixed(2)} (${p.share_of_tip_percent}% of the tip), versus $${p.even_tip_share.toFixed(2)} if the tip were split evenly (${p.tip_minus_even_tip>=0?'+':''}$${p.tip_minus_even_tip.toFixed(2)}).</p>`).join('')+`<p class="muted">${tf.note}</p>`:'';
+ const tb=result.tip_tax_basis;
+ $('tipTaxBasis').innerHTML=tb&&result.summary.tax>0&&result.summary.tip>0?`<h3>Tip before or after tax?</h3><p>The tip here is figured on the pre tax amount ($${tb.pre_tax_base.toFixed(2)}), giving $${tb.pre_tax_tip.toFixed(2)}. The same percent on the post tax total ($${tb.post_tax_base.toFixed(2)}) would be $${tb.post_tax_tip.toFixed(2)}, which adds <b>$${tb.tip_on_tax.toFixed(2)} of tip on the tax itself</b>: ${tb.per_person.map(p=>`${p.name} +$${p.extra_if_post_tax.toFixed(2)}`).join(', ')}.</p><p class="muted">${tb.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

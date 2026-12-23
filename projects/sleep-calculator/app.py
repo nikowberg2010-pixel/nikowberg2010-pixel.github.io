@@ -236,6 +236,60 @@ def _wake_regularity(recent):
             'latest_wake_time':_fmt_minutes(latest),
             'verdict':verdict,'note':note}
 
+def _sleep_efficiency(recent):
+    """Share of time in bed actually spent asleep, from timed log rows.
+
+    Time in bed comes from the logged bed and wake times, and the hours
+    field is taken as time asleep, so efficiency is asleep divided by
+    time in bed. The average is weighted by totals, not a plain mean of
+    nightly percents, so a short night cannot skew it as much. A row
+    where hours asleep exceed time in bed cannot be right as entered
+    (a nap folded into the hours is the usual cause), so those rows are
+    excluded and counted instead of quietly capped. About 85 percent is
+    a commonly cited general mark. This is a planning summary from your
+    own log, not a medical measure, and it says nothing about why awake
+    time in bed happened.
+    """
+    usable=[]; inconsistent=0; untimed=0
+    for r in recent:
+        if not r.get('bedtime') or not r.get('wake_time'):
+            untimed+=1; continue
+        _midpoint,time_in_bed=_midpoint_minutes(r['bedtime'],r['wake_time'])
+        if r['hours']>time_in_bed+0.01:
+            inconsistent+=1; continue
+        usable.append((r['hours'],time_in_bed))
+    base={'timed_nights':len(usable),'nights_without_times':untimed,
+          'inconsistent_nights':inconsistent}
+    if len(usable)<3:
+        return {**base,'efficiency_percent':None,'avg_time_in_bed_hours':None,
+                'avg_hours_asleep':None,'avg_awake_in_bed_minutes':None,
+                'verdict':None,
+                'note':'Log bed and wake times plus hours asleep for at '
+                       'least 3 nights to estimate sleep efficiency.'}
+    asleep=sum(a for a,_t in usable); in_bed=sum(t for _a,t in usable)
+    efficiency=round(100*asleep/in_bed,1)
+    awake_minutes=round(60*(in_bed-asleep)/len(usable))
+    if efficiency>=85:
+        verdict='At or above the commonly cited 85 percent mark'
+    elif efficiency>=75:
+        verdict='Below the commonly cited 85 percent mark'
+    else:
+        verdict='Well below the commonly cited 85 percent mark'
+    note=(f'Of about {round(in_bed/len(usable),2)} hours in bed a night, '
+          f'about {round(asleep/len(usable),2)} were asleep, leaving '
+          f'roughly {awake_minutes} minutes awake in bed. That assumes '
+          'the logged hours are time asleep, not time in bed. Planning '
+          'summary only, not a medical measure.')
+    if inconsistent:
+        note+=(f' {inconsistent} night(s) were left out because hours '
+               'asleep were more than the time between bed and wake '
+               'times, which usually means a nap was folded in.')
+    return {**base,'efficiency_percent':efficiency,
+            'avg_time_in_bed_hours':round(in_bed/len(usable),2),
+            'avg_hours_asleep':round(asleep/len(usable),2),
+            'avg_awake_in_bed_minutes':awake_minutes,
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -267,6 +321,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
                 'rested':_rested_summary([]),'weekday_weekend':_weekday_weekend([]),
                 'social_jetlag':_social_jetlag([]),'wake_regularity':_wake_regularity([]),
+                'sleep_efficiency':_sleep_efficiency([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -285,6 +340,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
       'rested':_rested_summary(recent),'weekday_weekend':_weekday_weekend(recent),
       'social_jetlag':_social_jetlag(recent),'wake_regularity':_wake_regularity(recent),
+      'sleep_efficiency':_sleep_efficiency(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -356,6 +412,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.rested&&a.rested.rated_nights?`<p>Rested scores: average <b>${a.rested.average_rested} of 5</b> over ${a.rested.rated_nights} rated nights.${a.rested.hours_difference!==null?` Nights rated 4 or 5 averaged <b>${a.rested.avg_hours_rested_well} hours</b>, nights rated 1 or 2 averaged <b>${a.rested.avg_hours_rested_poorly} hours</b>.`:''}</p><p class="muted">${a.rested.note}</p>`:''}
  ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b>.</p><p class="muted">${a.social_jetlag.note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
  ${a.wake_regularity&&a.wake_regularity.stdev_minutes!==null?`<p>Wake time regularity: <b>${a.wake_regularity.verdict}</b>. Typical wake up <b>${a.wake_regularity.typical_wake_time}</b>, typical swing about <b>${Math.round(a.wake_regularity.stdev_minutes)} minutes</b>, earliest ${a.wake_regularity.earliest_wake_time} to latest ${a.wake_regularity.latest_wake_time} (${a.wake_regularity.spread_minutes} minute spread over ${a.wake_regularity.timed_nights} timed nights).</p><p class="muted">${a.wake_regularity.note}</p>`:`<p class="muted">${a.wake_regularity?a.wake_regularity.note:''}</p>`}
+ ${a.sleep_efficiency&&a.sleep_efficiency.efficiency_percent!==null?`<p>Sleep efficiency: <b>${a.sleep_efficiency.efficiency_percent}%</b> of time in bed asleep (${a.sleep_efficiency.avg_hours_asleep} of ${a.sleep_efficiency.avg_time_in_bed_hours} hours, about ${a.sleep_efficiency.avg_awake_in_bed_minutes} minutes awake in bed a night over ${a.sleep_efficiency.timed_nights} timed nights). ${a.sleep_efficiency.verdict}.</p><p class="muted">${a.sleep_efficiency.note}</p>`:`<p class="muted">${a.sleep_efficiency?a.sleep_efficiency.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

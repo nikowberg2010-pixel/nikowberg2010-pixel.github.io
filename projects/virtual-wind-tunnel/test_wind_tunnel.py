@@ -155,3 +155,53 @@ def test_induced_drag_share():
     c=app.test_client()
     api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
     assert api['induced_drag_share_pct']==r['induced_drag_share_pct']
+
+def test_glide_sink_rate_and_range():
+    import math
+    from app import glide_performance, simulate
+    # Airfoil at 180 km/h (50 m/s), 6 degrees: cl about 0.66, cd about
+    # 0.0315, so lift to drag is about 21 and sink is about 2.4 m/s.
+    r=simulate('airfoil',180,6)
+    expected_sink=r['speed_ms']*r['cd']/math.sqrt(r['cl']**2+r['cd']**2)
+    assert abs(r['sink_rate_ms']-expected_sink)<0.05
+    assert 2.0 < r['sink_rate_ms'] < 2.8
+    assert abs(r['sink_rate_fpm']-r['sink_rate_ms']*196.85)<3
+    # Range from 1000 m up is 1000 m times lift to drag, in km that is
+    # just the glide ratio itself.
+    assert abs(r['glide_range_km_from_1000m']-r['lift_drag_ratio'])<0.2
+    assert 'small airplane' in r['glide_verdict']
+    # Sink is lowest near the best glide angle at the same speed, and
+    # worse both flatter (little lift) and steeper (more induced drag).
+    best=simulate('airfoil',180,4.5)
+    assert best['sink_rate_ms']<r['sink_rate_ms']
+    assert best['sink_rate_ms']<simulate('airfoil',180,1)['sink_rate_ms']
+    assert best['sink_rate_ms']<simulate('airfoil',180,12)['sink_rate_ms']
+    assert best['glide_range_km_from_1000m']>r['glide_range_km_from_1000m']
+    # Same angle faster means proportionally faster sink, same range:
+    # glide ratio depends on coefficients, not speed, in this model.
+    fast=simulate('airfoil',360,6)
+    assert abs(fast['sink_rate_ms']-2*r['sink_rate_ms'])<0.1
+    assert abs(fast['glide_range_km_from_1000m']-r['glide_range_km_from_1000m'])<0.2
+    # A jet at speed glides steep and fast.
+    jet=simulate('jet',500,8)
+    assert jet['sink_rate_ms']>5 and 'very steep' in jet['glide_verdict']
+    # Non lifting shapes and zero or negative lift honestly report none.
+    for shape in ('sphere','box','cylinder','car'):
+        out=simulate(shape,180,10)
+        assert out['sink_rate_ms'] is None and out['glide_range_km_from_1000m'] is None
+    for angle in (0,-6):
+        out=simulate('airfoil',180,angle)
+        assert out['sink_rate_ms'] is None and 'no glide' in out['glide_verdict']
+    # Non finite or negative speed input is rejected, not nan output.
+    import pytest
+    with pytest.raises(ValueError):
+        glide_performance('airfoil',float('nan'),0.03,50)
+    with pytest.raises(ValueError):
+        glide_performance('airfoil',0.66,0.03,float('inf'))
+    with pytest.raises(ValueError):
+        glide_performance('airfoil',0.66,0.03,-10)
+    # API carries it too.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['sink_rate_ms']==r['sink_rate_ms']
+    assert 'glide' in api['note'].lower()

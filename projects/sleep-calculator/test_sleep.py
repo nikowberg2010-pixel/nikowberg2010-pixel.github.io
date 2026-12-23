@@ -172,3 +172,45 @@ def test_nap_window_bedtime_mode_and_adult():
     assert adult['nap_window']['suggested_start']=='1:00 PM'
     assert adult['nap_window']['latest_end']=='5:15 PM'
     assert all(o['fits_window'] for o in adult['nap_window']['options'])
+
+def test_sleep_efficiency_from_time_in_bed():
+    from app import analyze_log
+    # 11 PM to 7 AM is 8 hours in bed, 7.2 asleep is 90 percent, with
+    # about 48 minutes awake in bed.
+    rows=[{'date':f'2026-12-{d:02d}','hours':7.2,'rested':4,
+           'bedtime':'23:00','wake_time':'07:00'} for d in (14,15,16)]
+    eff=analyze_log(rows)['sleep_efficiency']
+    assert eff['timed_nights']==3 and eff['inconsistent_nights']==0
+    assert eff['efficiency_percent']==90.0
+    assert eff['avg_time_in_bed_hours']==8.0 and eff['avg_hours_asleep']==7.2
+    assert eff['avg_awake_in_bed_minutes']==48
+    assert '85 percent' in eff['verdict']
+    # Weighted by totals: 6 of 8 hours plus 9 of 10 plus 7.2 of 8 is
+    # 22.2 of 26 hours, about 85.4 percent, not the plain mean of
+    # 75, 90 and 90.
+    mixed=analyze_log([
+        {'date':'2026-12-14','hours':6,'bedtime':'23:00','wake_time':'07:00'},
+        {'date':'2026-12-15','hours':9,'bedtime':'22:00','wake_time':'08:00'},
+        {'date':'2026-12-16','hours':7.2,'bedtime':'23:00','wake_time':'07:00'},
+    ])['sleep_efficiency']
+    assert mixed['efficiency_percent']==85.4
+
+def test_sleep_efficiency_inconsistent_and_too_few():
+    from app import analyze_log
+    # Hours asleep cannot exceed time in bed. That row is excluded and
+    # counted, and with only two usable nights there is no verdict yet.
+    rows=[{'date':'2026-12-14','hours':7.2,'bedtime':'23:00','wake_time':'07:00'},
+          {'date':'2026-12-15','hours':7.2,'bedtime':'23:00','wake_time':'07:00'},
+          {'date':'2026-12-16','hours':9.5,'bedtime':'23:00','wake_time':'07:00'},
+          {'date':'2026-12-17','hours':8}]
+    eff=analyze_log(rows)['sleep_efficiency']
+    assert eff['timed_nights']==2 and eff['inconsistent_nights']==1
+    assert eff['nights_without_times']==1
+    assert eff['efficiency_percent'] is None and eff['verdict'] is None
+    # Low efficiency gets the plain below the mark verdict.
+    low=analyze_log([{'date':f'2026-12-{d:02d}','hours':6.4,
+                      'bedtime':'22:00','wake_time':'06:00'}
+                     for d in (14,15,16)])['sleep_efficiency']
+    assert low['efficiency_percent']==80.0
+    assert low['verdict'].startswith('Below')
+    assert analyze_log([])['sleep_efficiency']['efficiency_percent'] is None

@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 18
+VERSION = 19
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -551,6 +551,103 @@ def pass_length_distribution(events):
             "note": "Length is the straight line from release to "
                     "reception, the same length pass_metrics "
                     "reports. Only completed passes count."}
+
+
+def pass_direction_split(events, attacking_sign_by_team=None):
+    """Which way completed passes travel: along x or sideways (v19).
+
+    Every completed pass with positions is classed by its net ball
+    movement from release to reception. When the x movement is at
+    least the y movement, the pass counts as toward high x or toward
+    low x by the sign of the x change. When the y movement is
+    larger, it counts as sideways. A pass with no net movement is
+    counted separately as no_net_movement, never forced into a
+    direction. Counts and shares of completed passes with positions
+    are reported overall and per team. Only completed passes count,
+    so an interception or an unknown outcome does not shape a
+    team's direction split.
+
+    Toward high x is not called forward, because attacking
+    direction is not known from a clip by default and forward
+    depends on which goal a team attacks. When the caller knows,
+    pass attacking_sign_by_team like {0: 1, 1: -1} and forward and
+    backward counts and shares are filled in per team and overall.
+    Without signs, forward and backward stay None, stated as
+    unknown rather than guessed. Sideways is the same either way.
+    """
+    signs = attacking_sign_by_team or {}
+    direction_known = all(signs.get(t) in (1, -1) for t in (0, 1))
+    keys = ("toward_high_x", "toward_low_x", "sideways")
+    teams = {t: {"team": t, "completed": 0, "no_net_movement": 0,
+                 **{k: 0 for k in keys}} for t in (0, 1)}
+    total = {"completed": 0, "no_net_movement": 0, **{k: 0 for k in keys}}
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2 or len(balls[0]) < 2 or len(balls[-1]) < 2:
+            continue
+        dx = balls[-1][0] - balls[0][0]
+        dy = balls[-1][1] - balls[0][1]
+        if dx == 0 and dy == 0:
+            label = "no_net_movement"
+        elif abs(dy) > abs(dx):
+            label = "sideways"
+        elif dx > 0:
+            label = "toward_high_x"
+        else:
+            label = "toward_low_x"
+        total["completed"] += 1
+        total[label] += 1
+        team = ev.get("from_team")
+        if team in teams:
+            teams[team]["completed"] += 1
+            teams[team][label] += 1
+    def share(part, whole):
+        return round(100 * part / whole, 1) if whole else None
+    def row(counts, team=None):
+        out = {"completed": counts["completed"],
+               "no_net_movement": counts["no_net_movement"]}
+        for k in keys:
+            out[k] = counts[k]
+            out[k + "_share_pct"] = share(counts[k], counts["completed"])
+        if direction_known and team is not None:
+            forward_key = "toward_high_x" if signs[team] == 1 else "toward_low_x"
+            backward_key = "toward_low_x" if signs[team] == 1 else "toward_high_x"
+            out["forward"] = counts[forward_key]
+            out["backward"] = counts[backward_key]
+        elif direction_known:
+            out["forward"] = sum(
+                teams[t]["toward_high_x" if signs[t] == 1 else "toward_low_x"]
+                for t in (0, 1))
+            out["backward"] = sum(
+                teams[t]["toward_low_x" if signs[t] == 1 else "toward_high_x"]
+                for t in (0, 1))
+        else:
+            out["forward"] = None
+            out["backward"] = None
+        # Overall forward shares use completed passes with a known
+        # team as the denominator, because a completed pass with an
+        # unknown team cannot be classed forward or backward.
+        denom = counts["completed"] if team is not None else sum(
+            teams[t]["completed"] for t in (0, 1))
+        out["forward_share_pct"] = (share(out["forward"], denom)
+                                    if out["forward"] is not None else None)
+        out["backward_share_pct"] = (share(out["backward"], denom)
+                                     if out["backward"] is not None else None)
+        return out
+    result = {"direction_known": direction_known,
+              "completed_with_positions": total["completed"]}
+    result.update(row(total))
+    result.pop("completed")
+    result["teams"] = [{"team": t, **row(teams[t], team=t)} for t in (0, 1)]
+    result["note"] = ("Forward and backward are toward each team's "
+                      "attacking end." if direction_known else
+                      "Attacking direction is not known, so passes "
+                      "are reported as toward high x, toward low x, "
+                      "or sideways, and forward and backward stay "
+                      "unknown instead of being guessed.")
+    return result
 
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
@@ -1478,7 +1575,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_thirds": pass_thirds(passes["events"]),
             "progressive_passes": progressive_passes(passes["events"]),
             "switch_of_play_passes": switch_of_play_passes(passes["events"]),
-            "pass_length_distribution": pass_length_distribution(passes["events"])}
+            "pass_length_distribution": pass_length_distribution(passes["events"]),
+            "pass_direction_split": pass_direction_split(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -1761,6 +1859,17 @@ def export():
                              teams[0] if len(teams) > 0 else "",
                              teams[1] if len(teams) > 1 else "",
                              dist.get("longest_m", "")])
+    split = result.get("pass_direction_split") or {}
+    if split:
+        writer.writerow([]); writer.writerow(["pass_direction_split", "team", "completed", "toward_high_x", "toward_low_x", "sideways", "toward_high_x_share_pct", "toward_low_x_share_pct", "sideways_share_pct", "forward", "backward", "forward_share_pct", "backward_share_pct", "no_net_movement", "direction_known"])
+        for q in split.get("teams", []):
+            writer.writerow(["pass_direction_split", q.get("team", ""), q.get("completed", ""),
+                             q.get("toward_high_x", ""), q.get("toward_low_x", ""),
+                             q.get("sideways", ""), q.get("toward_high_x_share_pct", ""),
+                             q.get("toward_low_x_share_pct", ""), q.get("sideways_share_pct", ""),
+                             q.get("forward", ""), q.get("backward", ""),
+                             q.get("forward_share_pct", ""), q.get("backward_share_pct", ""),
+                             q.get("no_net_movement", ""), split.get("direction_known", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

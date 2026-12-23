@@ -12,7 +12,9 @@ typical wake up time, typical swing in minutes, and the earliest to
 latest spread, using circular clock handling so times either side of
 midnight compare correctly. The plan also suggests a nap window from
 the recommended wake and bed times, with latest start times for a
-short 20 minute nap and a full 90 minute cycle nap. Planning summary
+short 20 minute nap and a full 90 minute cycle nap. With bed and wake
+times logged it also estimates sleep efficiency, the share of time in
+bed spent asleep, with average minutes awake in bed. Planning summary
 only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
@@ -21,9 +23,16 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.5.0
+Version: 1.6.0
 
 Changelog:
+- 2026-12-23 (1.6.0): Sleep log now estimates sleep efficiency from
+  timed nights: hours asleep divided by time in bed from the logged bed
+  and wake times, weighted by totals, with average minutes awake in bed
+  and a verdict against the commonly cited 85 percent mark. Nights
+  where hours asleep exceed time in bed are excluded and counted.
+  Needs at least 3 usable timed nights. Planning summary only, not a
+  medical measure.
 - 2026-12-23 (1.5.0): Added a nap timing suggestion to the plan. The
   window opens about 6 hours after the recommended wake time and a nap
   should end at least 6 hours before the recommended bedtime, with
@@ -51,3 +60,4 @@ Dec 23 update: weekday against weekend night comparison in the sleep log. Planni
 Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure.
 Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure.
 Dec 23 update: nap timing suggestion with a window from the recommended wake and bed times and latest start times for short and full cycle naps. Planning summary only, not medical advice.
+Dec 23 update: sleep efficiency estimate from timed log nights, share of time in bed asleep with minutes awake in bed. Planning summary only, not a medical measure.

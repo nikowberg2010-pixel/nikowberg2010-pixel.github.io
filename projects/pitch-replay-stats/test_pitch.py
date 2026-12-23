@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 18
+    assert result["version"] == 19
     assert result["switch_of_play_passes"]["switches"] == 0
     # The one synthetic completed pass travels 20 m, so it lands in
     # the long bucket at 100 percent of the distribution.
@@ -49,6 +49,12 @@ def test_build_result_carries_pass_metrics():
     assert result["pass_metrics"]["completed"] == 1
     assert result["pass_metrics"]["completion_pct"] == 100.0
     assert result["progressive_passes"]["progressive"] == 1
+    # That same synthetic pass moves 20 m toward high x with no
+    # sideways movement, and forward stays unknown because
+    # attacking direction was not supplied.
+    split = result["pass_direction_split"]
+    assert split["toward_high_x"] == 1 and split["toward_high_x_share_pct"] == 100.0
+    assert split["sideways"] == 0 and split["forward"] is None
 
 def test_library_summary_trend_needs_two_games():
     def game(created, dist, comp):
@@ -199,3 +205,68 @@ def test_pass_length_distribution_empty_and_missing_path():
     out = pass_length_distribution([diag, {"outcome": "completed", "path": []}])
     assert out["completed_with_positions"] == 1 and out["longest_m"] == 5.0
     assert out["buckets"][0]["count"] == 1
+
+def test_pass_direction_split_classes_by_dominant_movement():
+    from app import pass_direction_split
+    def ev(x0, y0, x1, y1, team=0, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [x0, y0]}, {"ball": [x1, y1]}]}
+    out = pass_direction_split([
+        ev(10, 34, 30, 36), ev(30, 34, 12, 30),
+        ev(50, 10, 53, 40, team=1), ev(50, 58, 40, 48, team=1),
+        ev(10, 10, 90, 10, outcome="intercepted"),
+        ev(10, 10, 10, 60, outcome="unknown")])
+    # 20 m along x beats 2 m across, 18 m back beats 4 m across,
+    # 30 m across beats 3 m along x, and equal 10 m movements count
+    # as along x, not sideways. The interception and the unknown
+    # outcome never count. Attacking direction is not supplied, so
+    # forward and backward stay unknown instead of being guessed.
+    assert out["completed_with_positions"] == 4
+    assert out["toward_high_x"] == 1 and out["toward_low_x"] == 2
+    assert out["sideways"] == 1 and out["sideways_share_pct"] == 25.0
+    assert out["direction_known"] is False
+    assert out["forward"] is None and out["backward"] is None
+    assert out["forward_share_pct"] is None
+    assert "unknown instead of being guessed" in out["note"]
+    assert out["teams"][0]["toward_high_x_share_pct"] == 50.0
+    assert out["teams"][1]["sideways"] == 1
+    assert out["teams"][1]["toward_low_x_share_pct"] == 50.0
+
+def test_pass_direction_split_forward_only_when_direction_known():
+    from app import pass_direction_split
+    def ev(x0, x1, team):
+        return {"outcome": "completed", "from_team": team,
+                "path": [{"ball": [x0, 34]}, {"ball": [x1, 34]}]}
+    # Team 0 attacks high x, team 1 attacks low x, so a pass toward
+    # low x is forward for team 1 and backward for team 0.
+    out = pass_direction_split(
+        [ev(10, 30, 0), ev(30, 10, 0), ev(90, 70, 1), ev(70, 90, 1)],
+        attacking_sign_by_team={0: 1, 1: -1})
+    assert out["direction_known"] is True
+    assert out["forward"] == 2 and out["backward"] == 2
+    assert out["forward_share_pct"] == 50.0
+    assert out["teams"][0]["forward"] == 1 and out["teams"][0]["backward"] == 1
+    assert out["teams"][1]["forward"] == 1 and out["teams"][1]["backward"] == 1
+    assert out["teams"][1]["toward_low_x"] == 1
+
+def test_pass_direction_split_empty_unknown_team_and_no_movement():
+    from app import pass_direction_split
+    out = pass_direction_split([])
+    assert out["completed_with_positions"] == 0
+    assert out["toward_high_x_share_pct"] is None
+    assert out["sideways_share_pct"] is None and out["forward"] is None
+    # A completed pass with an unknown team counts overall but for
+    # neither team, a pass with no net movement is counted on its
+    # own instead of being forced into a direction, and a completed
+    # pass with no ball path is skipped, not crashed on.
+    out = pass_direction_split([
+        {"outcome": "completed", "from_team": None,
+         "path": [{"ball": [10, 34]}, {"ball": [30, 34]}]},
+        {"outcome": "completed", "from_team": 0,
+         "path": [{"ball": [50, 34]}, {"ball": [50, 34]}]},
+        {"outcome": "completed", "from_team": 0, "path": []}])
+    assert out["completed_with_positions"] == 2
+    assert out["toward_high_x"] == 1 and out["no_net_movement"] == 1
+    assert out["teams"][0]["completed"] == 1
+    assert out["teams"][0]["no_net_movement"] == 1
+    assert out["teams"][1]["completed"] == 0
