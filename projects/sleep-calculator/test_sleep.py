@@ -376,3 +376,73 @@ def test_duration_distribution_verdict_and_too_few():
     assert few['bands']==[] and few['verdict'] is None
     assert 'at least 5 nights' in few['note']
     assert analyze_log([],target_hours=9)['duration_distribution']['nights']==0
+
+def test_social_jetlag_shift_breakdown_bedtime_vs_wake():
+    from app import analyze_log
+    # Weekday nights 10 PM to 6 AM, weekend nights midnight to
+    # 9 AM. Bedtime moves 120 minutes later and wake time 180
+    # minutes later, so each contributes half of itself, 60 and
+    # 90 minutes, to the 150 minute midpoint shift, and time in
+    # bed grows by the 60 minute gap between the two shifts.
+    rows=[{'date':f'2026-12-{d}','hours':8,'bedtime':'22:00','wake_time':'06:00'}
+          for d in (21,22,23,24)]
+    rows+=[{'date':f'2026-12-{d}','hours':9,'bedtime':'00:00','wake_time':'09:00'}
+           for d in (25,26)]
+    sj=analyze_log(rows,target_hours=9,window=7)['social_jetlag']
+    assert sj['midpoint_shift_minutes']==150.0
+    assert sj['weekday_bedtime']=='10:00 PM' and sj['weekend_bedtime']=='12:00 AM'
+    assert sj['weekday_wake_time']=='6:00 AM' and sj['weekend_wake_time']=='9:00 AM'
+    assert sj['bedtime_shift_minutes']==120.0 and sj['wake_shift_minutes']==180.0
+    assert sj['bedtime_contribution_minutes']==60.0
+    assert sj['wake_contribution_minutes']==90.0
+    assert (sj['bedtime_contribution_minutes']
+            +sj['wake_contribution_minutes'])==sj['midpoint_shift_minutes']
+    assert sj['weekday_time_in_bed_hours']==8.0
+    assert sj['weekend_time_in_bed_hours']==9.0
+    assert sj['time_in_bed_difference_minutes']==60.0
+    assert sj['shift_driver']=='Bedtime and wake time both move later together'
+    assert 'not proven time asleep' in sj['driver_note']
+    assert 'not a medical measure' in sj['driver_note']
+    # Only bedtime moves: midnight instead of 10 PM, same 6 AM
+    # wake time, so the whole 60 minute midpoint shift comes from
+    # bedtime and time in bed shrinks by 2 hours.
+    bed_only=[{'date':f'2026-12-{d}','hours':8,'bedtime':'22:00','wake_time':'06:00'}
+              for d in (21,22)]
+    bed_only+=[{'date':f'2026-12-{d}','hours':6,'bedtime':'00:00','wake_time':'06:00'}
+               for d in (25,26)]
+    sj=analyze_log(bed_only,target_hours=9,window=7)['social_jetlag']
+    assert sj['bedtime_shift_minutes']==120.0 and sj['wake_shift_minutes']==0.0
+    assert sj['midpoint_shift_minutes']==60.0
+    assert sj['time_in_bed_difference_minutes']==-120.0
+    assert sj['shift_driver']=='Mostly the later weekend bedtime'
+
+def test_social_jetlag_breakdown_midnight_wrap_and_too_few():
+    from app import analyze_log
+    # Weekday bedtimes straddle midnight, 11:50 PM and 12:10 AM,
+    # averaging near midnight on the circle, not near noon.
+    # Weekend bedtime is an hour earlier and wake time 40 minutes
+    # later, so the halves pull in opposite directions and the
+    # midpoint barely moves while time in bed grows.
+    rows=[{'date':'2026-12-21','hours':6.33,'bedtime':'23:50','wake_time':'06:10'},
+          {'date':'2026-12-22','hours':6.33,'bedtime':'00:10','wake_time':'06:30'},
+          {'date':'2026-12-25','hours':8,'bedtime':'23:00','wake_time':'07:00'},
+          {'date':'2026-12-26','hours':8,'bedtime':'23:00','wake_time':'07:00'}]
+    sj=analyze_log(rows,target_hours=9,window=7)['social_jetlag']
+    assert sj['weekday_bedtime']=='12:00 AM' and sj['weekend_bedtime']=='11:00 PM'
+    assert sj['bedtime_shift_minutes']==-60.0 and sj['wake_shift_minutes']==40.0
+    assert sj['midpoint_shift_minutes']==-10.0
+    assert sj['shift_driver']=='Bedtime and wake time pull in opposite directions'
+    assert sj['time_in_bed_difference_minutes']==100.0
+    # An earlier weekend clock reads as negative shifts throughout.
+    earlier=[{'date':f'2026-12-{d}','hours':8,'bedtime':'23:00','wake_time':'07:00'}
+             for d in (21,22)]
+    earlier+=[{'date':f'2026-12-{d}','hours':8,'bedtime':'22:00','wake_time':'06:00'}
+              for d in (25,26)]
+    sj=analyze_log(earlier,target_hours=9,window=7)['social_jetlag']
+    assert sj['midpoint_shift_minutes']==-60.0
+    assert sj['shift_driver']=='Bedtime and wake time both move earlier together'
+    assert sj['time_in_bed_difference_minutes']==0.0
+    # Too few timed nights: every breakdown field stays None.
+    few=analyze_log(rows[:1],target_hours=9)['social_jetlag']
+    assert few['bedtime_shift_minutes'] is None and few['shift_driver'] is None
+    assert analyze_log([],target_hours=9)['social_jetlag']['driver_note'] is None

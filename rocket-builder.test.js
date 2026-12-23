@@ -404,3 +404,65 @@ console.log("rocket-builder aerodynamic heating tests passed",
       orbitSpeedKms: Number((balanced.orbitSpeedAtApogee / 1000).toFixed(2)),
       speedSharePct: Number((speed.orbitalShare * 100).toFixed(1)) });
 }
+
+// Ballistic coefficient: mass over Cd times frontal area, at liftoff
+// and burnout. Drag coefficient alone rates the shape, this rates
+// how much drag matters to this rocket, since drag deceleration is
+// dynamic pressure divided by ballistic coefficient.
+{
+  const api = eval(html.slice(start, end) +
+    "\n;({ ballisticCoefficientVerdict })");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+    const d = derive(preset(name));
+    assert(Math.abs(d.ballisticCoefficient - d.wet / (d.cd * d.area)) < 1e-9,
+      name + " liftoff coefficient is wet mass over CdA");
+    assert(Math.abs(d.ballisticCoefficientDry - d.dry / (d.cd * d.area)) < 1e-9,
+      name + " burnout coefficient is dry mass over CdA");
+    // Fuel burning off lowers the coefficient, so the same air
+    // slows the lighter rocket more near burnout.
+    assert(d.ballisticCoefficientDry < d.ballisticCoefficient,
+      name + " coefficient falls as fuel burns");
+    assert(Math.abs(d.ballisticCoefficientDry / d.ballisticCoefficient -
+      d.dry / d.wet) < 1e-12, name + " drop tracks the mass ratio");
+    const est = estimateFlight(preset(name));
+    assert.strictEqual(est.ballisticCoefficient, d.ballisticCoefficient);
+    assert.strictEqual(est.ballisticCoefficientDry, d.ballisticCoefficientDry);
+  }
+  // Preset spread is the lesson: Heavy lifter is the heaviest build
+  // yet the draggiest for its mass, because its wide body pushes so
+  // much air, while slim Speed demon shrugs drag off.
+  const dSpeed = derive(preset("Speed demon"));
+  const dHeavy = derive(preset("Heavy lifter"));
+  assert(Math.abs(dBalanced.ballisticCoefficient - 7370) < 5,
+    "balanced near 7370 kg/m2, got " + dBalanced.ballisticCoefficient);
+  assert(Math.abs(dBalanced.ballisticCoefficientDry - 4621) < 5);
+  assert(dSpeed.ballisticCoefficient > 2 * dBalanced.ballisticCoefficient,
+    "speed demon more than twice as slippery for its mass");
+  assert(dHeavy.wet > dBalanced.wet &&
+    dHeavy.ballisticCoefficient < dBalanced.ballisticCoefficient / 2,
+    "heaviest preset still has the lowest coefficient");
+  assert(dBalanced.ballisticCoefficientVerdict.startsWith("balanced punch"));
+  assert(dSpeed.ballisticCoefficientVerdict.startsWith("very slippery"));
+  assert(dHeavy.ballisticCoefficientVerdict.startsWith("draggy"));
+  // More fuel raises the liftoff coefficient but cannot change the
+  // burnout one, because at burnout the fuel is gone either way.
+  assert(dHigh.ballisticCoefficient > dLow.ballisticCoefficient,
+    "more fuel, higher liftoff coefficient");
+  assert(Math.abs(dHigh.ballisticCoefficientDry -
+    dLow.ballisticCoefficientDry) < 1e-9,
+    "burnout coefficient ignores fuel load");
+  // A wider body on the same build drops the coefficient hard,
+  // because frontal area grows with diameter squared.
+  const wideCfg = preset("Balanced"); wideCfg.body = "wide";
+  const wideBeta = derive(wideCfg);
+  assert(wideBeta.ballisticCoefficient < dBalanced.ballisticCoefficient,
+    "wide body, lower coefficient");
+  assert(api.ballisticCoefficientVerdict(2000).startsWith("draggy"));
+  assert(api.ballisticCoefficientVerdict(7000).startsWith("balanced punch"));
+  assert(api.ballisticCoefficientVerdict(15000).startsWith("very slippery"));
+  console.log("rocket-builder ballistic coefficient tests passed",
+    { balancedKgM2: Math.round(dBalanced.ballisticCoefficient),
+      balancedBurnoutKgM2: Math.round(dBalanced.ballisticCoefficientDry),
+      speedKgM2: Math.round(dSpeed.ballisticCoefficient),
+      heavyKgM2: Math.round(dHeavy.ballisticCoefficient) });
+}

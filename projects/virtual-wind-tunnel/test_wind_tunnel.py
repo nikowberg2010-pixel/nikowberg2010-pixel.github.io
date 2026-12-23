@@ -391,3 +391,45 @@ def test_stall_speed_margin():
     html=Path(__file__).with_name('wind_tunnel.html').read_text()
     assert 'function stallSpeedMargin(obj,angDeg,cl)' in html
     assert 'Stall speed margin:' in html and '__wtStallSpeedMargin' in html
+
+
+def test_equivalent_flat_plate_area():
+    import pytest
+    from app import equivalent_flat_plate
+    # f = drag / q = cd x reference area. Python airfoil at
+    # 180 km/h and 6 degrees: cd 0.0315 on 0.60 m2 gives
+    # 0.0189 m2, 189 cm2, a square about 13.7 cm a side.
+    r=simulate('airfoil',180,6)
+    assert r['flat_plate_area_m2']==0.0189
+    assert r['flat_plate_area_cm2']==189
+    assert r['flat_plate_square_side_cm']==13.7
+    assert r['flat_plate_area_ft2']==0.203
+    assert 'very slippery' in r['flat_plate_verdict']
+    # Speed and altitude change drag and q together, so f stays
+    # put. That is the honesty check on the readout.
+    assert simulate('airfoil',90,6)['flat_plate_area_m2']==0.0189
+    assert simulate('airfoil',180,6,altitude_m=5000)['flat_plate_area_m2']==0.0189
+    # Scale grows reference area with scale squared, so f does too.
+    assert simulate('airfoil',180,6,scale=2.0)['flat_plate_area_m2']==0.0756
+    # Same speed, blunter and bigger shapes carry far more plate:
+    # car 0.6996 m2 and box 0.3785 m2 against the airfoil 0.0189.
+    assert simulate('car',180,6)['flat_plate_area_m2']==0.6996
+    assert simulate('box',180,6)['flat_plate_area_m2']==0.3785
+    assert simulate('sphere',180,0)['flat_plate_area_m2']==0.094
+    # Direct call, zero q, and bad inputs.
+    direct=equivalent_flat_plate(28.9,1531.3)
+    assert direct['flat_plate_area_m2']==0.0189
+    assert equivalent_flat_plate(10,0)['flat_plate_area_m2'] is None
+    with pytest.raises(ValueError):
+        equivalent_flat_plate(-1,100)
+    with pytest.raises(ValueError):
+        equivalent_flat_plate(10,float('nan'))
+    # API carries it, and the standalone page has the JS version.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['flat_plate_area_m2']==0.0189
+    assert 'flat plate' in api['note'].lower()
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function flatPlateArea(dragN,q)' in html
+    assert 'Equivalent flat plate area:' in html and '__wtFlatPlate' in html

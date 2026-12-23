@@ -364,3 +364,85 @@ def test_crosswind_crab_edge_cases():
             crosswind_estimate(*args)
     with pytest.raises(ValueError):
         crosswind_estimate(3.05, 2, headwind_ms=float("inf"))
+
+
+def test_endurance_and_still_air_range_default():
+    from physics import endurance_estimate
+    r = analyse()
+    # Assumed 3S 2200 mAh pack, 24.4 Wh, 80 percent usable is
+    # 19.5 Wh. Range speed is the best glide speed, 38.3 km/h,
+    # drawing 68.5 W electrical at the assumed 65 percent
+    # drivetrain efficiency, so 17.1 min and 10.91 km still air.
+    assert r["battery_wh"] == 24.4
+    assert r["usable_battery_wh"] == 19.5
+    assert r["range_speed_kmh"] == r["best_glide_kmh"] == 38.3
+    assert r["range_power_w"] == 68.5
+    assert r["range_time_min"] == 17.1
+    assert r["still_air_range_km"] == 10.91
+    assert r["cruise_throttle_pct"] == 19.6
+    # Minimum power speed sits below stall for this airframe, so
+    # endurance speed is capped at 1.15 x stall, 36.4 km/h, and
+    # still buys a little more time than range speed, 17.9 min.
+    assert r["endurance_speed_kmh"] == 36.4
+    assert r["endurance_power_w"] == 65.4
+    assert r["max_endurance_min"] == 17.9
+    assert r["max_endurance_min"] > r["range_time_min"]
+    assert "below stall" in r["endurance_verdict"]
+    # Direct call agrees with analyse at the same weight and thrust.
+    direct = endurance_estimate(r["mass_kg"], 28.0)
+    assert direct["max_endurance_min"] == r["max_endurance_min"]
+    assert direct["still_air_range_km"] == r["still_air_range_km"]
+
+
+def test_endurance_falls_with_payload_and_scales_with_battery():
+    # Power needed grows faster than weight, so payload costs
+    # endurance and range hard, and no payload stretches both.
+    light = analyse(bottles=0)
+    heavy = analyse(bottles=8)
+    assert light["max_endurance_min"] == 32.5
+    assert light["still_air_range_km"] == 16.23
+    assert heavy["max_endurance_min"] == 6.4
+    assert heavy["still_air_range_km"] == 5.5
+    assert any("Short endurance" in w for w in heavy["warnings"])
+    # Double the assumed pack, double the time and range at the
+    # same weight, because nothing else in the model changes.
+    big = analyse(battery_wh=48.8)
+    assert big["max_endurance_min"] == pytest.approx(
+        2 * analyse()["max_endurance_min"], abs=0.2)
+    assert big["still_air_range_km"] == pytest.approx(
+        2 * analyse()["still_air_range_km"], abs=0.02)
+    # One motor out still cruises in this model, but needs about
+    # double the cruise throttle to hold the same drag.
+    one = analyse(right_running=False)
+    assert one["max_endurance_min"] == analyse()["max_endurance_min"]
+    assert one["cruise_throttle_pct"] == pytest.approx(
+        2 * analyse()["cruise_throttle_pct"], abs=0.2)
+
+
+def test_endurance_edge_cases():
+    from physics import endurance_estimate
+    # Motors off or too weak to hold level cruise: no endurance
+    # or range is reported instead of a fake number, with warning.
+    dead = analyse(left_running=False, right_running=False)
+    assert dead["max_endurance_min"] is None
+    assert dead["still_air_range_km"] is None
+    assert dead["cruise_throttle_pct"] is None
+    assert any("cannot hold level cruise" in w for w in dead["warnings"])
+    weak = endurance_estimate(3.05, 3.0)
+    assert weak["max_endurance_min"] is None
+    assert "cannot hold level cruise" in weak["endurance_verdict"]
+    # An empty assumed pack is honestly zero, not None.
+    empty = analyse(battery_wh=0)
+    assert empty["max_endurance_min"] == 0.0
+    assert empty["still_air_range_km"] == 0.0
+    for args in [(0, 28), (-1, 28), (3.05, -1), (3.05, float("nan"))]:
+        with pytest.raises(ValueError):
+            endurance_estimate(*args)
+    with pytest.raises(ValueError):
+        endurance_estimate(3.05, 28, battery_wh=-1)
+    with pytest.raises(ValueError):
+        endurance_estimate(3.05, 28, usable_fraction=0)
+    with pytest.raises(ValueError):
+        endurance_estimate(3.05, 28, drivetrain_efficiency=1.5)
+    with pytest.raises(ValueError):
+        analyse(battery_wh=-5)

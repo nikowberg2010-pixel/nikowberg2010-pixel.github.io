@@ -412,3 +412,55 @@ def test_weekly_grocery_scale_cut_and_maintenance():
         assert eq['dry_rice_kg']==round(wg['carbs_g']/80*100/1000,2)
         assert eq['olive_oil_tablespoons']==round(wg['fat_g']/14,1)
         assert wg['reconciles'] is True
+
+def test_meal_protein_check_default_four_meals():
+    # Default plan: 3349 calories and 158 g protein over 4 meals.
+    # At 160 lb, about 72.6 kg, the rough 0.4 g per kg per meal
+    # target is 29.0 g, and the even protein split gives 40, 40,
+    # 39 and 39 g, so every meal clears it by 10 or 11 g.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35,
+                 'meals':4,'training_days_per_week':5})
+    check=result['meal_protein_check']
+    assert check['target_per_meal_g']==29.0 and check['target_g_per_kg']==0.4
+    assert [m['calories'] for m in result['meal_split']['meals']]==[839,976,972,562]
+    assert [m['protein_g'] for m in result['meal_split']['meals']]==[40,40,39,39]
+    assert [m['protein_gap_g'] for m in result['meal_split']['meals']]==[11.0,11.0,10.0,10.0]
+    assert all(m['meets_protein_target'] for m in result['meal_split']['meals'])
+    assert check['meals_meeting_target']==4 and check['all_meals_meet_target'] is True
+    assert check['smallest_meal_protein_g']==39
+    assert check['largest_meal_protein_g']==40
+    assert check['extra_protein_needed_g']==0.0
+    assert check['protein_for_all_meals_g']==116.1
+    assert check['daily_protein_g']==result['protein_g']==158
+    assert 'not medical advice' in check['note']
+    # The check is a readout: meal calories and protein still add
+    # up to the daily totals exactly.
+    assert sum(m['calories'] for m in result['meal_split']['meals'])==3349
+    assert sum(m['protein_g'] for m in result['meal_split']['meals'])==158
+    assert result['meal_split']['reconciles'] is True
+
+def test_meal_protein_check_too_many_meals_spreads_protein_thin():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+          'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35}
+    # Five meals still clears the 29.0 g target at 31 to 32 g a
+    # meal. Six meals drops to 26 and 27 g, so no meal meets it,
+    # and every meal hitting the target would take 174.2 g of
+    # protein, which is 16.2 g more than the 158 g daily total.
+    five=plan({**base,'meals':5})['meal_protein_check']
+    assert five['meals_meeting_target']==5 and five['extra_protein_needed_g']==0.0
+    six_result=plan({**base,'meals':6})
+    six=six_result['meal_protein_check']
+    assert [m['protein_g'] for m in six_result['meal_split']['meals']]==[27,27,26,26,26,26]
+    assert [m['protein_gap_g'] for m in six_result['meal_split']['meals']]==[-2.0,-2.0,-3.0,-3.0,-3.0,-3.0]
+    assert six['meals_meeting_target']==0 and six['all_meals_meet_target'] is False
+    assert six['smallest_meal_protein_g']==26
+    assert six['protein_for_all_meals_g']==174.2
+    assert six['extra_protein_needed_g']==16.2
+    assert '0 of 6 meals meet' in six['note']
+    # One meal is the whole day and clears the target easily, and
+    # the target scales with body weight, not with the meal count.
+    single=plan({**base,'meals':1})['meal_protein_check']
+    assert single['meals_meeting_target']==1 and single['smallest_meal_protein_g']==158
+    heavier=plan({**base,'weight_lb':200,'target_lb':210,'meals':4})
+    assert heavier['meal_protein_check']['target_per_meal_g']==36.3

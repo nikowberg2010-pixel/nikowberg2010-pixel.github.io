@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 23
+    assert result["version"] == 24
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 23
+    assert VERSION == 24
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 23
+    assert VERSION == 24
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 23
+    assert VERSION == 24
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,6 +531,119 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 23
+    assert demo["version"] == 24
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
+
+
+def test_pass_completion_by_direction_synthetic():
+    from app import pass_completion_by_direction, VERSION
+    assert VERSION == 24
+    def ev(team, dx, dy, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [50, 34]},
+                         {"ball": [50 + dx, 34 + dy]}]}
+    # Team 0 attacks toward high x, team 1 toward low x.
+    events = []
+    events += [ev(0, 10, 2)] * 6 + [ev(0, 10, 2, "intercepted")] * 2
+    events += [ev(0, 2, 10)] * 4 + [ev(0, 2, 10, "intercepted")]
+    events += [ev(0, -8, 1)] * 3
+    events += [ev(1, -10, 2)] * 2 + [ev(1, -10, 2, "intercepted")] * 2
+    events += [ev(1, 2, 10), ev(1, 2, 10, "intercepted")]
+    events += [ev(1, 8, 1)] * 2
+    events += [ev(0, 10, 2, "unknown"), ev(1, 2, 10, "unknown"),
+               ev(0, 0, 0)]
+    out = pass_completion_by_direction(
+        events, attacking_sign_by_team={0: 1, 1: -1})
+    # Unknown outcomes are excluded and the no net movement pass
+    # is counted separately, so attempted is 24, not 27 transfers.
+    assert out["attempted"] == 24 and out["unknown_excluded"] == 2
+    assert out["no_net_movement"] == 1
+    assert out["completed"] == 18 and out["intercepted"] == 6
+    assert out["completion_pct"] == 75.0
+    # Forward is half of all attempts but completes at only
+    # 66.7 percent, lateral 71.4, backward a perfect 100 on a
+    # small sample, a minus 33.3 point forward gap the overall
+    # 75.0 percent hides.
+    assert out["forward_attempted"] == 12
+    assert out["forward_share_pct"] == 50.0
+    assert out["forward_completion_pct"] == 66.7
+    assert out["lateral_attempted"] == 7
+    assert out["lateral_share_pct"] == 29.2
+    assert out["lateral_completion_pct"] == 71.4
+    assert out["backward_attempted"] == 5
+    assert out["backward_share_pct"] == 20.8
+    assert out["backward_completion_pct"] == 100.0
+    assert out["forward_minus_backward_completion_pct_points"] == -33.3
+    # The raw pitch directions behind those numbers.
+    assert out["toward_high_x_attempted"] == 10
+    assert out["toward_high_x_completion_pct"] == 80.0
+    assert out["toward_low_x_attempted"] == 7
+    assert out["toward_low_x_completion_pct"] == 71.4
+    team0, team1 = out["teams"]
+    assert team0["attempted"] == 16 and team0["completion_pct"] == 81.2
+    assert team0["forward_completion_pct"] == 75.0
+    assert team0["lateral_completion_pct"] == 80.0
+    assert team0["backward_completion_pct"] == 100.0
+    assert team1["attempted"] == 8 and team1["completion_pct"] == 62.5
+    assert team1["forward_attempted"] == 4
+    assert team1["forward_completion_pct"] == 50.0
+    assert team1["lateral_completion_pct"] == 50.0
+    # Backward buckets are small samples and say so.
+    dirs = {d["direction"]: d for d in out["directions"]}
+    assert dirs["lateral"]["small_sample"] is False
+    assert team1["directions"][0]["small_sample"] is True
+    assert "small sample" in out["note"]
+
+
+def test_pass_completion_by_direction_edges():
+    from app import pass_completion_by_direction, demo_result
+    def ev(team, dx, dy, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [50, 34]},
+                         {"ball": [50 + dx, 34 + dy]}]}
+    events = [ev(0, 10, 2), ev(1, -10, 2, "intercepted"),
+              ev(None, 2, 10)]
+    # Without attacking signs, forward and backward stay unknown
+    # instead of guessed, lateral still reports, and the unknown
+    # team pass counts overall but for neither team.
+    out = pass_completion_by_direction(events)
+    assert out["direction_known"] is False
+    assert out["forward_attempted"] is None
+    assert out["forward_completion_pct"] is None
+    assert out["backward_completion_pct"] is None
+    assert out["forward_minus_backward_completion_pct_points"] is None
+    assert out["lateral_attempted"] == 1
+    assert out["lateral_completion_pct"] == 100.0
+    assert out["attempted"] == 3
+    assert [t["attempted"] for t in out["teams"]] == [1, 1]
+    assert "stay unknown" in out["note"]
+    # With signs, the unknown team pass is kept out of forward
+    # and backward shares, which use known team attempts.
+    signed = pass_completion_by_direction(
+        events, attacking_sign_by_team={0: 1, 1: -1})
+    assert signed["forward_attempted"] == 2
+    assert signed["forward_share_pct"] == 100.0
+    assert signed["forward_completion_pct"] == 50.0
+    # Diagonal passes, x movement equal to y movement, count as
+    # toward high or low x, matching the v19 rule. Malformed and
+    # positionless passes are skipped.
+    diag = pass_completion_by_direction([
+        ev(0, 5, 5), ev(0, -5, 5),
+        {"outcome": "completed", "from_team": 0, "path": []},
+        {"outcome": "intercepted", "from_team": 0,
+         "path": [{"ball": [50, 34]},
+                  {"ball": [float("nan"), 34]}]},
+    ])
+    assert diag["attempted"] == 2
+    assert diag["toward_high_x_attempted"] == 1
+    assert diag["toward_low_x_attempted"] == 1
+    assert diag["lateral_attempted"] == 0
+    empty = pass_completion_by_direction([])
+    assert empty["attempted"] == 0 and empty["completion_pct"] is None
+    assert all(d["completion_pct"] is None for d in empty["directions"])
+    # The demo result carries the new stat end to end.
+    demo = demo_result()
+    assert demo["version"] == 24
+    assert "pass_completion_by_direction" in demo
+    assert demo["pass_completion_by_direction"]["attempted"] >= 0

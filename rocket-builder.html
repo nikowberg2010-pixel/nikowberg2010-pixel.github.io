@@ -6,7 +6,11 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (orbital speed share): flight computer now
+<!-- Changelog 2026-12-23 (ballistic coefficient): flight computer now
+     shows ballistic coefficient, mass over drag coefficient times
+     frontal area, at liftoff and burnout, because drag alone does
+     not say how much the air slows this particular rocket.
+     Changelog 2026-12-23 (orbital speed share): flight computer now
      compares peak estimated speed with circular orbit speed at
      apogee altitude, because reaching high is not the same as
      staying up, and orbit is mostly sideways speed.
@@ -400,6 +404,7 @@
           <div class="bigNum"><small>EST. PEAK MACH</small><b id="stPeakMach">0</b></div>
           <div class="bigNum"><small>EST. PEAK NOSE HEAT</small><b id="stPeakHeat">0 °C</b></div>
           <div class="bigNum"><small>ORBIT SPEED SHARE</small><b id="stOrbitalShare">0%</b></div>
+          <div class="bigNum"><small>BALLISTIC COEFF.</small><b id="stBallistic">0 kg/m2</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -552,6 +557,20 @@ function orbitalShareVerdict(frac){
   if (frac < 0.8) return "a large share of orbital speed, staging and a gravity turn would be next";
   return "near orbital speed at this altitude, direction is now the hard part";
 }
+function ballisticCoefficientVerdict(beta){
+  /* Ballistic coefficient is mass over drag coefficient times frontal
+     area, in kg per square metre. Drag deceleration at any moment is
+     dynamic pressure divided by this number, so a high value means
+     the air barely slows the rocket for its mass, while a low value
+     means drag pushes it around. Bands are for this game scale,
+     where presets run from about 2500 for the wide heavy lifter to
+     about 18000 for the slim speed demon. Slippery is not free: the
+     same build that shrugs off drag also peaks at higher max-Q and
+     nose heating, because nothing slows it down in thick air. */
+  if (beta < 3000) return "draggy for its mass, the air slows it fast";
+  if (beta <= 10000) return "balanced punch through the air for this game scale";
+  return "very slippery for its mass, drag barely slows it, so max-Q and heating climb fast";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -611,6 +630,15 @@ function derive(c){
     parts.forEach(function(part){ total += part[0]; moment += part[0] * part[1]; });
     return total > 0 ? moment / total : 0.5;
   }
+  /* Ballistic coefficient at liftoff and burnout. Drag coefficient
+     alone only rates the shape. Dividing mass by Cd times frontal
+     area rates how much that drag matters to this rocket, since drag
+     deceleration is dynamic pressure over ballistic coefficient. It
+     falls during the burn as fuel leaves, so the same air slows the
+     lighter rocket more near burnout, one more reason peak loads
+     arrive late in the ascent. */
+  var ballisticCoefficient = (cd * area) > 0 ? wet / (cd * area) : 0;
+  var ballisticCoefficientDry = (cd * area) > 0 ? dry / (cd * area) : 0;
   var cgLiftoffFrac = cgFrac(fuelKg);
   var cgBurnoutFrac = cgFrac(0);
   var stabilityMarginCal = (cpFrac - cgLiftoffFrac) * body.len / body.d;
@@ -627,6 +655,9 @@ function derive(c){
           stabilityMarginVerdict:stabilityMarginVerdict(
             Math.min(stabilityMarginCal, stabilityMarginBurnoutCal)),
           propellantVerdict:propellantFractionVerdict(propellantFraction),
+          ballisticCoefficient:ballisticCoefficient,
+          ballisticCoefficientDry:ballisticCoefficientDry,
+          ballisticCoefficientVerdict:ballisticCoefficientVerdict(ballisticCoefficient),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
 function ambientTempK(altM){
@@ -743,6 +774,9 @@ function estimateFlight(c){
           peakMach:peakMach, peakMachAlt:peakMachAlt, machOneAlt:machOneAlt,
           peakHeatC:peakHeatC, peakHeatAlt:peakHeatAlt,
           heatingVerdict:peakHeatC === null ? null : heatingVerdict(peakHeatC),
+          ballisticCoefficient:d.ballisticCoefficient,
+          ballisticCoefficientDry:d.ballisticCoefficientDry,
+          ballisticCoefficientVerdict:d.ballisticCoefficientVerdict,
           burnoutSpeed:burnoutSpeed, burnoutAlt:burnoutAlt,
           burnoutTime:burnoutTime,
           coastGain:burnoutAlt === null ? null : Math.max(0, maxY - burnoutAlt),
@@ -869,6 +903,13 @@ function refreshStats(){
       flightEst.orbitalShareVerdict +
       ". Orbit is mostly sideways speed, not height, and this straight line estimate never turns sideways.";
   }
+  document.getElementById("stBallistic").textContent =
+    fmtNum(d.ballisticCoefficient) + " kg/m2";
+  document.getElementById("nDrag").textContent += " Ballistic coefficient is about " +
+    fmtNum(d.ballisticCoefficient) + " kg/m2 at liftoff and " +
+    fmtNum(d.ballisticCoefficientDry) + " kg/m2 at burnout, " +
+    d.ballisticCoefficientVerdict +
+    ". Drag deceleration is dynamic pressure divided by this number, so it falls as fuel burns off and the same air slows the lighter rocket more.";
   document.getElementById("stBurnoutSpeed").textContent =
     flightEst.burnoutSpeed === null ? "no liftoff" :
     fmtNum(flightEst.burnoutSpeed) + " m/s";

@@ -203,14 +203,62 @@ def plan(data):
     meal_protein=allocate_grams(protein_g,[100/meals]*meals)
     meal_carbs=allocate_grams(carb_g,weights)
     meal_fat=allocate_grams(fat_g,weights)
+    # Per meal protein target check, meal by meal instead of only
+    # on the daily average. The target is the same rough general
+    # 0.4 g per kg of body weight per meal used in the protein
+    # distribution check, kept to a tenth of a gram here so the
+    # gap for each meal is exact against the grams allocated.
+    # Protein is split evenly, so the gaps are near identical, and
+    # that is the point: when the chosen meal count spreads the
+    # daily protein too thin, every meal misses together and the
+    # extra protein needed for every meal to hit the target is
+    # just the shortfall against the daily total. It is a general
+    # comparison point, not a requirement for every meal, and the
+    # daily total matters more. General information only, not
+    # medical advice.
+    protein_target_exact=0.4*kg
     meal_rows=[]
     for i in range(meals):
         meal_kcal=meal_protein[i]*4+meal_carbs[i]*4+meal_fat[i]*9
         meal_rows.append({'meal':i+1,'template_share_percent':weights[i],
                           'protein_g':meal_protein[i],'carbs_g':meal_carbs[i],
                           'fat_g':meal_fat[i],'calories':meal_kcal,
+                          'protein_target_g':round(protein_target_exact,1),
+                          'protein_gap_g':round(
+                              meal_protein[i]-protein_target_exact,1),
+                          'meets_protein_target':(
+                              meal_protein[i]>=protein_target_exact),
                           'calorie_share_percent':(round(100*meal_kcal/actual_calories,1)
                                                    if actual_calories else 0.0)})
+    meals_meeting=sum(1 for r in meal_rows if r['meets_protein_target'])
+    extra_protein_needed=round(sum(
+        max(0.0,protein_target_exact-r['protein_g']) for r in meal_rows),1)
+    meal_protein_check={
+      'target_per_meal_g':round(protein_target_exact,1),
+      'target_g_per_kg':0.4,'meals_planned':meals,
+      'meals_meeting_target':meals_meeting,
+      'all_meals_meet_target':meals_meeting==meals,
+      'smallest_meal_protein_g':min(meal_protein),
+      'largest_meal_protein_g':max(meal_protein),
+      'extra_protein_needed_g':extra_protein_needed,
+      'daily_protein_g':protein_g,
+      'protein_for_all_meals_g':round(protein_target_exact*meals,1),
+      'note':('General information only, not medical advice. Each '
+              'meal is checked against a rough general target of '
+              'about 0.4 g of protein per kg of body weight per '
+              'meal. '
+              +('Every meal in this split meets that target.'
+                if meals_meeting==meals else
+                f'{meals_meeting} of {meals} meals meet that target. '
+                'Protein is split evenly, so adding meals spreads '
+                'the same daily protein thinner, and the extra '
+                'protein shown is what every meal hitting the '
+                'target would take on top of the daily total. '
+                'Fewer, bigger protein meals reach it without '
+                'changing the daily total.')
+              +' The target is a comparison point, not a '
+              'requirement for every meal, and the daily protein '
+              'total matters more than any single meal.')}
     meal_split={'meals':meal_rows,'meals_planned':meals,
       'totals':{'protein_g':sum(meal_protein),'carbs_g':sum(meal_carbs),
                 'fat_g':sum(meal_fat),
@@ -472,6 +520,7 @@ def plan(data):
                 'spread the same daily total better.')},
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'calorie_split':calorie_split,'meal_split':meal_split,
+      'meal_protein_check':meal_protein_check,
       'dynamic_projection':dynamic_projection,'rate_assessment':rate_assessment,
       'activity_sensitivity':activity_sensitivity,'weekly_grocery':weekly_grocery,
       'trend':trend,'training_days_per_week':training_days,
@@ -520,6 +569,20 @@ def export():
             w.writerow([f"meal_{m['meal']}_carbs_g",m['carbs_g']])
             w.writerow([f"meal_{m['meal']}_fat_g",m['fat_g']])
         w.writerow(['meal_split_reconciles',r['meal_split']['reconciles']])
+    if r.get('meal_protein_check'):
+        mpc=r['meal_protein_check']
+        w.writerow(['meal_protein_target_per_meal_g',mpc['target_per_meal_g']])
+        w.writerow(['meals_meeting_protein_target',mpc['meals_meeting_target']])
+        w.writerow(['meals_planned_for_protein_check',mpc['meals_planned']])
+        w.writerow(['smallest_meal_protein_g',mpc['smallest_meal_protein_g']])
+        w.writerow(['extra_protein_needed_for_all_meals_g',
+                    mpc['extra_protein_needed_g']])
+        if r.get('meal_split'):
+            for m in r['meal_split']['meals']:
+                w.writerow([f"meal_{m['meal']}_protein_gap_g",
+                            m['protein_gap_g']])
+                w.writerow([f"meal_{m['meal']}_meets_protein_target",
+                            m['meets_protein_target']])
     if r.get('dynamic_projection'):
         dp=r['dynamic_projection']
         w.writerow(['linear_weeks_to_target',dp['linear_weeks_to_target']])
@@ -621,7 +684,8 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  ${result.rate_assessment&&result.rate_assessment.sensible_range_lb_week?`<p>Rate check: <b>${result.rate_assessment.verdict}</b>. The planned ${result.rate_assessment.planned_rate_lb_week} lb a week is about <b>${result.rate_assessment.percent_body_weight_per_week}% of body weight a week</b> (${result.rate_assessment.planned_rate_lb_month} lb a month, ${result.rate_assessment.percent_at_target_weight}% a week by target weight), against a general sensible range of ${result.rate_assessment.sensible_range_lb_week[0]} to ${result.rate_assessment.sensible_range_lb_week[1]} lb a week at your current weight.</p><p class="muted">${result.rate_assessment.note}</p>`:''}
  ${result.activity_sensitivity?`<p>Activity level sensitivity: at the chosen <b>${result.activity_sensitivity.chosen_activity}</b> level the plan is <b>${result.calories} calories</b>. One level ${result.activity_sensitivity.one_step_down?`down (${result.activity_sensitivity.one_step_down.activity}) it would be <b>${result.activity_sensitivity.one_step_down.calories} calories</b> (${result.activity_sensitivity.one_step_down.delta_vs_current_plan} from today, ${result.activity_sensitivity.one_step_down.carbs_g} g carbs)`:''}${result.activity_sensitivity.one_step_down&&result.activity_sensitivity.one_step_up?', and one level ':''}${result.activity_sensitivity.one_step_up?`up (${result.activity_sensitivity.one_step_up.activity}) it would be <b>${result.activity_sensitivity.one_step_up.calories} calories</b> (+${result.activity_sensitivity.one_step_up.delta_vs_current_plan} from today, ${result.activity_sensitivity.one_step_up.carbs_g} g carbs)`:''}. That one step swing of about <b>${result.activity_sensitivity.one_step_swing_calories} calories</b> is the rough uncertainty in the activity guess.</p><p class="muted">${result.activity_sensitivity.note}</p>`:''}
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
- <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein, ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
+ <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein (${m.protein_gap_g>=0?'+':''}${m.protein_gap_g} g against the per meal target), ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
+ ${result.meal_protein_check?`<p>Per meal protein check: <b>${result.meal_protein_check.meals_meeting_target} of ${result.meal_protein_check.meals_planned} meals</b> meet the rough general target of about <b>${result.meal_protein_check.target_per_meal_g} g protein a meal</b> (0.4 g per kg), smallest meal <b>${result.meal_protein_check.smallest_meal_protein_g} g</b>${result.meal_protein_check.extra_protein_needed_g?`, and every meal hitting the target would take about <b>${result.meal_protein_check.extra_protein_needed_g} g more protein</b> than the ${result.meal_protein_check.daily_protein_g} g daily total`:''}.</p><p class="muted">${result.meal_protein_check.note}</p>`:''}
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
  ${result.weekly_grocery?`<p>Weekly grocery scale: one week of this plan is <b>${result.weekly_grocery.calories} calories</b>, <b>${result.weekly_grocery.protein_g} g protein</b>, <b>${result.weekly_grocery.carbs_g} g carbs</b>, <b>${result.weekly_grocery.fat_g} g fat</b> and about <b>${result.weekly_grocery.fiber_g} g fiber</b>. For rough scale only, that protein is about <b>${result.weekly_grocery.equivalents.cooked_chicken_breast_kg} kg (${result.weekly_grocery.equivalents.cooked_chicken_breast_lb} lb) of cooked chicken breast</b>, the carbs are about <b>${result.weekly_grocery.equivalents.dry_rice_kg} kg (${result.weekly_grocery.equivalents.dry_rice_lb} lb) of dry rice</b>, and the fat is about <b>${result.weekly_grocery.equivalents.olive_oil_tablespoons} tablespoons (${result.weekly_grocery.equivalents.olive_oil_cups} cups) of olive oil</b>, as if one food supplied each whole macro.</p><p class="muted">${result.weekly_grocery.note}</p>`:''}

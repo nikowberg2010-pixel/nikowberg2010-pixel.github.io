@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 23
+VERSION = 24
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1016,6 +1016,174 @@ def pass_completion_by_length(events):
     return result
 
 
+def pass_completion_by_direction(events, attacking_sign_by_team=None):
+    """Completion rate by pass direction (v24).
+
+    The v19 direction split says which way completed passes
+    travel. This says which directions a team can actually pull
+    off: attempted passes, completed plus intercepted, classed by
+    the same dominant net movement rule as v19, toward high x or
+    toward low x when x movement is at least y movement, lateral
+    (sideways) when y movement is larger. A pass with no net
+    movement is counted separately and kept out of the direction
+    buckets, never forced into one. Each direction reports
+    attempted, completed, intercepted, share of attempted passes,
+    completion rate, and a small sample flag under five attempts,
+    overall and per team.
+
+    Forward and backward need attacking direction, which a clip
+    does not know by default, so they follow the v19 rule: pass
+    attacking_sign_by_team like {0: 1, 1: -1} and forward,
+    lateral and backward shares and completion rates are filled
+    in per team and overall, with the forward minus backward
+    completion gap as the headline. Without signs, forward and
+    backward stay None, stated as unknown instead of guessed,
+    while lateral is the same either way and toward high x and
+    toward low x carry the numbers. Unknown outcome transfers
+    are excluded and counted separately, and passes without
+    usable ball positions are skipped. Direction is start to end
+    ball movement, an estimate, so a pass near the diagonal can
+    land either side of the lateral line.
+    """
+    signs = attacking_sign_by_team or {}
+    direction_known = all(signs.get(t) in (1, -1) for t in (0, 1))
+    direction_defs = [("toward_high_x", "toward high x"),
+                      ("toward_low_x", "toward low x"),
+                      ("lateral", "lateral")]
+
+    def blank(team=None):
+        row = {"attempted": 0, "completed": 0, "intercepted": 0,
+               "no_net_movement": 0,
+               "directions": {name: {"direction": name, "label": label,
+                                     "attempted": 0, "completed": 0,
+                                     "intercepted": 0}
+                              for name, label in direction_defs}}
+        if team is not None:
+            row = {"team": team, **row}
+        return row
+
+    total = blank()
+    teams = {t: blank(t) for t in (0, 1)}
+    unknown_excluded = 0
+    for ev in events or []:
+        if ev.get("outcome") not in ("completed", "intercepted"):
+            if ev.get("outcome") == "unknown":
+                unknown_excluded += 1
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2 or not all(
+                isinstance(q, (list, tuple)) and len(q) >= 2
+                and isinstance(q[0], (int, float))
+                and isinstance(q[1], (int, float))
+                and math.isfinite(q[0]) and math.isfinite(q[1])
+                for q in (balls[0], balls[-1])):
+            continue
+        dx = balls[-1][0] - balls[0][0]
+        dy = balls[-1][1] - balls[0][1]
+        rows = [total] + ([teams[ev["from_team"]]]
+                          if ev.get("from_team") in teams else [])
+        if dx == 0 and dy == 0:
+            for row in rows:
+                row["no_net_movement"] += 1
+            continue
+        if abs(dy) > abs(dx):
+            label = "lateral"
+        elif dx > 0:
+            label = "toward_high_x"
+        else:
+            label = "toward_low_x"
+        for row in rows:
+            row["attempted"] += 1
+            row[ev["outcome"]] += 1
+            drow = row["directions"][label]
+            drow["attempted"] += 1
+            drow[ev["outcome"]] += 1
+
+    def pct(done, tried):
+        return round(100 * done / tried, 1) if tried else None
+
+    def finish(row, team=None):
+        directions = []
+        for name, _label in direction_defs:
+            drow = row["directions"][name]
+            drow["share_pct"] = pct(drow["attempted"], row["attempted"])
+            drow["completion_pct"] = pct(drow["completed"],
+                                         drow["attempted"])
+            drow["small_sample"] = drow["attempted"] < 5
+            directions.append(drow)
+            row[name + "_attempted"] = drow["attempted"]
+            row[name + "_share_pct"] = drow["share_pct"]
+            row[name + "_completion_pct"] = drow["completion_pct"]
+        row["directions"] = directions
+        row["completion_pct"] = pct(row["completed"], row["attempted"])
+        # Forward and backward combine the two x directions per
+        # team attacking sign. Overall they sum the team rows, so
+        # a pass with an unknown team counts toward high x, low x
+        # and lateral but never toward forward or backward, and
+        # their shares use attempted passes with a known team.
+        def combine(pick):
+            if not direction_known:
+                return None, None
+            # Team direction rows may already be finished into a
+            # list, so read through a helper that handles both.
+            def counts(t):
+                dirs = teams[t]["directions"]
+                if isinstance(dirs, dict):
+                    src = dirs[pick(t)]
+                else:
+                    src = next(d for d in dirs
+                               if d["direction"] == pick(t))
+                return src["attempted"], src["completed"]
+            if team is not None:
+                return counts(team)
+            pairs = [counts(t) for t in (0, 1)]
+            return (sum(q[0] for q in pairs),
+                    sum(q[1] for q in pairs))
+
+        known_attempted = (row["attempted"] if team is not None else
+                           sum(teams[t]["attempted"] for t in (0, 1)))
+        for name, pick in (
+                ("forward", lambda t: "toward_high_x" if signs[t] == 1
+                 else "toward_low_x"),
+                ("backward", lambda t: "toward_low_x" if signs[t] == 1
+                 else "toward_high_x")):
+            attempted, completed = combine(pick)
+            row[name + "_attempted"] = attempted
+            row[name + "_completed"] = completed
+            row[name + "_share_pct"] = (
+                pct(attempted, known_attempted)
+                if attempted is not None else None)
+            row[name + "_completion_pct"] = (
+                pct(completed, attempted)
+                if attempted is not None else None)
+        row["lateral_completed"] = row["directions"][2]["completed"]
+        row["forward_minus_backward_completion_pct_points"] = (
+            round(row["forward_completion_pct"]
+                  - row["backward_completion_pct"], 1)
+            if row["forward_completion_pct"] is not None
+            and row["backward_completion_pct"] is not None else None)
+        return row
+
+    result = finish(total)
+    result["direction_known"] = direction_known
+    result["unknown_excluded"] = unknown_excluded
+    result["teams"] = [finish(teams[t], team=t) for t in (0, 1)]
+    result["note"] = (
+        "Attempted is completed plus intercepted passes with usable "
+        "ball positions, classed by dominant net movement like the "
+        "v19 split. Unknown outcome transfers are excluded, not "
+        "guessed, no net movement passes are counted separately, "
+        "and directions under five attempts are flagged small "
+        "sample. " + (
+            "Forward and backward are toward each team attacking end."
+            if direction_known else
+            "Attacking direction is not known, so forward and "
+            "backward stay unknown instead of being guessed, and "
+            "toward high x, toward low x and lateral carry the "
+            "numbers."))
+    return result
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -1949,7 +2117,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                                      clip_duration_s=(info or {}).get("duration")),
             "penalty_box_entries": penalty_box_entries(passes["events"]),
             "pass_completion_by_length":
-                pass_completion_by_length(passes["events"])}
+                pass_completion_by_length(passes["events"]),
+            "pass_completion_by_direction":
+                pass_completion_by_direction(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -2289,6 +2459,26 @@ def export():
                                  q.get("long_plus_completion_pct", ""),
                                  q.get("drop_off_pct_points", ""),
                                  by_length.get("unknown_excluded", "")])
+    by_direction = result.get("pass_completion_by_direction") or {}
+    if by_direction:
+        writer.writerow([]); writer.writerow(["pass_completion_by_direction", "team", "direction", "attempted", "completed", "intercepted", "completion_pct", "share_pct", "small_sample", "forward_attempted", "forward_share_pct", "forward_completion_pct", "lateral_completion_pct", "backward_attempted", "backward_share_pct", "backward_completion_pct", "forward_minus_backward_completion_pct_points", "unknown_excluded", "direction_known"])
+        for q in [dict(by_direction, team="overall")] + list(by_direction.get("teams", [])):
+            for drow in q.get("directions", []):
+                writer.writerow(["pass_completion_by_direction", q.get("team", ""),
+                                 drow.get("direction", ""), drow.get("attempted", ""),
+                                 drow.get("completed", ""), drow.get("intercepted", ""),
+                                 drow.get("completion_pct", ""), drow.get("share_pct", ""),
+                                 drow.get("small_sample", ""),
+                                 q.get("forward_attempted", ""),
+                                 q.get("forward_share_pct", ""),
+                                 q.get("forward_completion_pct", ""),
+                                 q.get("lateral_completion_pct", ""),
+                                 q.get("backward_attempted", ""),
+                                 q.get("backward_share_pct", ""),
+                                 q.get("backward_completion_pct", ""),
+                                 q.get("forward_minus_backward_completion_pct_points", ""),
+                                 by_direction.get("unknown_excluded", ""),
+                                 by_direction.get("direction_known", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -2709,9 +2899,10 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
+function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

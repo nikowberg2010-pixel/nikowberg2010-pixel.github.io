@@ -323,6 +323,76 @@ def split_bill(data):
               'each subtotal in exact cents. A high shared percent '
               'means that share depends most on the shared by taps '
               'being right.')}
+    # Effective tip rate per person. The percent typed in is not
+    # always the percent actually paid on the food: a discount
+    # shrinks the tip base, so the tip is a smaller percent of the
+    # gross food subtotal, and rounding the tip up pushes it the
+    # other way. This rates each person's tip against their own
+    # food subtotal and against the group rate (total tip over
+    # total food), in percentage points and in exact cents. The
+    # tip is split in proportion to subtotal, so everyone should
+    # land on the group rate except for cent rounding, and the
+    # deviation cents show that: they are each tip share minus the
+    # exact proportional amount, they stay under a cent, and they
+    # add up to zero. A person sharing nothing has no food
+    # subtotal to rate against. Readout only, it never changes
+    # what anyone owes.
+    group_rate=100*tip/items_total
+    rate_per_person=[]
+    for p in people:
+        exact_tip_cents=tip*subtotal[p]/items_total
+        deviation_cents=tip_share[p]-exact_tip_cents
+        if subtotal[p]>0:
+            rate=100*tip_share[p]/subtotal[p]
+            position=('above' if deviation_cents>1e-9 else
+                      'below' if deviation_cents<-1e-9 else 'at')
+        else:
+            rate=None; position=None
+        rate_per_person.append({
+            'name':p,'food_subtotal':money(subtotal[p]),
+            'tip':money(tip_share[p]),
+            'effective_percent':round(rate,2) if rate is not None else None,
+            'deviation_percentage_points':(
+                round(rate-group_rate,3) if rate is not None else None),
+            'deviation_cents':round(deviation_cents,2),
+            'position_vs_group_rate':position})
+    rated_rates=[r for r in rate_per_person
+                 if r['effective_percent'] is not None]
+    highest_rate=max(rated_rates,key=lambda r:r['effective_percent'])
+    lowest_rate=min(rated_rates,key=lambda r:r['effective_percent'])
+    effective_tip_rate={
+      'chosen_tip_percent':tip_percent,
+      'group_tip':money(tip),'group_food_subtotal':money(items_total),
+      'group_effective_percent_of_food':round(group_rate,2),
+      'group_effective_percent_of_discounted_base':(
+          round(100*tip/tip_base,2) if tip_base>0 else None),
+      'per_person':rate_per_person,
+      'above_group_rate':[r['name'] for r in rate_per_person
+                          if r['position_vs_group_rate']=='above'],
+      'below_group_rate':[r['name'] for r in rate_per_person
+                          if r['position_vs_group_rate']=='below'],
+      'at_group_rate':[r['name'] for r in rate_per_person
+                       if r['position_vs_group_rate']=='at'],
+      'highest_rate_person':highest_rate['name'],
+      'lowest_rate_person':lowest_rate['name'],
+      'rate_spread_percentage_points':round(
+          highest_rate['effective_percent']
+          -lowest_rate['effective_percent'],3),
+      'total_deviation_cents':round(
+          sum(r['deviation_cents'] for r in rate_per_person),2),
+      'reconciles':(sum(tip_share.values())==tip and abs(sum(
+          tip_share[p]-tip*subtotal[p]/items_total
+          for p in people))<1e-9),
+      'note':('Effective rate is tip paid as a percent of each '
+              'person\'s own food subtotal, before tax. Because the '
+              'tip is split in proportion to what each person '
+              'ordered, everyone lands on the group rate except '
+              'for cent rounding, which is why the deviation cents '
+              'stay under a cent and add up to zero. A discount '
+              'makes the group rate on the gross food subtotal '
+              'lower than the percent chosen, since the tip is '
+              'figured after the discount, and rounding the tip '
+              'up makes it higher.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -349,6 +419,7 @@ def split_bill(data):
       'whole_dollar_shares':whole_dollar_shares,
       'cash_breakdown':cash_breakdown,
       'sharing_concentration':sharing_concentration,
+      'effective_tip_rate':effective_tip_rate,
       'payments':payments}
 
 @app.get('/')
@@ -412,6 +483,25 @@ def export():
         for p in scn['per_person']:
             w.writerow([p['name'],p['solo'],p['shared'],p['subtotal'],
                         p['shared_percent_of_subtotal']])
+    if result.get('effective_tip_rate'):
+        etr=result['effective_tip_rate']
+        w.writerow([]); w.writerow(['effective_tip_chosen_percent',
+                                    etr['chosen_tip_percent']])
+        w.writerow(['effective_tip_group_percent_of_food',
+                    etr['group_effective_percent_of_food']])
+        w.writerow(['effective_tip_group_percent_of_discounted_base',
+                    etr['group_effective_percent_of_discounted_base']])
+        w.writerow(['effective_tip_rate_spread_percentage_points',
+                    etr['rate_spread_percentage_points']])
+        w.writerow(['effective_tip_reconciles',etr['reconciles']])
+        w.writerow(['effective_tip_person','food_subtotal','tip',
+                    'effective_percent','deviation_percentage_points',
+                    'deviation_cents','position_vs_group_rate'])
+        for p in etr['per_person']:
+            w.writerow([p['name'],p['food_subtotal'],p['tip'],
+                        p['effective_percent'],
+                        p['deviation_percentage_points'],
+                        p['deviation_cents'],p['position_vs_group_rate']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -438,7 +528,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -477,6 +567,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('sanity').innerHTML=(sc&&!sc.ok)?'<h3>Receipt check</h3>'+[sc.receipt_subtotal,sc.receipt_total].filter(c=>c&&!c.matches).map(c=>`<p>${c.note}</p>`).join('')+sc.warnings.map(w=>`<p>${w}</p>`).join(''):(sc&&(sc.receipt_subtotal||sc.receipt_total)?'<p>Receipt check: the printed totals match the entered items.</p>':'');
  const tf=result.tip_fairness;
  $('tipFairness').innerHTML=tf&&result.summary.tip>0?`<h3>Tip fairness</h3><p>Largest share of the tip: <b>${tf.largest_tip_payer}</b> at ${tf.largest_tip_share_percent}% of the $${result.summary.tip.toFixed(2)} tip.</p>`+tf.per_person.map(p=>`<p>${p.name}: tip $${p.tip.toFixed(2)} (${p.share_of_tip_percent}% of the tip), versus $${p.even_tip_share.toFixed(2)} if the tip were split evenly (${p.tip_minus_even_tip>=0?'+':''}$${p.tip_minus_even_tip.toFixed(2)}).</p>`).join('')+`<p class="muted">${tf.note}</p>`:'';
+ const etr=result.effective_tip_rate;
+ $('effectiveTipRate').innerHTML=etr?`<h3>Effective tip rate</h3><p>The group paid <b>${etr.group_effective_percent_of_food}%</b> of the $${etr.group_food_subtotal.toFixed(2)} food subtotal in tip, against ${etr.chosen_tip_percent}% chosen${etr.group_effective_percent_of_discounted_base!==null&&etr.group_effective_percent_of_discounted_base!==etr.group_effective_percent_of_food?` (${etr.group_effective_percent_of_discounted_base}% of the discounted amount the tip was figured on)`:''}. Rate spread across the group: <b>${etr.rate_spread_percentage_points} percentage points</b>.</p>`+etr.per_person.map(p=>`<p>${p.name}: $${p.tip.toFixed(2)} tip on $${p.food_subtotal.toFixed(2)} of food is ${p.effective_percent===null?'not rated, sharing nothing':`<b>${p.effective_percent}%</b>, ${p.position_vs_group_rate} the group rate (${p.deviation_percentage_points>=0?'+':''}${p.deviation_percentage_points} percentage points, ${p.deviation_cents>=0?'+':''}${p.deviation_cents} cents from the exact proportional amount)`}.</p>`).join('')+`<p class="muted">${etr.note}</p>`:'';
  const tb=result.tip_tax_basis;
  $('tipTaxBasis').innerHTML=tb&&result.summary.tax>0&&result.summary.tip>0?`<h3>Tip before or after tax?</h3><p>The tip here is figured on the pre tax amount ($${tb.pre_tax_base.toFixed(2)}), giving $${tb.pre_tax_tip.toFixed(2)}. The same percent on the post tax total ($${tb.post_tax_base.toFixed(2)}) would be $${tb.post_tax_tip.toFixed(2)}, which adds <b>$${tb.tip_on_tax.toFixed(2)} of tip on the tax itself</b>: ${tb.per_person.map(p=>`${p.name} +$${p.extra_if_post_tax.toFixed(2)}`).join(', ')}.</p><p class="muted">${tb.note}</p>`:'';
  const ladder=result.tip_ladder;

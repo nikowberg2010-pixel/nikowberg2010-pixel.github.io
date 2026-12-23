@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=12
+VERSION=13
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -330,6 +330,70 @@ def result_type_breakdown(matrix):
   "most_likely_result_type_pct":dist[biggest],
   "shutout_win_pct":pct(raw['home_win_to_nil']+raw['away_win_to_nil']),
   "label":f"Result type: most likely is {names[biggest]} at {dist[biggest]} percent. Home win to nil {dist['home_win_to_nil']} percent, home win conceding {dist['home_win_conceding']} percent, goalless draw {dist['goalless_draw']} percent, score draw {dist['score_draw']} percent, away win conceding {dist['away_win_conceding']} percent, away win to nil {dist['away_win_to_nil']} percent."}
+def lead_path(matrix):
+ """Who leads at some point, not just who wins at full time.
+
+ Headline win draw loss and half time paths hide whether a win was
+ wire to wire or came from behind. Given a final score, every goal
+ order is treated as equally likely, which is what a constant rate
+ Poisson process implies, and all orders are counted exactly: a
+ 2-1 final has three orders, and only the one starting with an away
+ goal has the home side trailing. Weighting those fractions by the
+ Dixon-Coles corrected scoreline matrix gives how often each side
+ ever trails, how often both sides lead at some point, how often a
+ win comes from behind, and how often a win is wire to wire (ahead
+ after the first goal and never level or behind again). Goal order
+ in real matches is not random, leading sides sit back and trailing
+ sides push, so this is a stated simplification on the same hand
+ picked model, before the logistic blend. No accuracy claim, not
+ betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ def order_fractions(home_goals,away_goals):
+  # Count goal orders by (home led, away led, ever level after a goal)
+  # flags at each intermediate score. Each complete order counts once.
+  states={(0,0,False,False,False):1}
+  for _ in range(home_goals+away_goals):
+   nxt={}
+   for (h,a,hl,al,lv),count in states.items():
+    for nh,na in ((h+1,a),(h,a+1)):
+     if nh>home_goals or na>away_goals: continue
+     key=(nh,na,hl or nh>na,al or na>nh,lv or nh==na)
+     nxt[key]=nxt.get(key,0)+count
+   states=nxt
+  total=sum(states.values()) or 1
+  frac=lambda pred: sum(c for k,c in states.items() if pred(k))/total
+  return {
+   'home_trailed':frac(lambda k:k[3]),
+   'away_trailed':frac(lambda k:k[2]),
+   'both_led':frac(lambda k:k[2] and k[3]),
+   'home_wire':frac(lambda k:k[2] and not k[3] and not k[4])
+     if home_goals>away_goals else 0.0,
+   'away_wire':frac(lambda k:k[3] and not k[2] and not k[4])
+     if away_goals>home_goals else 0.0}
+ totals={k:0.0 for k in ('home_trailed','away_trailed','both_led',
+                         'home_wire','away_wire','home_from_behind',
+                         'away_from_behind')}
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   if not v: continue
+   f=order_fractions(i,j)
+   for k in ('home_trailed','away_trailed','both_led',
+             'home_wire','away_wire'):
+    totals[k]+=v*f[k]
+   if i>j: totals['home_from_behind']+=v*f['home_trailed']
+   if j>i: totals['away_from_behind']+=v*f['away_trailed']
+ pct=lambda v: round(v*100,1)
+ return {"home_ever_trails_pct":pct(totals['home_trailed']),
+  "away_ever_trails_pct":pct(totals['away_trailed']),
+  "both_sides_lead_pct":pct(totals['both_led']),
+  "home_win_from_behind_pct":pct(totals['home_from_behind']),
+  "away_win_from_behind_pct":pct(totals['away_from_behind']),
+  "home_wire_to_wire_win_pct":pct(totals['home_wire']),
+  "away_wire_to_wire_win_pct":pct(totals['away_wire']),
+  "label":f"Lead path: home side trails at some point {pct(totals['home_trailed'])} percent of the time, away side {pct(totals['away_trailed'])} percent, and both sides lead at some point {pct(totals['both_led'])} percent. A home win from behind is {pct(totals['home_from_behind'])} percent against a wire to wire home win at {pct(totals['home_wire'])} percent, treating every goal order for a final score as equally likely."}
+
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -369,7 +433,8 @@ def predict(home,away):
  "half_time_full_time":half_time_full_time(xg_h,xg_a),
  "goal_difference":goal_difference_distribution(matrix),
  "total_goals":total_goals_distribution(matrix),
- "result_type":result_type_breakdown(matrix),"home_features":h,"away_features":a,
+ "result_type":result_type_breakdown(matrix),
+ "lead_path":lead_path(matrix),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -419,6 +484,7 @@ def home():
   <div class=xg>{p['goal_difference']['label']}</div>
   <div class=xg>{p['total_goals']['label']}</div>
   <div class=xg>{p['result_type']['label']}</div>
+  <div class=xg>{p['lead_path']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

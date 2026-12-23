@@ -29,8 +29,11 @@ time in bed, not proven time asleep. It also reports the sleep
 duration distribution: median night, the middle half from first to
 third quartile, and how many nights fall in each hourly band from
 under 6 hours to 9 hours or more, so one long catch up night cannot
-hide a short typical night. Planning summary
-only, not medical advice.
+hide a short typical night. The social jetlag readout also breaks
+the weekend midpoint shift into its bedtime and wake time halves,
+so it is clear whether a later weekend clock comes from staying
+up later, sleeping in later, or both, with the change in time in
+bed. Planning summary only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -38,9 +41,21 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.10.0
+Version: 1.11.0
 
 Changelog:
+- 2026-12-23 (1.11.0): The social jetlag readout now breaks the
+  weekday against weekend sleep midpoint shift into its two
+  halves. Typical bedtime and wake time are averaged on the 24
+  hour circle for each side, so times either side of midnight
+  compare correctly, and each shift contributes about half of
+  itself to the midpoint shift. It names what drives the shift,
+  mostly the later bedtime, mostly the later wake time, both
+  moving together, or the two pulling in opposite directions,
+  and shows average time in bed on each side with the
+  difference. Time in bed is bed to wake time, not proven time
+  asleep. Descriptive only, planning summary only, not a
+  medical measure.
 - 2026-12-23 (1.10.0): Sleep log now reports the sleep duration
   distribution: median night, first and third quartiles with the
   interquartile range, and counts and percents in descriptive hour
@@ -111,3 +126,4 @@ Dec 23 update: sleep timing drift in the sleep log, minutes per day the sleep mi
 Dec 23 update: bedtime regularity in the sleep log, with typical bedtime, swing in minutes, and earliest to latest spread across midnight. Planning summary only, not a medical measure.
 Dec 23 update: core sleep window in the sleep log, the stretch every timed night shares, across midnight. Planning summary only, not a medical measure.
 Dec 23 update: sleep duration distribution in the sleep log, with median night, quartiles, and hour bands so a long catch up night cannot hide a short typical night. Planning summary only, not a medical measure.
+Dec 23 update: social jetlag breakdown splitting the weekend midpoint shift into bedtime and wake time halves across midnight, naming what drives the shift. Descriptive only, planning summary only, not a medical measure.

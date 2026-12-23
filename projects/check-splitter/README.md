@@ -41,6 +41,11 @@ Features:
   person, the shared share of the whole food total, and who leans
   most on shared items. A high shared percent means that share
   depends most on the shared by taps being right.
+- Effective tip rate: each person's tip as a percent of their own
+  food subtotal, against the group rate, with who is above, below
+  or at the group rate and the deviation in percentage points and
+  exact cents. A discount makes the group rate on gross food lower
+  than the percent chosen, and rounding the tip up makes it higher.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -56,9 +61,21 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.10.0
+Version: 1.11.0
 
 Changelog:
+- 2026-12-23 (1.11.0): Added an effective tip rate readout. Each
+  person's tip is rated as a percent of their own food subtotal
+  and compared with the group rate (total tip over total food),
+  naming who is above, below or at the group rate, with the
+  deviation in percentage points and in cents from the exact
+  proportional amount. The deviation cents stay under a cent and
+  add up to zero, which shows the proportional split keeps
+  everyone on the group rate except for cent rounding. It also
+  shows the group rate on the discounted base, so a discount
+  lowering the rate on gross food, or a round up raising it, is
+  visible instead of surprising. It shows in the results and the
+  CSV export, and it never changes what anyone owes.
 - 2026-12-23 (1.10.0): Added an item sharing concentration readout.
   Each person's subtotal is split into solo items (only them) and
   shared items (two or more people) with the same exact cent split
@@ -124,3 +141,4 @@ Dec 23 update: tip ladder pricing the standard 15, 18, 20 and 25 percent tips pe
 Dec 23 update: whole dollar shares by largest remainder, adding up to the check total rounded to the nearest dollar, with the rounding difference shown.
 Dec 23 update: cash breakdown giving the fewest US bills and coins for each settle up payment in exact cents.
 Dec 23 update: item sharing concentration splitting each subtotal into solo and shared items in exact cents, naming who leans most on shared items.
+Dec 23 update: effective tip rate per person against the group rate, with deviation in percentage points and exact cents, showing how a discount or a tip round up moves the rate actually paid.

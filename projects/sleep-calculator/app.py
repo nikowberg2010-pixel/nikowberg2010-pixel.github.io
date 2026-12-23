@@ -160,25 +160,55 @@ def _social_jetlag(recent):
     Social jetlag is how far your body clock shifts on weekends. It
     needs bed and wake times, which older log rows do not have, so rows
     without both times are skipped and counted. Needs at least two
-    timed nights on each side before it compares. This is a planning
-    summary from your own log, not a medical measure.
+    timed nights on each side before it compares. The shift is also
+    broken down into its two halves: how far bedtime moves and how
+    far wake time moves, each averaged on the 24 hour circle so
+    times either side of midnight compare correctly. The midpoint
+    shift is about half of those two shifts added together, and the
+    gap between them is the change in time in bed, so the readout
+    can say whether a later weekend clock comes mostly from staying
+    up later, sleeping in later, or both moving together. That is
+    descriptive only. This is a planning summary from your own log,
+    not a medical measure.
     """
     weekday=[]; weekend=[]; untimed=0
     for r in recent:
         if not r.get('bedtime') or not r.get('wake_time'):
             untimed+=1; continue
-        midpoint,_hours=_midpoint_minutes(r['bedtime'],r['wake_time'])
+        midpoint,time_in_bed=_midpoint_minutes(r['bedtime'],r['wake_time'])
         group=weekend if datetime.strptime(r['date'],'%Y-%m-%d').weekday()>=4 else weekday
-        group.append(midpoint)
+        group.append({'midpoint':midpoint,'bed':_clock_minutes(r['bedtime']),
+                      'wake':_clock_minutes(r['wake_time']),
+                      'time_in_bed_hours':time_in_bed})
     base={'weekday_timed_nights':len(weekday),'weekend_timed_nights':len(weekend),
           'nights_without_times':untimed}
     if len(weekday)<2 or len(weekend)<2:
         return {**base,'weekday_midpoint':None,'weekend_midpoint':None,
-                'social_jetlag_hours':None,
+                'social_jetlag_hours':None,'midpoint_shift_minutes':None,
+                'weekday_bedtime':None,'weekend_bedtime':None,
+                'weekday_wake_time':None,'weekend_wake_time':None,
+                'bedtime_shift_minutes':None,'wake_shift_minutes':None,
+                'bedtime_contribution_minutes':None,
+                'wake_contribution_minutes':None,
+                'weekday_time_in_bed_hours':None,
+                'weekend_time_in_bed_hours':None,
+                'time_in_bed_difference_minutes':None,
+                'shift_driver':None,'driver_note':None,
                 'note':'Log bed and wake times for at least two weekday and two '
                        'weekend nights to estimate social jetlag.'}
-    wd=_circular_mean_minutes(weekday); we=_circular_mean_minutes(weekend)
-    diff=((we-wd+720)%1440)-720  # signed shift, weekend later is positive
+    def signed_shift(weekend_mean,weekday_mean):
+        return ((weekend_mean-weekday_mean+720)%1440)-720
+    wd=_circular_mean_minutes([n['midpoint'] for n in weekday])
+    we=_circular_mean_minutes([n['midpoint'] for n in weekend])
+    wd_bed=_circular_mean_minutes([n['bed'] for n in weekday])
+    we_bed=_circular_mean_minutes([n['bed'] for n in weekend])
+    wd_wake=_circular_mean_minutes([n['wake'] for n in weekday])
+    we_wake=_circular_mean_minutes([n['wake'] for n in weekend])
+    diff=signed_shift(we,wd)  # signed shift, weekend later is positive
+    bed_shift=signed_shift(we_bed,wd_bed)
+    wake_shift=signed_shift(we_wake,wd_wake)
+    wd_in_bed=sum(n['time_in_bed_hours'] for n in weekday)/len(weekday)
+    we_in_bed=sum(n['time_in_bed_hours'] for n in weekend)/len(weekend)
     hours=round(diff/60,2)
     if abs(hours)<0.5:
         note='Your sleep midpoint barely moves on weekends, so your body clock stays steady.'
@@ -188,8 +218,46 @@ def _social_jetlag(recent):
               'Monday wake ups feel earlier than they are.')
     else:
         note=f'Your sleep midpoint shifts {abs(hours)} hours earlier on weekends.'
+    # Which half of the night moves the midpoint. Each shift
+    # contributes about half of itself to the midpoint shift, so
+    # comparing the two contributions says where the shift comes
+    # from. Opposite signs mean the halves pull against each
+    # other, which mostly changes time in bed, not the midpoint.
+    direction='later' if diff>0 else 'earlier'
+    if bed_shift*wake_shift<0 and min(abs(bed_shift),abs(wake_shift))>=30:
+        driver='Bedtime and wake time pull in opposite directions'
+    elif abs(diff)<15:
+        driver='Barely moves'
+    elif abs(wake_shift)>=1.5*abs(bed_shift):
+        driver=f'Mostly the {direction} weekend wake time'
+    elif abs(bed_shift)>=1.5*abs(wake_shift):
+        driver=f'Mostly the {direction} weekend bedtime'
+    else:
+        driver=f'Bedtime and wake time both move {direction} together'
+    driver_note=(f'Weekend bedtime averages {_fmt_minutes(we_bed)} against '
+                 f'{_fmt_minutes(wd_bed)} on weekday nights '
+                 f'({round(bed_shift):+d} minutes) and weekend wake time '
+                 f'averages {_fmt_minutes(we_wake)} against '
+                 f'{_fmt_minutes(wd_wake)} ({round(wake_shift):+d} minutes), '
+                 f'so time in bed averages {round(we_in_bed,2)} hours on '
+                 f'weekend nights against {round(wd_in_bed,2)} on weekday '
+                 'nights. Time in bed is bed to wake time, not proven '
+                 'time asleep. Descriptive only, planning summary only, '
+                 'not a medical measure.')
     return {**base,'weekday_midpoint':_fmt_minutes(wd),'weekend_midpoint':_fmt_minutes(we),
-            'social_jetlag_hours':hours,'note':note}
+            'social_jetlag_hours':hours,'midpoint_shift_minutes':round(diff,1),
+            'weekday_bedtime':_fmt_minutes(wd_bed),
+            'weekend_bedtime':_fmt_minutes(we_bed),
+            'weekday_wake_time':_fmt_minutes(wd_wake),
+            'weekend_wake_time':_fmt_minutes(we_wake),
+            'bedtime_shift_minutes':round(bed_shift,1),
+            'wake_shift_minutes':round(wake_shift,1),
+            'bedtime_contribution_minutes':round(bed_shift/2,1),
+            'wake_contribution_minutes':round(wake_shift/2,1),
+            'weekday_time_in_bed_hours':round(wd_in_bed,2),
+            'weekend_time_in_bed_hours':round(we_in_bed,2),
+            'time_in_bed_difference_minutes':round(60*(we_in_bed-wd_in_bed),1),
+            'shift_driver':driver,'driver_note':driver_note,'note':note}
 
 def _regularity_stats(values):
     """Circular mean, stdev and shortest arc spread for clock minutes.
@@ -647,7 +715,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  <p>Duration consistency: <b>${a.consistency}</b> (typical swing ${a.duration_stdev_hours} hours, shortest ${a.shortest_hours}, longest ${a.longest_hours}).${a.trend_vs_previous_window!==null?` Trend vs the window before: ${a.trend_vs_previous_window>=0?'+':''}${a.trend_vs_previous_window} hours a night.`:''}</p>
  ${a.suggested_extra_per_night?`<p>To catch up gently, add about <b>${a.suggested_extra_per_night} hours a night</b> for the next 3 nights.</p>`:''}
  ${a.rested&&a.rested.rated_nights?`<p>Rested scores: average <b>${a.rested.average_rested} of 5</b> over ${a.rested.rated_nights} rated nights.${a.rested.hours_difference!==null?` Nights rated 4 or 5 averaged <b>${a.rested.avg_hours_rested_well} hours</b>, nights rated 1 or 2 averaged <b>${a.rested.avg_hours_rested_poorly} hours</b>.`:''}</p><p class="muted">${a.rested.note}</p>`:''}
- ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b>.</p><p class="muted">${a.social_jetlag.note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
+ ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b> (${a.social_jetlag.midpoint_shift_minutes} minutes).</p><p>What drives it: <b>${a.social_jetlag.shift_driver}</b>. Bedtime moves ${a.social_jetlag.bedtime_shift_minutes} minutes (${a.social_jetlag.weekday_bedtime} to ${a.social_jetlag.weekend_bedtime}) and wake time moves ${a.social_jetlag.wake_shift_minutes} minutes (${a.social_jetlag.weekday_wake_time} to ${a.social_jetlag.weekend_wake_time}), so time in bed averages ${a.social_jetlag.weekend_time_in_bed_hours} hours on weekend nights against ${a.social_jetlag.weekday_time_in_bed_hours} on weekday nights.</p><p class="muted">${a.social_jetlag.note} ${a.social_jetlag.driver_note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
  ${a.wake_regularity&&a.wake_regularity.stdev_minutes!==null?`<p>Wake time regularity: <b>${a.wake_regularity.verdict}</b>. Typical wake up <b>${a.wake_regularity.typical_wake_time}</b>, typical swing about <b>${Math.round(a.wake_regularity.stdev_minutes)} minutes</b>, earliest ${a.wake_regularity.earliest_wake_time} to latest ${a.wake_regularity.latest_wake_time} (${a.wake_regularity.spread_minutes} minute spread over ${a.wake_regularity.timed_nights} timed nights).</p><p class="muted">${a.wake_regularity.note}</p>`:`<p class="muted">${a.wake_regularity?a.wake_regularity.note:''}</p>`}
  ${a.bedtime_regularity&&a.bedtime_regularity.stdev_minutes!==null?`<p>Bedtime regularity: <b>${a.bedtime_regularity.verdict}</b>. Typical bedtime <b>${a.bedtime_regularity.typical_bedtime}</b>, typical swing about <b>${Math.round(a.bedtime_regularity.stdev_minutes)} minutes</b>, earliest ${a.bedtime_regularity.earliest_bedtime} to latest ${a.bedtime_regularity.latest_bedtime} (${a.bedtime_regularity.spread_minutes} minute spread over ${a.bedtime_regularity.timed_nights} timed nights).</p><p class="muted">${a.bedtime_regularity.note}</p>`:`<p class="muted">${a.bedtime_regularity?a.bedtime_regularity.note:''}</p>`}
  ${a.sleep_efficiency&&a.sleep_efficiency.efficiency_percent!==null?`<p>Sleep efficiency: <b>${a.sleep_efficiency.efficiency_percent}%</b> of time in bed asleep (${a.sleep_efficiency.avg_hours_asleep} of ${a.sleep_efficiency.avg_time_in_bed_hours} hours, about ${a.sleep_efficiency.avg_awake_in_bed_minutes} minutes awake in bed a night over ${a.sleep_efficiency.timed_nights} timed nights). ${a.sleep_efficiency.verdict}.</p><p class="muted">${a.sleep_efficiency.note}</p>`:`<p class="muted">${a.sleep_efficiency?a.sleep_efficiency.note:''}</p>`}

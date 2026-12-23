@@ -293,3 +293,45 @@ def test_max_q_peak_air_pressure():
     assert max_q_summary(20000,50,1)['max_q_verdict'].startswith('severe')
     assert max_q_summary(None,None,None)['max_q_kpa'] is None
     assert simulate({**DEFAULTS,'prop_mass':0})['summary']['max_q_kpa'] is None
+
+def test_dry_mass_sensitivity_sweep():
+    s=simulate(DEFAULTS)['summary']
+    sweep=s['dry_mass_sensitivity']
+    assert [e['dry_mass_factor'] for e in sweep]==[0.9,1.0,1.1]
+    assert [e['dry_mass_kg'] for e in sweep]==[0.405,0.45,0.495]
+    light,base,heavy=sweep
+    # Base entry is the flight itself, not a rerun that could drift.
+    assert base['apogee_m']==s['apogee_m']==215.5
+    assert base['max_speed_ms']==s['max_speed_ms']
+    assert base['landing_speed_ms']==s['landing_speed_ms']
+    assert base['apogee_m_change_pct']==0.0
+    # Default rocket: 10 percent lighter gains about 10 percent of
+    # apogee, 10 percent heavier loses about 10 percent, and the
+    # heavier rocket also lands faster under the same parachute.
+    assert light['apogee_m']==237.1 and light['apogee_m_change_pct']==10.0
+    assert light['max_speed_ms']==76.6 and light['max_speed_ms_change_pct']==10.2
+    assert light['landing_speed_ms']==6.2 and light['landing_speed_ms_change_pct']==-6.1
+    assert heavy['apogee_m']==194.6 and heavy['apogee_m_change_pct']==-9.7
+    assert heavy['max_speed_ms']==63.4 and heavy['max_speed_ms_change_pct']==-8.8
+    assert heavy['landing_speed_ms']==6.9 and heavy['landing_speed_ms_change_pct']==4.5
+    assert light['apogee_m']>base['apogee_m']>heavy['apogee_m']
+    assert light['landing_speed_ms']<base['landing_speed_ms']<heavy['landing_speed_ms']
+    assert 'costs 9.7 percent of apogee' in s['dry_mass_sensitivity_verdict']
+    # Sweep variants match flying those dry masses directly, and do
+    # not recursively sweep themselves.
+    direct=simulate({**DEFAULTS,'dry_mass':0.495})['summary']
+    assert heavy['apogee_m']==direct['apogee_m']
+    assert simulate({**DEFAULTS,'dry_mass':0.495},
+                    include_sensitivity=False)['summary']['dry_mass_sensitivity'] is None
+    # No propellant means no liftoff at any dry mass, and percent
+    # changes against a zero apogee are nulls, not fake numbers.
+    grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert all(e['apogee_m']==0 for e in grounded['dry_mass_sensitivity'])
+    assert all(e['apogee_m_change_pct'] is None
+               for e in grounded['dry_mass_sensitivity'])
+    assert 'does not lift off' in grounded['dry_mass_sensitivity_verdict']
+    # A variant past the simulator mass cap reports nulls instead of
+    # failing the whole flight.
+    capped=simulate({**DEFAULTS,'dry_mass':95,'thrust':5000})['summary']
+    assert capped['dry_mass_sensitivity'][2]['apogee_m'] is None
+    assert 'outside simulator limits' in capped['dry_mass_sensitivity_verdict']

@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 stall speed margin"
+VERSION = "2026-12-23 equivalent flat plate area"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -346,6 +346,47 @@ def stall_speed_margin(shape, angle, cl):
             "speed_margin_pct": round(100 * (ratio - 1), 1),
             "stall_speed_verdict": verdict}
 
+
+def equivalent_flat_plate(drag_n, dynamic_pressure_pa):
+    """Equivalent flat plate area, drag divided by dynamic pressure.
+
+    Drag coefficients hide the size of the thing. A jet and a model
+    wing can share a cd while their drag differs by orders of
+    magnitude, because cd is measured against very different
+    reference areas. Equivalent flat plate area f = drag / q, which
+    is cd times reference area, puts it back in plain area units:
+    the drag equals a flat plate of area f, drag coefficient 1.0,
+    held square to the wind. That is why designers quote it when
+    comparing whole airplanes, cars and buildings. It does not
+    depend on speed or altitude in this model, only on cd and
+    reference area, so doubling speed quadruples drag while f stays
+    put, which is the check that the readout is honest. The square
+    side is the side of a square with the same area, for a size
+    you can picture. Zero dynamic pressure reports None instead of
+    dividing by zero.
+    """
+    if not (math.isfinite(drag_n) and math.isfinite(dynamic_pressure_pa)) \
+            or drag_n < 0 or dynamic_pressure_pa < 0:
+        raise ValueError("Drag and dynamic pressure must be finite and at or above zero.")
+    if dynamic_pressure_pa == 0:
+        return {"flat_plate_area_m2": None, "flat_plate_area_cm2": None,
+                "flat_plate_area_ft2": None, "flat_plate_square_side_cm": None,
+                "flat_plate_verdict": "no flat plate area at zero dynamic pressure"}
+    area_m2 = drag_n / dynamic_pressure_pa
+    if area_m2 < 0.02:
+        verdict = "very slippery, drag like a small plate held square to the wind"
+    elif area_m2 < 0.1:
+        verdict = "slippery, drag like a modest plate held square to the wind"
+    elif area_m2 < 0.5:
+        verdict = "draggy, drag like a large plate held square to the wind"
+    else:
+        verdict = "very draggy or very large, drag like a barn door held square to the wind"
+    return {"flat_plate_area_m2": round(area_m2, 4),
+            "flat_plate_area_cm2": round(area_m2 * 10000),
+            "flat_plate_area_ft2": round(area_m2 * 10.7639, 3),
+            "flat_plate_square_side_cm": round(math.sqrt(area_m2) * 100, 1),
+            "flat_plate_verdict": verdict}
+
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
@@ -415,7 +456,8 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         **turn_performance(shape, angle, speed),
         **lift_curve_slope(shape, angle),
         **stall_speed_margin(shape, angle, cl),
-        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall. Stall speed margin is sqrt(cl max over cl), the speed ratio above stall at the same weight if current lift equals weight, and it is not reported past stall where cl falls.",
+        **equivalent_flat_plate(drag, q),
+        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall. Stall speed margin is sqrt(cl max over cl), the speed ratio above stall at the same weight if current lift equals weight, and it is not reported past stall where cl falls. Equivalent flat plate area is drag divided by dynamic pressure, cd times reference area, the area of a plate with drag coefficient 1.0 held square to the wind that would make the same drag, so it compares whole shapes where cd alone hides size.",
     }
 
 def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
@@ -534,7 +576,7 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Stall speed margin',(result.speed_ratio_vs_stall===null?'n/a':result.speed_ratio_vs_stall+'x stall speed ('+result.speed_margin_pct+'% margin, using '+result.cl_used_pct_of_max+'% of cl max '+result.cl_max+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Stall speed margin',(result.speed_ratio_vs_stall===null?'n/a':result.speed_ratio_vs_stall+'x stall speed ('+result.speed_margin_pct+'% margin, using '+result.cl_used_pct_of_max+'% of cl max '+result.cl_max+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['Equivalent flat plate area',(result.flat_plate_area_m2===null?'n/a':result.flat_plate_area_m2+' m2 ('+result.flat_plate_area_cm2+' cm2, square about '+result.flat_plate_square_side_cm+' cm a side)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.turn_45_stall_margin_deg!==null&&result.turn_45_stall_margin_deg<0)?'Accelerated stall warning: '+result.turn_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();

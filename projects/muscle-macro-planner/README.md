@@ -32,7 +32,12 @@ and fiber at exactly 7 times the reported daily numbers, plus rough
 food equivalents for scale only, such as the weekly protein as
 cooked chicken breast, the carbs as dry rice, and the fat as olive
 oil, clearly labeled as rough estimates and not a shopping list.
-General information only, not medical advice.
+It also checks protein meal by meal against a rough general
+target of about 0.4 g per kg of body weight per meal, with the
+gap for each meal, how many meals meet it, and the extra protein
+every meal hitting it would take, so adding meals spreading the
+same daily protein too thin is visible. General information
+only, not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -46,9 +51,22 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.10.0
+Version: 1.11.0
 
 Changelog:
+- 2026-12-23 (1.11.0): Added a per meal protein target check.
+  Each meal in the split is checked against a rough general
+  target of about 0.4 g of protein per kg of body weight per
+  meal, with the gap in grams for every meal, how many of the
+  chosen meals meet it, the smallest meal, and the extra
+  protein every meal hitting the target would take on top of
+  the daily total. Because protein is split evenly, too many
+  meals spread the same daily protein thin and every meal
+  misses together, which the check now shows instead of only
+  averaging. It shows in the results and the CSV export. The
+  target is a comparison point, not a requirement for every
+  meal, and the daily total matters more. General information
+  only, not medical advice.
 - 2026-12-23 (1.10.0): Added a weekly grocery scale readout. One
   week of the plan is shown at exactly 7 times the reported daily
   calories, protein, carbs, fat and fiber, so it reconciles with
@@ -123,3 +141,4 @@ Dec 23 update: dynamic projection with 5 lb check in milestones, fixed calorie t
 Dec 23 update: rate of change verdict as a percent of body weight per week against a general sensible range. General information only, not medical advice.
 Dec 23 update: activity level sensitivity check pricing the same plan at every activity level, with the one step swing as the uncertainty band. General information only, not medical advice.
 Dec 23 update: weekly grocery scale readout with weekly totals at 7 times the daily plan and rough food equivalents for scale only, not a shopping list. General information only, not medical advice.
+Dec 23 update: per meal protein target check against about 0.4 g per kg per meal, with the gap for each meal and the extra protein every meal hitting it would take. General information only, not medical advice.

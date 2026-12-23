@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 12
+    assert VERSION == 13
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -327,7 +327,7 @@ def test_total_goals_distribution():
 
 def test_result_type_breakdown():
     from app import result_type_breakdown, VERSION
-    assert VERSION == 12
+    assert VERSION == 13
     # Hand built matrix: 2-0 half, 1-1 a quarter, 0-1 a quarter.
     m = [[0.0] * 8 for _ in range(8)]
     m[2][0] = 0.5; m[1][1] = 0.25; m[0][1] = 0.25
@@ -367,3 +367,52 @@ def test_result_type_breakdown():
     assert weak['most_likely_result_type'] == 'away_win_to_nil'
     with pytest.raises(ValueError):
         result_type_breakdown([])
+
+
+def test_lead_path():
+    from app import lead_path, VERSION
+    assert VERSION == 13
+    # Certain 2-1: three goal orders, home home away, home away
+    # home, away home home. Only the last has the home side
+    # trailing, only the first is wire to wire, and the away side
+    # trails at the end in all three.
+    m = [[0.0] * 8 for _ in range(8)]; m[2][1] = 1.0
+    g = lead_path(m)
+    assert g['home_ever_trails_pct'] == 33.3
+    assert g['away_ever_trails_pct'] == 100.0
+    assert g['both_sides_lead_pct'] == 33.3
+    assert g['home_win_from_behind_pct'] == 33.3
+    assert g['home_wire_to_wire_win_pct'] == 33.3
+    assert g['away_win_from_behind_pct'] == 0.0
+    # Certain 1-1: each side leads in one of the two orders, but
+    # both never lead in the same match, and nobody wins.
+    draw = [[0.0] * 8 for _ in range(8)]; draw[1][1] = 1.0
+    gd = lead_path(draw)
+    assert gd['home_ever_trails_pct'] == 50.0
+    assert gd['away_ever_trails_pct'] == 50.0
+    assert gd['both_sides_lead_pct'] == 0.0
+    assert gd['home_wire_to_wire_win_pct'] == 0.0
+    # Certain 0-0 and certain 3-0 pin the ends.
+    zero = [[0.0] * 8 for _ in range(8)]; zero[0][0] = 1.0
+    assert lead_path(zero)['both_sides_lead_pct'] == 0.0
+    rout = [[0.0] * 8 for _ in range(8)]; rout[3][0] = 1.0
+    assert lead_path(rout)['home_wire_to_wire_win_pct'] == 100.0
+    # Real prediction: a strong home side rarely trails, usually
+    # wins wire to wire when it wins, and a win from behind plus a
+    # wire to wire win cannot pass the matrix home win share.
+    r = predict('Arsenal', 'Manchester United')
+    g = r['lead_path']; d = r['result_type']['distribution_pct']
+    matrix_home_win = d['home_win_to_nil'] + d['home_win_conceding']
+    assert g['home_ever_trails_pct'] < g['away_ever_trails_pct']
+    assert g['home_wire_to_wire_win_pct'] > g['home_win_from_behind_pct']
+    assert (g['home_wire_to_wire_win_pct']
+            + g['home_win_from_behind_pct']) <= matrix_home_win + 0.11
+    assert g['both_sides_lead_pct'] <= min(g['home_ever_trails_pct'],
+                                           g['away_ever_trails_pct']) + 0.11
+    assert 'Lead path' in g['label'] and 'equally likely' in g['label']
+    # A weak home side flips who trails and who wins wire to wire.
+    weak = predict('Crystal Palace', 'Arsenal')['lead_path']
+    assert weak['home_ever_trails_pct'] > weak['away_ever_trails_pct']
+    assert weak['away_wire_to_wire_win_pct'] > weak['home_wire_to_wire_win_pct']
+    with pytest.raises(ValueError):
+        lead_path([])

@@ -456,6 +456,58 @@ check("posture trend too few safe",
       F.postureTrend(null, "pushup").firstHalfDeg === null &&
       F.summarizeSet([], 0, "pushup").postureTrend.verdict === "too-few-reps" &&
       F.summarizeSet([], 0).postureTrend.verdict === "exercise-unknown");
-check("form version bumped", F.version === 13);
+
+// Descent trend: dropping into the bottom faster late in a set.
+// Tempo trend (v8) already covers seconds per rep, this covers
+// the way down on its own.
+function descentReps(vals) {
+  return vals.map(function (v, i) {
+    return { n: i + 1, score: 90, tempoSec: 2, depthAngle: 85,
+             descentSec: v }; });
+}
+var dropping = F.descentTrend(descentReps([0.8, 0.8, 0.8, 0.4, 0.3, 0.2]));
+check("descent trend dropping faster named",
+      dropping.verdict === "dropping-faster" &&
+      dropping.firstHalfDescentSec === 0.8 &&
+      dropping.secondHalfDescentSec === 0.3 &&
+      dropping.descentChangePct === -62.5 &&
+      dropping.fastestRep === 6 && dropping.fastestDescentSec === 0.2 &&
+      dropping.repsUnderCutoff === 2 && dropping.cutoffSec === 0.35 &&
+      /Descent getting faster/.test(dropping.label), dropping.label);
+var controlled = F.summarizeSet(
+  descentReps([0.4, 0.4, 0.8, 0.8]), 0, "pushup").descentTrend;
+check("descent trend more controlled named",
+      controlled.verdict === "more-controlled" &&
+      controlled.firstHalfDescentSec === 0.4 &&
+      controlled.secondHalfDescentSec === 0.8 &&
+      controlled.descentChangePct === 100, controlled.label);
+var holdingDescent = F.descentTrend(descentReps([0.8, 0.8, 0.7, 0.8]));
+check("descent trend holding",
+      holdingDescent.verdict === "holding" &&
+      holdingDescent.descentChangePct === -6.3, holdingDescent.label);
+// Boundaries: exactly 25 percent faster counts as dropping
+// faster, exactly 25 percent slower as more controlled.
+check("descent trend boundaries",
+      F.descentTrend(descentReps([0.8, 0.8, 0.6, 0.6])).verdict ===
+        "dropping-faster" &&
+      F.descentTrend(descentReps([0.8, 0.8, 1, 1])).verdict ===
+        "more-controlled" &&
+      F.descentTrend(descentReps([1, 1, 0.76, 0.76])).verdict ===
+        "holding");
+// Reps without descent data are skipped, fastest rep still points
+// at the right rep in the full set.
+var gappyDescent = F.descentTrend([
+  { n: 1, score: 90 }, { n: 2, descentSec: 0.8 },
+  { n: 3, descentSec: 0.8 }, { n: 4, descentSec: 0.3 },
+  { n: 5, descentSec: 0.2 }]);
+check("descent trend skips missing descent",
+      gappyDescent.reps === 4 && gappyDescent.fastestRep === 5 &&
+      gappyDescent.verdict === "dropping-faster", gappyDescent.label);
+check("descent trend too few safe",
+      F.descentTrend(descentReps([0.8, 0.8, 0.2])).verdict ===
+        "too-few-reps" &&
+      F.descentTrend(null).firstHalfDescentSec === null &&
+      F.summarizeSet([], 0).descentTrend.verdict === "too-few-reps");
+check("form version bumped", F.version === 14);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

@@ -30,7 +30,16 @@ into wind angle needed to hold the runway track at 1.3 x stall approach
 speed, with ground speed along the track and the crosswind that gives a
 15 degree crab as a rule of thumb, not a published limit. If the
 crosswind matches approach speed it reports that the track cannot be
-held instead of a fake angle.</p>
+held instead of a fake angle. Endurance and still air range assume the
+battery watt hours you enter (default 24.4 Wh, an assumed 3S 2200 mAh
+pack), only 80 percent of it usable so a reserve remains, and 65
+percent motor, ESC and propeller efficiency together. Those are
+educational assumptions, not measured values. Range speed is the best
+lift to drag speed, endurance speed is the minimum power speed capped
+at 1.15 x stall because the true minimum power speed sits below stall
+for this draggy airframe. Wind, climbs, turns, takeoff and landing
+spend energy the estimate does not charge for, so treat it as an
+upper bound.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>
@@ -46,6 +55,7 @@ held instead of a fake angle.</p>
 <label>Glide start altitude m <input name=glide_altitude_m type=number step=10 value=100 min=0></label>
 <label>Bank angle deg, 0 to 75 <input name=bank_angle_deg type=number step=5 value=30 min=0 max=75></label>
 <label>Landing brake friction, 0 to 1 <input name=landing_brake_mu type=number step=0.05 value=0.2 min=0 max=1></label>
+<label>Battery Wh, assumed pack <input name=battery_wh type=number step=0.1 value=24.4 min=0></label>
 <label>Left motor running <input name=left_running type=checkbox checked></label>
 <label>Right motor running <input name=right_running type=checkbox checked></label>
 <button>Analyse</button></form><pre id=out></pre>

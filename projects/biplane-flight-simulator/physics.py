@@ -407,12 +407,136 @@ def crosswind_estimate(mass_kg, crosswind_ms=0.0, headwind_ms=0.0):
     }
 
 
+def endurance_estimate(mass_kg, max_static_thrust_n, battery_wh=24.4,
+                       usable_fraction=0.80, drivetrain_efficiency=0.65):
+    """Battery endurance and still air range estimate from the drag polar.
+
+    Two different cruise speeds matter and they are not the same.
+    Maximum range sits at maximum lift to drag, CL = sqrt(CD0 / k),
+    the best glide point. Maximum endurance sits at minimum power,
+    CL = sqrt(3 x CD0 / k), which for this draggy biplane is about
+    1.36, above CLmax 1.15, so the true minimum power speed is below
+    stall and not flyable. The endurance speed here is therefore
+    capped at 1.15 x stall, the same margin as liftoff, and the
+    verdict says so instead of pretending the optimum is reachable.
+
+    Electrical power is drag times speed divided by drivetrain
+    efficiency. The default battery is an assumed 3S 2200 mAh pack,
+    11.1 V times 2.2 Ah is about 24.4 Wh, and only usable_fraction
+    of it is spent, keeping a reserve instead of draining the pack
+    flat. The default efficiency 0.65 covers motor, ESC and
+    propeller losses together. Both are educational assumptions,
+    stated here because the answer moves a lot with them, not
+    measured values for a specific pack or motor. Cruise throttle
+    is the drag at range speed divided by the thrust the running
+    motors still make at that speed under the same falloff the
+    climb model uses. If full throttle cannot hold level cruise,
+    endurance and range report None instead of a fake number.
+    Still air only: wind, climbs, turns, takeoff and landing all
+    spend energy this estimate does not charge for, so treat it as
+    an upper bound for planning, not a promise.
+    """
+    for name, v in [("mass_kg", mass_kg),
+                    ("max_static_thrust_n", max_static_thrust_n),
+                    ("battery_wh", battery_wh),
+                    ("usable_fraction", usable_fraction),
+                    ("drivetrain_efficiency", drivetrain_efficiency)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if max_static_thrust_n < 0:
+        raise ValueError("max_static_thrust_n must be >= 0")
+    if battery_wh < 0:
+        raise ValueError("battery_wh must be >= 0")
+    if not 0 < usable_fraction <= 1:
+        raise ValueError("usable_fraction must be above 0 and at most 1")
+    if not 0 < drivetrain_efficiency <= 1:
+        raise ValueError("drivetrain_efficiency must be above 0 and at most 1")
+    weight_n = mass_kg * G
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    k = 1.0 / (math.pi * ASPECT_RATIO * OSWALD_E)
+
+    def cruise(speed_ms):
+        cl = 2 * weight_n / (RHO * speed_ms ** 2 * WING_AREA)
+        cd = CD0 + k * cl * cl
+        drag_n = 0.5 * RHO * speed_ms ** 2 * WING_AREA * cd
+        power_w = drag_n * speed_ms / drivetrain_efficiency
+        thrust_available_n = max_static_thrust_n * max(
+            0.0, 1.0 - speed_ms / 45.0)
+        return drag_n, power_w, thrust_available_n
+
+    cl_range = math.sqrt(CD0 / k)
+    range_speed_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * cl_range))
+    cl_endurance = math.sqrt(3.0 * CD0 / k)
+    endurance_speed_raw_ms = math.sqrt(
+        2 * weight_n / (RHO * WING_AREA * cl_endurance))
+    endurance_speed_ms = max(endurance_speed_raw_ms, 1.15 * stall_ms)
+    capped = endurance_speed_ms > endurance_speed_raw_ms
+    range_drag_n, range_power_w, range_thrust_n = cruise(range_speed_ms)
+    _end_drag_n, endurance_power_w, endurance_thrust_n = cruise(
+        endurance_speed_ms)
+    usable_wh = battery_wh * usable_fraction
+    can_cruise = (range_thrust_n >= range_drag_n
+                  and endurance_thrust_n >= _end_drag_n)
+    if not can_cruise:
+        endurance_min = None
+        range_km = None
+        range_time_min = None
+        cruise_throttle_pct = None
+        verdict = ("running motors cannot hold level cruise at full "
+                   "throttle in this model, so no endurance or range "
+                   "is reported")
+    elif usable_wh == 0:
+        endurance_min = 0.0
+        range_km = 0.0
+        range_time_min = 0.0
+        cruise_throttle_pct = round(100 * range_drag_n / range_thrust_n, 1)
+        verdict = "no usable battery energy, endurance and range are zero"
+    else:
+        endurance_min = round(60 * usable_wh / endurance_power_w, 1)
+        range_time_min = round(60 * usable_wh / range_power_w, 1)
+        range_km = round(range_speed_ms * 3600 * usable_wh
+                         / range_power_w / 1000, 2)
+        cruise_throttle_pct = round(100 * range_drag_n / range_thrust_n, 1)
+        if endurance_min < 8:
+            verdict = ("short endurance at this weight and battery, "
+                       "plan a timer and land with reserve")
+        elif endurance_min < 15:
+            verdict = ("modest endurance, typical of a small pack "
+                       "carrying payload, watch the timer")
+        else:
+            verdict = ("comfortable endurance for a model pack at "
+                       "this weight, still land with reserve")
+        if capped:
+            verdict += ("; minimum power speed sits below stall for "
+                        "this draggy airframe, so endurance speed is "
+                        "capped at 1.15 x stall")
+    return {
+        "battery_wh": battery_wh,
+        "usable_battery_wh": round(usable_wh, 1),
+        "battery_usable_fraction": usable_fraction,
+        "drivetrain_efficiency": drivetrain_efficiency,
+        "endurance_speed_kmh": round(endurance_speed_ms * 3.6, 1),
+        "endurance_power_w": round(endurance_power_w, 1),
+        "max_endurance_min": endurance_min,
+        "range_speed_kmh": round(range_speed_ms * 3.6, 1),
+        "range_drag_n": round(range_drag_n, 2),
+        "range_power_w": round(range_power_w, 1),
+        "range_time_min": range_time_min,
+        "still_air_range_km": range_km,
+        "cruise_throttle_pct": cruise_throttle_pct,
+        "endurance_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
             wind_ms=2.0, wind_dir_deg=0.0, gust_ms=1.0,
             elevator_trim_deg=0.0, throttle=0.85, glide_altitude_m=100.0,
-            bank_angle_deg=30.0, landing_brake_mu=0.20):
+            bank_angle_deg=30.0, landing_brake_mu=0.20, battery_wh=24.4):
     """wind_dir_deg: 0 = headwind, 180 = tailwind, 90 = crosswind.
     electronics_pos_cm: offset from ideal CG, positive = aft."""
     for name, v in [("bottles", bottles), ("bottle_kg", bottle_kg),
@@ -421,7 +545,8 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
                     ("gust_ms", gust_ms), ("throttle", throttle),
                     ("glide_altitude_m", glide_altitude_m),
                     ("bank_angle_deg", bank_angle_deg),
-                    ("landing_brake_mu", landing_brake_mu)]:
+                    ("landing_brake_mu", landing_brake_mu),
+                    ("battery_wh", battery_wh)]:
         if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) or v < 0:
             raise ValueError(f"{name} must be a finite number >= 0")
     throttle = min(throttle, 1.0)
@@ -514,6 +639,14 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # current crosswind component, at the 1.3 x stall approach speed.
     crosswind_est = crosswind_estimate(mass, crosswind_ms=crosswind,
                                        headwind_ms=headwind)
+    # Endurance and still air range on the assumed battery. Full
+    # thrust of the running motors is the capability limit here,
+    # not the current throttle setting, and the cruise throttle
+    # the estimate reports is what level cruise actually needs.
+    max_static_thrust_n = ((thrust_left_n if left_running else 0.0) +
+                           (thrust_right_n if right_running else 0.0))
+    endurance = endurance_estimate(mass, max_static_thrust_n,
+                                   battery_wh=battery_wh)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -556,6 +689,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append(f"Crosswind {crosswind:.1f} m/s matches or beats approach speed. The model cannot hold the runway track.")
     elif crosswind_est["crab_angle_deg"] > 15:
         warnings.append(f"Crab angle {crosswind_est['crab_angle_deg']:.1f} degrees to hold the runway track, past the 15 degree rule of thumb. Max crosswind at 15 degrees is about {crosswind_est['max_crosswind_15deg_ms']:.1f} m/s at this weight.")
+    if endurance["max_endurance_min"] is None:
+        warnings.append("Running motors cannot hold level cruise, so no endurance or still air range is reported.")
+    elif endurance["max_endurance_min"] < 8:
+        warnings.append(f"Short endurance about {endurance['max_endurance_min']:.1f} min on the assumed battery. Set a timer and land with reserve.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -613,6 +750,17 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "track_ground_speed_kmh": crosswind_est["track_ground_speed_kmh"],
         "max_crosswind_15deg_ms": crosswind_est["max_crosswind_15deg_ms"],
         "crosswind_verdict": crosswind_est["crosswind_verdict"],
+        "battery_wh": endurance["battery_wh"],
+        "usable_battery_wh": endurance["usable_battery_wh"],
+        "endurance_speed_kmh": endurance["endurance_speed_kmh"],
+        "endurance_power_w": endurance["endurance_power_w"],
+        "max_endurance_min": endurance["max_endurance_min"],
+        "range_speed_kmh": endurance["range_speed_kmh"],
+        "range_power_w": endurance["range_power_w"],
+        "range_time_min": endurance["range_time_min"],
+        "still_air_range_km": endurance["still_air_range_km"],
+        "cruise_throttle_pct": endurance["cruise_throttle_pct"],
+        "endurance_verdict": endurance["endurance_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

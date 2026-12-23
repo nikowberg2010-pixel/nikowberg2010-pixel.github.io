@@ -482,3 +482,57 @@ def test_track_carries_signal_light_time(monkeypatch):
     # there matches the peak slant range it is reported beside.
     expected=app.signal_light_time(result['passes'][0]['peak_slant_range_km'])
     assert peak['signal_one_way_ms']==expected['signal_one_way_ms']
+
+def test_orbital_velocity_and_specific_energy():
+    import app, math, pytest
+    # Synthetic check at ISS altitude near 420 km: circular orbit
+    # speed about 7.66 km/s, kinetic energy about 29.35 MJ per kg,
+    # and total specific energy the negative mirror of the kinetic.
+    iss=app.orbital_velocity_energy(420)
+    assert iss['orbital_velocity_km_s']==7.66
+    assert iss['orbital_velocity_kmh']==27581
+    assert iss['kinetic_energy_mj_per_kg']==29.35
+    assert iss['potential_energy_mj_per_kg']==-58.7
+    assert iss['specific_orbital_energy_mj_per_kg']==-29.35
+    assert 'low orbit speed' in iss['orbital_energy_verdict']
+    # Circular orbit identities: kinetic plus potential is the total,
+    # kinetic is minus the total, potential is twice the total.
+    for alt in (0,420,850,35786):
+        e=app.orbital_velocity_energy(alt)
+        assert abs(e['kinetic_energy_mj_per_kg']
+                   +e['potential_energy_mj_per_kg']
+                   -e['specific_orbital_energy_mj_per_kg'])<0.02
+        assert abs(e['kinetic_energy_mj_per_kg']
+                   +e['specific_orbital_energy_mj_per_kg'])<0.02
+        # Speed squared over two is the kinetic energy per kg, with
+        # km/s units giving megajoules per kg directly.
+        assert abs(e['orbital_velocity_km_s']**2/2
+                   -e['kinetic_energy_mj_per_kg'])<0.05
+    # Higher is slower but closer to escaping: speed and kinetic
+    # energy fall with altitude while total energy rises toward zero.
+    geo=app.orbital_velocity_energy(35786)
+    assert geo['orbital_velocity_km_s']==3.07
+    assert geo['specific_orbital_energy_mj_per_kg']==-4.73
+    assert geo['orbital_velocity_km_s']<iss['orbital_velocity_km_s']
+    assert geo['specific_orbital_energy_mj_per_kg']>iss['specific_orbital_energy_mj_per_kg']
+    assert 'small push per kilogram escapes' in geo['orbital_energy_verdict']
+    # Even skimming the surface needs about 7.91 km/s. No circular
+    # orbit around Earth is faster than that.
+    assert app.orbital_velocity_energy(0)['orbital_velocity_km_s']==7.91
+    assert app.orbital_velocity_energy(850)['orbital_velocity_km_s']==7.43
+    with pytest.raises(ValueError):
+        app.orbital_velocity_energy(-10)
+
+def test_track_carries_orbital_velocity_energy(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    expected=app.orbital_velocity_energy(420)
+    assert current['orbital_velocity_km_s']==expected['orbital_velocity_km_s']==7.66
+    assert current['specific_orbital_energy_mj_per_kg']==-29.35
+    assert current['kinetic_energy_mj_per_kg']==29.35
+    # The circular estimate sits beside the SGP4 speed, close to it
+    # for a near circular orbit but not pretending to be it.
+    assert abs(current['orbital_velocity_kmh']-current['speed_kmh'])<100

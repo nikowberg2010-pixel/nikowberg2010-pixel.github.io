@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 13.
+// Air Writing recognizer and pen tracking, version 14.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -1018,6 +1018,84 @@
       verdict: verdict, label: label };
   }
 
+  // Letter aspect trend across a word (v14). Height trend (v12)
+  // says whether letters shrink or grow and spacing trend (v13)
+  // whether gaps close up, but neither says whether letters get
+  // wider or narrower for their height as the word is written,
+  // which is what happens when the writer starts stretching
+  // letters sideways to use the room, or squeezing them thin to
+  // fit. Input is the segmentBoxes list from recognizeWord in
+  // drawing order, or plain width over height aspect ratios. A
+  // straight line fit through the aspect ratios gives the change
+  // per letter and the fitted change across the whole word, both
+  // as a percent of the median aspect ratio so the reading holds
+  // at any size. A fitted change of 30 percent of the median
+  // aspect or more across the word earns a widening or narrowing
+  // callout. Needs at least 4 letters. The cutoffs are a
+  // heuristic, not a measured accuracy score, and a word mixing
+  // naturally wide and narrow letters, like W next to I, will
+  // trip it without anything being wrong.
+  function letterAspectTrend(boxes) {
+    var aspects = (Array.isArray(boxes) ? boxes : []).map(function (b) {
+      if (typeof b === "number") return b;
+      if (!b) return NaN;
+      if (typeof b.minX === "number" && typeof b.maxX === "number" &&
+          typeof b.minY === "number" && typeof b.maxY === "number" &&
+          b.maxY > b.minY && b.maxX > b.minX)
+        return (b.maxX - b.minX) / (b.maxY - b.minY);
+      return NaN;
+    }).filter(function (a) { return isFinite(a) && a > 0; });
+    if (aspects.length < 4)
+      return { letters: aspects.length, medianAspect: null,
+        aspects: [], changePerLetterPct: null, totalChangePct: null,
+        firstAspect: null, lastAspect: null,
+        verdict: "too few letters",
+        label: "Write at least 4 letters before letter aspect trend can be judged." };
+    var sorted = aspects.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(sorted.length / 2);
+    var medianAspect = sorted.length % 2 ? sorted[mid]
+      : (sorted[mid - 1] + sorted[mid]) / 2;
+    var n = aspects.length;
+    var meanX = (n - 1) / 2;
+    var meanY = aspects.reduce(function (a, v) { return a + v; }, 0) / n;
+    var num = 0, den = 0;
+    aspects.forEach(function (a, i) {
+      num += (i - meanX) * (a - meanY);
+      den += (i - meanX) * (i - meanX);
+    });
+    var slope = den ? num / den : 0;
+    var changePerLetterPct = Math.round(slope / medianAspect * 1000) / 10;
+    var totalChangePct = Math.round(slope * (n - 1) / medianAspect * 1000) / 10;
+    var verdict = totalChangePct >= 30 ? "letters widening"
+      : totalChangePct <= -30 ? "letters narrowing"
+      : "aspect steady";
+    var label = verdict === "letters widening"
+      ? "Your letters are getting wider for their height as you write, " +
+        "fitted width to height ratio grows about " + totalChangePct +
+        " percent of the typical ratio across the word. Keep every " +
+        "letter the same shape, stretched late letters are easy to " +
+        "misread. Heuristic, not an accuracy score."
+      : verdict === "letters narrowing"
+        ? "Your letters are getting narrower for their height as you " +
+          "write, fitted width to height ratio shrinks about " +
+          Math.abs(totalChangePct) + " percent of the typical ratio " +
+          "across the word. Give every letter its full width, squeezed " +
+          "thin letters merge their strokes. Heuristic, not an " +
+          "accuracy score."
+        : "Letter shape looks steady, fitted width to height change " +
+          "about " + Math.abs(totalChangePct) + " percent of the " +
+          "typical ratio across " + n + " letters.";
+    return { letters: n,
+      medianAspect: Math.round(medianAspect * 100) / 100,
+      aspects: aspects.map(function (a) {
+        return Math.round(a * 100) / 100; }),
+      changePerLetterPct: changePerLetterPct,
+      totalChangePct: totalChangePct,
+      firstAspect: Math.round(aspects[0] * 100) / 100,
+      lastAspect: Math.round(aspects[n - 1] * 100) / 100,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1344,11 +1422,12 @@
     letterSizeFit: letterSizeFit, letterSpacingFit: letterSpacingFit,
     baselineDrift: baselineDrift, letterHeightTrend: letterHeightTrend,
     letterSpacingTrend: letterSpacingTrend,
+    letterAspectTrend: letterAspectTrend,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 13
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 14
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

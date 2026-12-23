@@ -526,6 +526,56 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterSpacingTrend(['x', null, { minX: 0 }]).medianHeight ===
           null);
 })();
-check('version bumped', AW.version === 13);
+
+// Letter aspect trend across a word. Aspect ratios are width over
+// height, so 0.5 is a letter half as wide as it is tall.
+(function () {
+  const widening = AW.letterAspectTrend([0.5, 0.6, 0.7, 0.8, 0.9]);
+  check('aspect trend widening named',
+        widening.verdict === 'letters widening' &&
+        widening.letters === 5 && widening.medianAspect === 0.7 &&
+        widening.changePerLetterPct === 14.3 &&
+        widening.totalChangePct === 57.1 &&
+        widening.firstAspect === 0.5 && widening.lastAspect === 0.9 &&
+        /getting wider/.test(widening.label) &&
+        /Heuristic/.test(widening.label), JSON.stringify(widening));
+  const narrowing = AW.letterAspectTrend([90, 80, 70, 60, 50]
+    .map(w => ({ minX: 0, maxX: w, minY: 0, maxY: 100 })));
+  check('aspect trend narrowing from boxes',
+        narrowing.verdict === 'letters narrowing' &&
+        narrowing.totalChangePct === -57.1 &&
+        /getting narrower/.test(narrowing.label),
+        JSON.stringify(narrowing));
+  const steady = AW.letterAspectTrend([0.7, 0.71, 0.69, 0.7, 0.7]);
+  check('aspect trend steady', steady.verdict === 'aspect steady' &&
+        Math.abs(steady.totalChangePct) < 1, JSON.stringify(steady));
+  // One narrow letter in the middle with no steady trend stays
+  // steady, a naturally narrow letter like I is not a trend.
+  const dip = AW.letterAspectTrend([0.7, 0.7, 0.3, 0.7, 0.7]);
+  check('aspect trend single narrow letter not a trend',
+        dip.verdict === 'aspect steady', JSON.stringify(dip));
+  // Boundary: exactly 30 percent fitted change counts as
+  // widening, just under does not.
+  check('aspect trend boundaries',
+        AW.letterAspectTrend([0.85, 0.95, 1.05, 1.15]).verdict ===
+          'letters widening' &&
+        AW.letterAspectTrend([0.86, 0.95, 1.04, 1.13]).verdict ===
+          'aspect steady');
+  // Size scales out: double size letters with the same shapes
+  // give the same percentages.
+  const big = AW.letterAspectTrend([100, 120, 140, 160, 180]
+    .map(w => ({ minX: 0, maxX: w, minY: 0, maxY: 200 })));
+  check('aspect trend scales with size',
+        big.verdict === 'letters widening' &&
+        big.totalChangePct === 57.1 && big.medianAspect === 0.7,
+        JSON.stringify(big));
+  check('aspect trend too few safe',
+        AW.letterAspectTrend([0.5, 0.7, 0.9]).verdict ===
+          'too few letters' &&
+        AW.letterAspectTrend(null).letters === 0 &&
+        AW.letterAspectTrend(['x', NaN, null, { minX: 0 }])
+          .medianAspect === null);
+})();
+check('version bumped', AW.version === 14);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

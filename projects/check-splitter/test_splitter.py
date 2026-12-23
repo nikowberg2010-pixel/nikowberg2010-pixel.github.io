@@ -430,3 +430,72 @@ def test_sharing_concentration_all_shared_all_solo_and_ghost():
     assert sh['per_person'][2]['subtotal']==0
     assert sh['per_person'][2]['shared_percent_of_subtotal'] is None
     assert sh['most_shared_dependent'] in ('A','B')
+
+def test_effective_tip_rate_default_and_discount_and_round_up():
+    # Default check: 12.06 tip on 67.00 of food is exactly the 18
+    # percent chosen, and each person pays 18 percent of their own
+    # subtotal, so nobody is above or below the group rate.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko',
+      'tax':4.80,'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    etr=result['effective_tip_rate']
+    assert etr['group_effective_percent_of_food']==18.0
+    assert [p['effective_percent'] for p in etr['per_person']]==[18.0,18.0,18.0]
+    assert etr['at_group_rate']==['Niko','Alex','Sam']
+    assert etr['above_group_rate']==[] and etr['below_group_rate']==[]
+    assert etr['rate_spread_percentage_points']==0.0
+    assert etr['total_deviation_cents']==0.0 and etr['reconciles'] is True
+    # A discount shrinks the tip base: 20 percent chosen on 90 after
+    # a 10 discount on 100 of food is 18.00 of tip, which is 18
+    # percent of the gross food and 20 percent of the discounted base.
+    discounted=split_bill({'people':['A','B'],'tax':0,'discount':10,
+      'tip_percent':20,
+      'items':[{'name':'x','price':75,'shared_by':['A']},
+               {'name':'y','price':25,'shared_by':['B']}]})['effective_tip_rate']
+    assert discounted['chosen_tip_percent']==20.0
+    assert discounted['group_effective_percent_of_food']==18.0
+    assert discounted['group_effective_percent_of_discounted_base']==20.0
+    assert [p['tip'] for p in discounted['per_person']]==[13.50,4.50]
+    # Rounding the tip up pushes the effective rate the other way:
+    # 18 percent of 53 is 9.54, rounded up to 10, which is 18.87
+    # percent of the food actually paid.
+    rounded=split_bill({'people':['A','B'],'tax':0,'tip_percent':18,
+      'tip_round_up_dollars':1,
+      'items':[{'name':'x','price':53,'shared_by':['A','B']}]})
+    assert rounded['effective_tip_rate']['group_effective_percent_of_food']==18.87
+    assert rounded['summary']['tip']==10.0  # readout only, tip unchanged
+
+def test_effective_tip_rate_odd_cents_and_ghost():
+    # 67.00 shared three ways gives subtotals 22.34, 22.33 and
+    # 22.33, and the 12.06 tip splits 4.02 each. A pays a hair
+    # under the group rate and B and C a hair over, purely from
+    # cent rounding: every deviation is under a cent and they add
+    # up to zero exactly.
+    result=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':18,
+      'items':[{'name':'x','price':67,'shared_by':['A','B','C']}]})
+    etr=result['effective_tip_rate']
+    assert [p['effective_percent'] for p in etr['per_person']]==[17.99,18.0,18.0]
+    assert [p['deviation_percentage_points'] for p in etr['per_person']]==[-0.005,0.003,0.003]
+    assert [p['deviation_cents'] for p in etr['per_person']]==[-0.12,0.06,0.06]
+    assert etr['below_group_rate']==['A'] and etr['above_group_rate']==['B','C']
+    assert etr['highest_rate_person']=='B' and etr['lowest_rate_person']=='A'
+    assert etr['rate_spread_percentage_points']==0.01
+    assert etr['total_deviation_cents']==0.0 and etr['reconciles'] is True
+    assert round(sum(p['tip'] for p in etr['per_person']),2)==12.06
+    # A person sharing nothing has no food subtotal to rate, and a
+    # discount covering the whole check leaves no discounted base.
+    ghost=split_bill({'people':['A','B'],'tax':0,'tip_percent':20,
+      'items':[{'name':'x','price':10,'shared_by':['A']}]})['effective_tip_rate']
+    assert ghost['per_person'][1]['effective_percent'] is None
+    assert ghost['per_person'][1]['position_vs_group_rate'] is None
+    assert ghost['at_group_rate']==['A']
+    free=split_bill({'people':['A','B'],'tax':0,'discount':10,
+      'tip_percent':20,
+      'items':[{'name':'x','price':10,'shared_by':['A','B']}]})['effective_tip_rate']
+    assert free['group_effective_percent_of_food']==0.0
+    assert free['group_effective_percent_of_discounted_base'] is None

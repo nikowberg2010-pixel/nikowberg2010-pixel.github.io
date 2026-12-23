@@ -634,6 +634,70 @@ function postureTrend(reps, exercise) {
     verdict: verdict, label: label };
 }
 
+
+// Descent trend across a set (v14). Tempo trend (v8) already covers
+// seconds per rep and ascent time, but not the way down: as a set
+// gets hard, reps often start dropping into the bottom instead of
+// lowering under control, while total tempo can look unchanged
+// because the ascent slows at the same time. This compares average
+// descent time in the first half of a set with the second half,
+// names the fastest rep, and counts reps under the same 0.35 second
+// dropped descent cutoff the per rep scoring uses. A second half
+// descent at least 25 percent faster reads as dropping faster, at
+// least 25 percent slower as more controlled. Needs at least 4 reps
+// with descent data, middle rep of an odd set sits out both halves.
+// The cutoffs are a plain heuristic on 2D video timing, not a CFA
+// judge and not medical advice.
+function descentTrend(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.descentSec === "number" && r.descentSec > 0; });
+  if (rows.length < 4)
+    return { reps: rows.length, firstHalfDescentSec: null,
+      secondHalfDescentSec: null, descentChangePct: null,
+      fastestRep: null, fastestDescentSec: null,
+      repsUnderCutoff: null, cutoffSec: 0.35,
+      verdict: "too-few-reps",
+      label: "Too few reps with descent data to judge descent trend, " +
+        "need at least 4 reps" };
+  function avg(list) {
+    return Math.round(list.reduce(function (a, r) {
+      return a + r.descentSec; }, 0) / list.length * 100) / 100;
+  }
+  var half = Math.floor(rows.length / 2);
+  var first = avg(rows.slice(0, half));
+  var second = avg(rows.slice(rows.length - half));
+  var changePct = Math.round((second - first) / first * 1000) / 10;
+  var fastest = rows[0];
+  rows.forEach(function (r) {
+    if (r.descentSec < fastest.descentSec) fastest = r; });
+  var fastestRep = typeof fastest.n === "number"
+    ? fastest.n : reps.indexOf(fastest) + 1;
+  var under = rows.filter(function (r) {
+    return r.descentSec < 0.35; }).length;
+  var verdict = changePct <= -25 ? "dropping-faster"
+    : changePct >= 25 ? "more-controlled" : "holding";
+  var detail = "second half reps average " + second +
+    " seconds down against " + first + " seconds in the first half (" +
+    (changePct <= 0 ? Math.abs(changePct) + " percent faster"
+                    : changePct + " percent slower") +
+    "), fastest rep " + fastestRep + " at " + fastest.descentSec +
+    " seconds, " + under + " of " + rows.length +
+    " reps under the 0.35 second dropped descent cutoff";
+  var label = verdict === "dropping-faster"
+    ? "Descent getting faster as the set goes on, " + detail +
+      ", lower under control instead of dropping, or end the set"
+    : verdict === "more-controlled"
+      ? "Descent getting more controlled as the set goes on, " + detail +
+        ", you are owning the way down"
+      : "Descent holding through the set, " + detail;
+  return { reps: rows.length, firstHalfDescentSec: first,
+    secondHalfDescentSec: second, descentChangePct: changePct,
+    fastestRep: fastestRep, fastestDescentSec: fastest.descentSec,
+    repsUnderCutoff: under, cutoffSec: 0.35,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -650,6 +714,7 @@ function summarizeSet(reps, partials, exercise) {
     rangeConsistency: rangeConsistency([]),
     symmetryTrend: symmetryTrend([]),
     postureTrend: postureTrend([], exercise),
+    descentTrend: descentTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -712,6 +777,7 @@ function summarizeSet(reps, partials, exercise) {
     rangeConsistency: rangeConsistency(reps),
     symmetryTrend: symmetryTrend(reps),
     postureTrend: postureTrend(reps, exercise),
+    descentTrend: descentTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -886,10 +952,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             tempoTrend: tempoTrend, cleanStreak: cleanStreak,
             faultProfile: faultProfile, rangeConsistency: rangeConsistency,
             symmetryTrend: symmetryTrend, postureTrend: postureTrend,
+            descentTrend: descentTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 13 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 14 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);
