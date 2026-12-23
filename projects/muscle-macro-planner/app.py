@@ -285,6 +285,75 @@ def plan(data):
                 'same rough 3500 kcal per lb estimate, so use the '
                 'milestones as check in points and judge by weigh in '
                 'trends, not by the calendar.')}
+    # Rate of change verdict. A lb per week number means different
+    # things at different body weights, so the planned rate is also
+    # shown as a percent of body weight per week and judged against a
+    # general sensible range: about 0.25 to 0.5 percent of body
+    # weight per week for gaining, where slower usually means a
+    # leaner gain and faster usually means more fat along with the
+    # muscle. For a cut the comparison range is about 0.5 to 1
+    # percent per week, and slower than that is a deliberate, easier
+    # pace, not a failure. The percent shrinks as weight rises at the
+    # same lb per week, so the rate at target weight is shown too.
+    # General information only, not medical advice: age, training
+    # history and health all move what is sensible, and a growing
+    # teenager is also gaining from growth itself.
+    rate_pct=abs(planned_rate)/weight_lb*100 if planned_rate else 0.0
+    if not gain:
+        rate_verdict='No change planned'
+        rate_position=None
+        sensible_range=None
+        rate_note=('Target weight equals current weight, so there is no '
+                   'rate to judge. General information only, not medical advice.')
+    elif losing:
+        sensible_range=[round(0.005*weight_lb,2),round(0.01*weight_lb,2)]
+        if rate_pct<0.5:
+            rate_verdict='Slower than the general cut range'
+            rate_position='below'
+        elif rate_pct<=1.0:
+            rate_verdict='Within the general cut range'
+            rate_position='within'
+        else:
+            rate_verdict='Faster than the general cut range'
+            rate_position='above'
+        rate_note=('General information only, not medical advice. A cut of '
+                   'about 0.5 to 1 percent of body weight per week is a '
+                   'commonly cited general range. Slower than that is '
+                   'usually easier to sustain and to keep muscle through, '
+                   'faster usually costs more muscle and energy.')
+    else:
+        sensible_range=[round(0.0025*weight_lb,2),round(0.005*weight_lb,2)]
+        if rate_pct<0.15:
+            rate_verdict='Very slow gain'
+            rate_position='below'
+        elif rate_pct<0.25:
+            rate_verdict='Slow and lean gain'
+            rate_position='below'
+        elif rate_pct<=0.5:
+            rate_verdict='Within the sensible gain range'
+            rate_position='within'
+        else:
+            rate_verdict='Fast gain'
+            rate_position='above'
+        rate_note=('General information only, not medical advice. About '
+                   '0.25 to 0.5 percent of body weight per week is a '
+                   'commonly cited general range for gaining. Slower '
+                   'usually means a leaner gain, faster usually means '
+                   'more fat gained along with the muscle.')
+    if age<18 and gain:
+        rate_note+=(' Under 18, normal growth adds weight on its own, so '
+                    'judge the trend with a doctor or coach rather than '
+                    'chasing the scale alone.')
+    rate_assessment={
+        'planned_rate_lb_week':round(planned_rate,2),
+        'planned_rate_lb_month':round(planned_rate*4.345,2),
+        'percent_body_weight_per_week':round(rate_pct,3),
+        'percent_at_target_weight':(round(abs(planned_rate)/target_lb*100,3)
+                                    if planned_rate else 0.0),
+        'sensible_range_lb_week':sensible_range,
+        'position':rate_position,'verdict':rate_verdict,
+        'implied_daily_calorie_change':round(surplus),
+        'note':rate_note}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -313,7 +382,7 @@ def plan(data):
                 'spread the same daily total better.')},
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'calorie_split':calorie_split,'meal_split':meal_split,
-      'dynamic_projection':dynamic_projection,
+      'dynamic_projection':dynamic_projection,'rate_assessment':rate_assessment,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -369,6 +438,17 @@ def export():
         for m in dp['milestones']:
             w.writerow([f"milestone_{m['weight_lb']}_lb_maintenance_calories",m['maintenance_calories']])
             w.writerow([f"milestone_{m['weight_lb']}_lb_calories_to_keep_rate",m['calories_to_keep_rate']])
+    if r.get('rate_assessment'):
+        ra=r['rate_assessment']
+        w.writerow(['planned_rate_lb_week',ra['planned_rate_lb_week']])
+        w.writerow(['planned_rate_lb_month',ra['planned_rate_lb_month']])
+        w.writerow(['rate_percent_body_weight_per_week',ra['percent_body_weight_per_week']])
+        w.writerow(['rate_percent_at_target_weight',ra['percent_at_target_weight']])
+        w.writerow(['rate_sensible_range_lb_week',
+                    ' to '.join(str(v) for v in ra['sensible_range_lb_week'])
+                    if ra['sensible_range_lb_week'] else ''])
+        w.writerow(['rate_position',ra['position']])
+        w.writerow(['rate_verdict',ra['verdict']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -413,6 +493,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Calorie split: protein <b>${result.calorie_split.protein_percent}%</b> (${result.calorie_split.protein_kcal} kcal), carbs <b>${result.calorie_split.carbs_percent}%</b> (${result.calorie_split.carbs_kcal} kcal), fat <b>${result.calorie_split.fat_percent}%</b> (${result.calorie_split.fat_kcal} kcal). Sanity check: macro calories add to ${result.calorie_split.macro_kcal_total} of ${result.calorie_split.reported_calories} reported calories, percents add to ${result.calorie_split.percent_sum}%, so the split ${result.calorie_split.reconciles?'reconciles':'does not reconcile, check the numbers'}.</p><p class="muted">${result.calorie_split.note}</p>
  <p>Per kg of body weight (${result.macros_per_kg.body_weight_kg} kg): protein <b>${result.macros_per_kg.protein_g_per_kg} g/kg</b>, carbs <b>${result.macros_per_kg.carbs_g_per_kg} g/kg</b>, fat <b>${result.macros_per_kg.fat_g_per_kg} g/kg</b>. Protein sits <b>${result.macros_per_kg.protein_position}</b> the general 1.6 to 2.2 g/kg guidance range.</p><p class="muted">${result.macros_per_kg.note}</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
+ ${result.rate_assessment&&result.rate_assessment.sensible_range_lb_week?`<p>Rate check: <b>${result.rate_assessment.verdict}</b>. The planned ${result.rate_assessment.planned_rate_lb_week} lb a week is about <b>${result.rate_assessment.percent_body_weight_per_week}% of body weight a week</b> (${result.rate_assessment.planned_rate_lb_month} lb a month, ${result.rate_assessment.percent_at_target_weight}% a week by target weight), against a general sensible range of ${result.rate_assessment.sensible_range_lb_week[0]} to ${result.rate_assessment.sensible_range_lb_week[1]} lb a week at your current weight.</p><p class="muted">${result.rate_assessment.note}</p>`:''}
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
  <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein, ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>

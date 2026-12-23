@@ -182,6 +182,15 @@
       spacingEl.textContent = spacingFit.label;
       suggestEl.appendChild(spacingEl);
     }
+    var driftFit = AirWriting.baselineDrift(preview.segmentBoxes);
+    if (driftFit.verdict === "baseline falling" ||
+        driftFit.verdict === "baseline rising" ||
+        driftFit.verdict === "baseline uneven") {
+      var driftEl = document.createElement("div");
+      driftEl.className = "aw2-muted";
+      driftEl.textContent = driftFit.label;
+      suggestEl.appendChild(driftEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

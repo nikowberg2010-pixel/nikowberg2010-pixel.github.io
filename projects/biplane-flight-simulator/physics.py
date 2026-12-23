@@ -140,12 +140,109 @@ def banked_turn(mass_kg, bank_angle_deg=30.0):
     }
 
 
+def landing_estimate(mass_kg, headwind_ms=0.0, brake_mu=0.20):
+    """Landing distance over a 15 m obstacle, approach to full stop.
+
+    Approach is flown at 1.3 x stall, the same margin the climb
+    estimate uses, and touchdown at 1.15 x stall, matching liftoff.
+    The air segment descends from 15 m at the glide angle the drag
+    polar gives at approach speed, so most of the total is usually
+    air distance, not roll: a 15 m obstacle is tree height for a
+    model, and a draggy biplane glides down from it at about 7 to 1.
+    The ground roll is integrated in small steps with braking and
+    rolling friction (brake_mu times weight) plus aerodynamic drag
+    at a fixed ground attitude drag coefficient, because drag help
+    fades as speed drops while friction does not. Headwind shortens
+    both segments, a tailwind stretches both, and the signed drag
+    term means a strong tailwind can even push the model along.
+    Estimate only: no flare float, which adds distance, no ground
+    effect, flat grass, and brake_mu is a guess for grass and wheel
+    brakes, so treat the roll as a planning number, not a promise.
+    """
+    for name, v in [("mass_kg", mass_kg), ("headwind_ms", headwind_ms),
+                    ("brake_mu", brake_mu)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if not 0 <= brake_mu <= 1:
+        raise ValueError("brake_mu must be between 0 and 1")
+    weight_n = mass_kg * G
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    approach_ms = 1.3 * stall_ms
+    touchdown_ms = 1.15 * stall_ms
+    # Glide angle at approach speed from the same drag polar.
+    cl_app = 2 * weight_n / (RHO * approach_ms ** 2 * WING_AREA)
+    cd_app = CD0 + cl_app ** 2 / (math.pi * ASPECT_RATIO * OSWALD_E)
+    glide_angle = math.atan(cd_app / cl_app)
+    sink_ms = approach_ms * math.sin(glide_angle)
+    air_time_s = 15.0 / sink_ms
+    air_distance_m = max(0.0, (approach_ms * math.cos(glide_angle)
+                               - headwind_ms) * air_time_s)
+    # Ground roll integration. Airspeed is ground speed plus
+    # headwind, and drag is signed so a tailwind faster than the
+    # model pushes instead of braking.
+    ground_ms = max(0.0, touchdown_ms - headwind_ms)
+    touchdown_ground_ms = ground_ms
+    cd_ground = 0.10
+    roll_m = 0.0
+    dt = 0.01
+    steps = 0
+    # If the tailwind push at a standstill already beats friction,
+    # the model never stops, it gets pushed along. Report that
+    # instead of integrating toward an equilibrium it never reaches.
+    rest_drag_n = 0.5 * RHO * WING_AREA * cd_ground * \
+        headwind_ms * abs(headwind_ms)
+    if brake_mu * weight_n + rest_drag_n <= 0:
+        roll_m = None
+    while roll_m is not None and ground_ms > 0.01 and steps < 200000:
+        air_ms = ground_ms + headwind_ms
+        drag_n = 0.5 * RHO * WING_AREA * cd_ground * air_ms * abs(air_ms)
+        decel = (brake_mu * weight_n + drag_n) / mass_kg
+        if decel <= 0:
+            roll_m = None
+            break
+        ground_ms = max(0.0, ground_ms - decel * dt)
+        roll_m += ground_ms * dt
+        steps += 1
+    if roll_m is not None and ground_ms > 0.01:
+        roll_m = None
+    if roll_m is None:
+        verdict = ("tailwind push beats braking friction at this brake "
+                   "setting, it will not stop on its own, land into wind")
+        total_m = None
+    else:
+        total_m = air_distance_m + roll_m
+        if headwind_ms < -2:
+            verdict = ("tailwind landing, ground speed at touchdown is "
+                       "high and both segments stretch, turn around if "
+                       "you can")
+        elif roll_m < 15:
+            verdict = ("short ground roll, the air segment over the "
+                       "obstacle is most of the total distance")
+        elif roll_m < 30:
+            verdict = "moderate ground roll, plan the touchdown point early"
+        else:
+            verdict = ("long ground roll, heavy or fast at touchdown, "
+                       "use the whole field and brake gently")
+    return {
+        "approach_kmh": round(approach_ms * 3.6, 1),
+        "touchdown_kmh": round(touchdown_ms * 3.6, 1),
+        "touchdown_ground_kmh": round(touchdown_ground_ms * 3.6, 1),
+        "landing_air_distance_m": round(air_distance_m, 1),
+        "landing_roll_m": None if roll_m is None else round(roll_m, 1),
+        "landing_total_m": None if total_m is None else round(total_m, 1),
+        "landing_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
             wind_ms=2.0, wind_dir_deg=0.0, gust_ms=1.0,
             elevator_trim_deg=0.0, throttle=0.85, glide_altitude_m=100.0,
-            bank_angle_deg=30.0):
+            bank_angle_deg=30.0, landing_brake_mu=0.20):
     """wind_dir_deg: 0 = headwind, 180 = tailwind, 90 = crosswind.
     electronics_pos_cm: offset from ideal CG, positive = aft."""
     for name, v in [("bottles", bottles), ("bottle_kg", bottle_kg),
@@ -153,7 +250,8 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
                     ("electronics_kg", electronics_kg), ("wind_ms", wind_ms),
                     ("gust_ms", gust_ms), ("throttle", throttle),
                     ("glide_altitude_m", glide_altitude_m),
-                    ("bank_angle_deg", bank_angle_deg)]:
+                    ("bank_angle_deg", bank_angle_deg),
+                    ("landing_brake_mu", landing_brake_mu)]:
         if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) or v < 0:
             raise ValueError(f"{name} must be a finite number >= 0")
     throttle = min(throttle, 1.0)
@@ -234,6 +332,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # Banked turn at the chosen bank angle: stall speed rises with
     # load factor, which is the trap in a steep low turn to final.
     turn = banked_turn(mass, bank_angle_deg=bank_angle_deg)
+    # Landing over a 15 m obstacle on the current heading, so the
+    # same headwind component helps or hurts the landing too.
+    landing = landing_estimate(mass, headwind_ms=headwind,
+                               brake_mu=landing_brake_mu)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -265,6 +367,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append(f"Bank {bank_angle_deg:.0f} degrees raises stall speed to {turn['turn_stall_kmh']:.1f} km/h at {turn['load_factor_g']:.2f} g. Fly at least {turn['turn_speed_kmh']:.1f} km/h in the turn to keep a 1.3 stall margin.")
     if glide_altitude_m > 0 and glide["glide_range_ground_m"] <= 0:
         warnings.append("Engine-out glide drifts backwards over the ground in this headwind. A landing spot ahead is out of reach on this heading.")
+    if landing["landing_roll_m"] is None:
+        warnings.append("Landing roll does not stop at this brake setting in this tailwind. Land into wind.")
+    elif headwind < -2:
+        warnings.append(f"Tailwind landing: touchdown ground speed {landing['touchdown_ground_kmh']:.1f} km/h and landing roll about {landing['landing_roll_m']:.1f} m. Turn around if you can.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -304,6 +410,14 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "turn_rate_deg_s": turn["turn_rate_deg_s"],
         "turn_time_180_s": turn["turn_time_180_s"],
         "turn_verdict": turn["turn_verdict"],
+        "landing_brake_mu": landing_brake_mu,
+        "approach_kmh": landing["approach_kmh"],
+        "touchdown_kmh": landing["touchdown_kmh"],
+        "touchdown_ground_kmh": landing["touchdown_ground_kmh"],
+        "landing_air_distance_m": landing["landing_air_distance_m"],
+        "landing_roll_m": landing["landing_roll_m"],
+        "landing_total_m": landing["landing_total_m"],
+        "landing_verdict": landing["landing_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

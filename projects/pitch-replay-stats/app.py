@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 20
+VERSION = 21
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -730,6 +730,75 @@ def pass_network(events, top_n=5):
                     "from completed passes only. Track ids are per "
                     "clip, so the hub is a track in this clip, not a "
                     "named player across games."}
+
+
+def pass_tempo(events, clip_duration_s=None):
+    """How fast completed passes come, overall and per team (v21).
+
+    Pass counts say how much a team passed, tempo says how quickly
+    the ball moved between passes, which is the difference between
+    patient circulation and one touch combinations. Tempo here is
+    the gap between the start times of consecutive completed
+    passes: median gap is the headline because one long stoppage
+    wrecks a mean, so the mean and the longest gap are reported
+    beside it to show that skew instead of hiding it. Passes per
+    minute comes two ways and they answer different questions:
+    clip tempo divides by the whole clip length, stoppages
+    included, while median tempo is 60 over the median gap, the
+    rate during typical flowing play. Only completed passes with a
+    finite start time count. Interceptions, unknown outcomes, and
+    passes with no timestamp are skipped instead of guessed, and a
+    team with fewer than two timed completed passes reports no gap
+    instead of a fake tempo. Gaps run across turnovers and
+    stoppages inside the clip, so this is clip tempo, not a claim
+    about in possession speed.
+    """
+    def finite(value):
+        return isinstance(value, (int, float)) and math.isfinite(value)
+    def median(values):
+        ordered = sorted(values)
+        mid = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[mid]
+        return (ordered[mid - 1] + ordered[mid]) / 2
+    def row(times, team=None):
+        times = sorted(times)
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        med = median(gaps) if gaps else None
+        out = {"completed_timed": len(times),
+               "first_pass_s": round(times[0], 2) if times else None,
+               "last_pass_s": round(times[-1], 2) if times else None,
+               "median_gap_s": round(med, 2) if med is not None else None,
+               "mean_gap_s": round(sum(gaps) / len(gaps), 2) if gaps else None,
+               "longest_gap_s": round(max(gaps), 2) if gaps else None,
+               "median_tempo_passes_per_min":
+                   round(60 / med, 2) if med else None,
+               "clip_passes_per_min":
+                   round(len(times) / (clip_duration_s / 60), 2)
+                   if finite(clip_duration_s) and clip_duration_s > 0
+                   else None}
+        if team is not None:
+            out = {"team": team, **out}
+        return out
+    overall, by_team = [], {0: [], 1: []}
+    for ev in events or []:
+        if ev.get("outcome") != "completed" or not finite(ev.get("t_start")):
+            continue
+        overall.append(float(ev["t_start"]))
+        if ev.get("from_team") in (0, 1):
+            by_team[ev["from_team"]].append(float(ev["t_start"]))
+    result = row(overall)
+    result["clip_duration_s"] = (round(float(clip_duration_s), 2)
+                                 if finite(clip_duration_s)
+                                 and clip_duration_s > 0 else None)
+    result["teams"] = [row(by_team[t], team=t) for t in (0, 1)]
+    result["note"] = ("Tempo uses gaps between completed pass start "
+                      "times. Median tempo is 60 over the median gap, "
+                      "the rate in typical flowing play. Clip passes "
+                      "per minute divides by the whole clip, "
+                      "stoppages included. Gaps run across turnovers, "
+                      "so this is clip tempo, not in possession speed.")
+    return result
 
 
 def library_summary(results):
@@ -1660,7 +1729,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "switch_of_play_passes": switch_of_play_passes(passes["events"]),
             "pass_length_distribution": pass_length_distribution(passes["events"]),
             "pass_direction_split": pass_direction_split(passes["events"]),
-            "pass_network": pass_network(passes["events"])}
+            "pass_network": pass_network(passes["events"]),
+            "pass_tempo": pass_tempo(passes["events"],
+                                     clip_duration_s=(info or {}).get("duration"))}
 
 
 def demo_result() -> dict:
@@ -1965,6 +2036,17 @@ def export():
                              network.get("distinct_connections", ""),
                              network.get("repeat_connections", ""),
                              hub.get("track", ""), hub.get("total", "")])
+    tempo = result.get("pass_tempo") or {}
+    if tempo:
+        writer.writerow([]); writer.writerow(["pass_tempo", "team", "completed_timed", "first_pass_s", "last_pass_s", "median_gap_s", "mean_gap_s", "longest_gap_s", "median_tempo_passes_per_min", "clip_passes_per_min", "clip_duration_s"])
+        for q in [dict(tempo, team="overall")] + list(tempo.get("teams", [])):
+            writer.writerow(["pass_tempo", q.get("team", ""), q.get("completed_timed", ""),
+                             q.get("first_pass_s", ""), q.get("last_pass_s", ""),
+                             q.get("median_gap_s", ""), q.get("mean_gap_s", ""),
+                             q.get("longest_gap_s", ""),
+                             q.get("median_tempo_passes_per_min", ""),
+                             q.get("clip_passes_per_min", ""),
+                             tempo.get("clip_duration_s", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -2385,7 +2467,8 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}</p></div>`).join('');}
+function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
  <td><input type="checkbox" ${selected===p.id?'checked':''} onchange="selectPlayer(${p.id})"></td>

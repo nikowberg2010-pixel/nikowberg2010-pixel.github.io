@@ -328,7 +328,7 @@
           </div>
         </div>
         <p>Set a rocket's dry mass, propellant, thrust, burn time, diameter, drag, and launch angle, then fly it. The simulator models thrust, propellant mass loss, gravity, air density that thins with altitude, aerodynamic drag, the coast phase, and parachute descent.</p>
-<p class="demo-note">Dec 23 update: the full version takes a steady wind speed and reports how far the parachute descent drifts downwind before touchdown, for recovery planning. Dec 23 update: it also reports rail exit speed, because fins only steer once air flows over them and a slow exit risks weathercocking. Dec 23 update: ejection timing check with a motor delay input, reporting deploy speed and timing versus apogee with a warning when the parachute would open violently. Dec 23 update: burnout readout reports burnout time, altitude and speed, plus coast share of apogee. For the default rocket the motor stops at 56.9 m and coasting adds 73.6 percent of the apogee. Dec 23 update: descent duration splits the flight into ascent and parachute descent time. The default rocket climbs for 6.9 s and descends for 33.1 s, so descent is 82.7 percent of the 40.1 s flight. A bigger parachute lands softer but stays up longer for wind to carry. Dec 23 update: parachute sizing recommendation, the canopy area needed for a 5 m/s landing from dry mass and parachute drag. The default 0.12 m2 canopy lands hard at about 6.6 m/s, so it now recommends 0.206 m2, about 0.51 m across for a round canopy. Sea level density estimate. Dec 23 update: delta-v budget readout, deriving implied specific impulse from thrust and propellant flow and comparing ideal delta-v with the speed actually reached. The default motor implies about 57 seconds of specific impulse and 91.6 m/s of ideal delta-v, and gravity and drag leave about 75.9 percent of it as real speed. Constant thrust estimate.</p>
+<p class="demo-note">Dec 23 update: the full version takes a steady wind speed and reports how far the parachute descent drifts downwind before touchdown, for recovery planning. Dec 23 update: it also reports rail exit speed, because fins only steer once air flows over them and a slow exit risks weathercocking. Dec 23 update: ejection timing check with a motor delay input, reporting deploy speed and timing versus apogee with a warning when the parachute would open violently. Dec 23 update: burnout readout reports burnout time, altitude and speed, plus coast share of apogee. For the default rocket the motor stops at 56.9 m and coasting adds 73.6 percent of the apogee. Dec 23 update: descent duration splits the flight into ascent and parachute descent time. The default rocket climbs for 6.9 s and descends for 33.1 s, so descent is 82.7 percent of the 40.1 s flight. A bigger parachute lands softer but stays up longer for wind to carry. Dec 23 update: parachute sizing recommendation, the canopy area needed for a 5 m/s landing from dry mass and parachute drag. The default 0.12 m2 canopy lands hard at about 6.6 m/s, so it now recommends 0.206 m2, about 0.51 m across for a round canopy. Sea level density estimate. Dec 23 update: delta-v budget readout, deriving implied specific impulse from thrust and propellant flow and comparing ideal delta-v with the speed actually reached. The default motor implies about 57 seconds of specific impulse and 91.6 m/s of ideal delta-v, and gravity and drag leave about 75.9 percent of it as real speed. Constant thrust estimate. Dec 23 update: motor class readout from total impulse, average thrust times burn time, with the standard model rocket class letter where each letter doubles the range. The default motor, 28 N for 1.6 seconds, is 44.8 newton seconds, an F class motor in the 40 to 80 range. No propellant reports no class instead of a fake letter.</p>
         <ul class="feat">
           <li><b>Outputs</b> apogee, max speed, range, flight time, and thrust to weight ratio.</li>
           <li><b>Flight path chart</b> drawn from the simulated trajectory, plus CSV export of the flight data.</li>
@@ -376,7 +376,7 @@
           <span class="badge">Playable</span>
         </div>
         <p>Design a rocket from the nose cone down, then fly it. Choose the body shape and material for aerodynamics, pick an engine and fuel type (solid, kerosene, methane, hydrogen, or ion), set the fuel load, and add fins, steering systems, and a parachute. A live flight computer estimates thrust to weight, stability, drag, delta-v, and apogee before you commit to launch.</p>
-<p class="demo-note">Dec 23 update: the flight computer now predicts max-Q, the peak air pressure on ascent, and warns when a build would be crushed by its own speed. Dec 23 update: it also tracks gravity loss and drag loss, the delta-v your engine paid for that never became speed. Dec 23 update: the flight computer shows propellant mass fraction and mass ratio with a fuel light, balanced, or fuel heavy verdict. Dec 23 update: the flight computer shows peak g at burnout, the hardest push of the flight, because the same thrust shoves only the dry rocket once fuel is gone. Balanced peaks near 3.4 g, Solid chaos near 8.7 g. Dec 23 update: burnout state estimate, speed, altitude, and time when the fuel runs out, plus how much altitude coasting adds after. Balanced burns out near 623 m/s at about 16.0 km and coasts about 16.2 km more. Straight line estimate. Dec 23 update: peak Mach prediction in the flight computer, using a standard atmosphere speed of sound that falls with altitude. The Balanced preset crosses Mach 1 near 4.7 km and peaks at Mach 2.11, and builds peaking near Mach 1 get a transonic buffeting warning. Estimate, high altitude peak Mach runs slightly high. Dec 23 update: nose heating estimate from Mach and altitude air temperature, tracked separately from peak Mach because warmer lower air can heat more. Balanced peaks near 137 C at 16 km, Speed demon hits about 324 C and trips a warning, and Heavy lifter stays near 14 C because it only goes supersonic in freezing air. Upper bound for the hottest point on the nose, not the whole skin.</p>
+<p class="demo-note">Dec 23 update: the flight computer now predicts max-Q, the peak air pressure on ascent, and warns when a build would be crushed by its own speed. Dec 23 update: it also tracks gravity loss and drag loss, the delta-v your engine paid for that never became speed. Dec 23 update: the flight computer shows propellant mass fraction and mass ratio with a fuel light, balanced, or fuel heavy verdict. Dec 23 update: the flight computer shows peak g at burnout, the hardest push of the flight, because the same thrust shoves only the dry rocket once fuel is gone. Balanced peaks near 3.4 g, Solid chaos near 8.7 g. Dec 23 update: burnout state estimate, speed, altitude, and time when the fuel runs out, plus how much altitude coasting adds after. Balanced burns out near 623 m/s at about 16.0 km and coasts about 16.2 km more. Straight line estimate. Dec 23 update: peak Mach prediction in the flight computer, using a standard atmosphere speed of sound that falls with altitude. The Balanced preset crosses Mach 1 near 4.7 km and peaks at Mach 2.11, and builds peaking near Mach 1 get a transonic buffeting warning. Estimate, high altitude peak Mach runs slightly high. Dec 23 update: nose heating estimate from Mach and altitude air temperature, tracked separately from peak Mach because warmer lower air can heat more. Balanced peaks near 137 C at 16 km, Speed demon hits about 324 C and trips a warning, and Heavy lifter stays near 14 C because it only goes supersonic in freezing air. Upper bound for the hottest point on the nose, not the whole skin. Dec 23 update: payload mass fraction, counting the nose section as the payload and scaling it by material like the rest of the structure. Balanced carries 120 kg of nose, 4.1 percent of liftoff mass, in the few percent range real orbital rockets manage. A crew capsule swap reads 320 kg and 10.2 percent, and a steel capsule with no fuel trips the payload heavy warning at 17.9 percent.</p>
         <ul class="feat">
           <li><b>Real tradeoffs.</b> More fuel means more mass, bigger fins mean more stability and more drag, and a weak engine never leaves the pad.</li>
           <li><b>Physics flight.</b> Gravity, air that thins with altitude, fuel burn-off, wind, and wobble, with steering and throttle control during ascent.</li>
@@ -398,7 +398,7 @@
           </div>
         </div>
         <p>Tracks five satellites, the <strong>ISS, NOAA 19, Terra, Aqua, and Suomi NPP</strong>, using live orbital data from CelesTrak propagated with the SGP4 model. It plots each satellite's ground track and shows latitude, longitude, altitude, speed, and elevation as seen from Chantilly, Virginia.</p>
-<p class="demo-note">Dec 23 update: the tracker now shows slant range, the straight line distance from you to the satellite, live and at each pass peak. Dec 23 update: each predicted pass also gets a quality rating from its peak height and duration, so a low pass behind the trees is flagged before you go outside. Dec 23 update: Doppler shift estimate at 145.8 MHz for the current position and each pass, positive while approaching and negative while receding. Dec 23 update: horizon footprint radius and Earth surface in view from the satellite altitude, on a spherical Earth model. From ISS altitude the footprint radius is about 2252 km, yet that is only about 3.09 percent of the surface. Dec 23 update: Earth shadow check, whether the satellite is sunlit or in Earth shadow, with a signed shadow margin in km, for the current position and at each pass peak. A satellite overhead at midnight can be deep in shadow and invisible even on a perfect pass. Low precision Sun direction and cylindrical shadow, near edge passes are reported as too close to call. Dec 23 update: orbital period estimate from altitude using Kepler's third law, with orbits per day and ground track shift per orbit. The ISS near 420 km shows 92.8 minutes per orbit, 15.51 orbits per day, and a ground track shifting 23.3 degrees west each orbit. Circular orbit estimate. Dec 23 update: twilight visibility verdict, combining Sun elevation and sky darkness at your location with the Earth shadow check. A sunlit satellite at noon reads too bright to see, an eclipsed one at midnight reads invisible, and a dusk pass with the Sun 12.8 degrees down and the satellite still sunlit reads likely visible. Geometry estimate only, clouds still decide.</p>
+<p class="demo-note">Dec 23 update: the tracker now shows slant range, the straight line distance from you to the satellite, live and at each pass peak. Dec 23 update: each predicted pass also gets a quality rating from its peak height and duration, so a low pass behind the trees is flagged before you go outside. Dec 23 update: Doppler shift estimate at 145.8 MHz for the current position and each pass, positive while approaching and negative while receding. Dec 23 update: horizon footprint radius and Earth surface in view from the satellite altitude, on a spherical Earth model. From ISS altitude the footprint radius is about 2252 km, yet that is only about 3.09 percent of the surface. Dec 23 update: Earth shadow check, whether the satellite is sunlit or in Earth shadow, with a signed shadow margin in km, for the current position and at each pass peak. A satellite overhead at midnight can be deep in shadow and invisible even on a perfect pass. Low precision Sun direction and cylindrical shadow, near edge passes are reported as too close to call. Dec 23 update: orbital period estimate from altitude using Kepler's third law, with orbits per day and ground track shift per orbit. The ISS near 420 km shows 92.8 minutes per orbit, 15.51 orbits per day, and a ground track shifting 23.3 degrees west each orbit. Circular orbit estimate. Dec 23 update: twilight visibility verdict, combining Sun elevation and sky darkness at your location with the Earth shadow check. A sunlit satellite at noon reads too bright to see, an eclipsed one at midnight reads invisible, and a dusk pass with the Sun 12.8 degrees down and the satellite still sunlit reads likely visible. Geometry estimate only, clouds still decide. Dec 23 update: sub-satellite point readout, the spot on Earth directly below the satellite in hemisphere coordinates, plus the great circle ground distance from you to that point and a nearly overhead flag. Ten degrees of latitude away reads 1112 km of ground distance. Spherical Earth model, labeled as such, and the numbers are synthetic tested.</p>
         <div class="visual">
           <svg viewBox="0 0 520 250" role="img" aria-label="Illustrative world map with a satellite ground track">
             <rect x="1" y="1" width="518" height="248" rx="8" fill="#0a1424"/>
@@ -472,7 +472,7 @@
               <div class="out"><div class="v" id="bpStab">...</div><div class="k">Stability</div></div>
             </div>
             <p class="demo-note" id="bpWarn"></p>
-            <p class="demo-note">Dec 23 update: climb gradient and obstacle clearance estimate. The default setup climbs at a 54.8 percent gradient, about 28.7 degrees, and clears 15 m in about 33.0 m including the takeoff roll. Estimate only, it ignores the rotation transition after liftoff, so real clearance will be a bit worse. Dec 23 update: engine out best glide estimate from a chosen altitude, derived from the drag polar. The default setup glides best at 38.3 km/h and 7.14 to 1, about 714.5 m of still air range from 100 m, and extra weight changes glide speed and sink rate but not glide ratio or range. Educational estimate, no stopped propeller drag. Dec 23 update: banked turn estimate with a bank angle input. At the default 30 degrees the biplane pulls 1.15 g, stall speed rises from 31.6 to 34.0 km/h, and the turn radius is 26.6 m at 26.4 degrees per second, so a steep low turn at straight flight speed shows up as a stall risk. Level turn estimate only, a real steep turn also needs throttle.</p>
+            <p class="demo-note">Dec 23 update: climb gradient and obstacle clearance estimate. The default setup climbs at a 54.8 percent gradient, about 28.7 degrees, and clears 15 m in about 33.0 m including the takeoff roll. Estimate only, it ignores the rotation transition after liftoff, so real clearance will be a bit worse. Dec 23 update: engine out best glide estimate from a chosen altitude, derived from the drag polar. The default setup glides best at 38.3 km/h and 7.14 to 1, about 714.5 m of still air range from 100 m, and extra weight changes glide speed and sink rate but not glide ratio or range. Educational estimate, no stopped propeller drag. Dec 23 update: banked turn estimate with a bank angle input. At the default 30 degrees the biplane pulls 1.15 g, stall speed rises from 31.6 to 34.0 km/h, and the turn radius is 26.6 m at 26.4 degrees per second, so a steep low turn at straight flight speed shows up as a stall risk. Level turn estimate only, a real steep turn also needs throttle. Dec 23 update: landing distance estimate, approach at 1.3 times stall speed, touchdown at 1.15, air distance down from a 15 m obstacle, then ground roll from braking friction and fading drag. The default setup touches down at 36.4 km/h and stops in 100.0 m total. A 3 m/s tailwind stretches that to 170.2 m, and no brakes in a strong tailwind honestly reports will not stop instead of a fake distance. No flare float modeled, flat grass assumed.</p>
             <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/biplane-flight-simulator">Download Biplane Flight Simulator source code</a></p>
           </div>
         </div>
@@ -560,7 +560,7 @@ calc();draw(0,calc());
 <section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
 <p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
-<p class="demo-note">Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder. Dec 23 update: it also names the Reynolds regime, including the drag crisis range where a fixed coefficient for round shapes is least trustworthy. Dec 23 update: stall margin readout showing degrees remaining to the stall angle with a near stall warning, in both the app and the standalone demo. Dec 23 update: drag power required in kilowatts and horsepower, drag times speed, in both the app and the standalone demo. It grows with speed cubed, so doubling speed takes about eight times the power. Dec 23 update: induced drag share for lifting shapes, splitting out the part of drag that comes from making lift. An airfoil at 180 km/h and 6 degrees makes 28.9 N of drag and 61.9 percent of it is induced; easing to 2 degrees drops the share to 15.3 percent. Dec 23 update: glide sink rate and range for lifting shapes, engine out. The airfoil at its 180 km/h, 6 degree default sinks at about 2.1 m/s in the standalone demo and would glide about 23.9 km from 1,000 m up. Steady glide, no wind estimate; non lifting shapes get no fake number. Dec 23 update: banked turn and accelerated stall readout for lifting shapes, in the app, the standalone demo, and this demo. The airfoil at 180 km/h and 6 degrees turns in a 255 m radius at 11.2 degrees per second at 45 degrees of bank and 1.41 g, with stall speed up about 19 percent. Raise it to 12 degrees, still clear of stall wings level, and that same bank needs about 17 degrees, past the stall angle. Coordinated level turn estimate; non lifting shapes get no fake number.</p>
+<p class="demo-note">Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder. Dec 23 update: it also names the Reynolds regime, including the drag crisis range where a fixed coefficient for round shapes is least trustworthy. Dec 23 update: stall margin readout showing degrees remaining to the stall angle with a near stall warning, in both the app and the standalone demo. Dec 23 update: drag power required in kilowatts and horsepower, drag times speed, in both the app and the standalone demo. It grows with speed cubed, so doubling speed takes about eight times the power. Dec 23 update: induced drag share for lifting shapes, splitting out the part of drag that comes from making lift. An airfoil at 180 km/h and 6 degrees makes 28.9 N of drag and 61.9 percent of it is induced; easing to 2 degrees drops the share to 15.3 percent. Dec 23 update: glide sink rate and range for lifting shapes, engine out. The airfoil at its 180 km/h, 6 degree default sinks at about 2.1 m/s in the standalone demo and would glide about 23.9 km from 1,000 m up. Steady glide, no wind estimate; non lifting shapes get no fake number. Dec 23 update: banked turn and accelerated stall readout for lifting shapes, in the app, the standalone demo, and this demo. The airfoil at 180 km/h and 6 degrees turns in a 255 m radius at 11.2 degrees per second at 45 degrees of bank and 1.41 g, with stall speed up about 19 percent. Raise it to 12 degrees, still clear of stall wings level, and that same bank needs about 17 degrees, past the stall angle. Coordinated level turn estimate; non lifting shapes get no fake number. Dec 23 update: lift curve slope readout for lifting shapes, in the app, the standalone demo, and this demo. The airfoil gains about 0.1097 of lift coefficient per degree, 6.28 per radian, the thin airfoil 2 pi result, until stall flips the slope negative and pulling more angle makes less lift. Shapes that make no lift here report no slope, not a fake zero.</p>
 <label>Object <select id="wtObject"><option value="airfoil">Airfoil wing</option><option value="jet">F/A-18 style jet</option><option value="car">Car</option><option value="sphere">Sphere</option><option value="cylinder">Cylinder</option><option value="box">Box</option><option value="teardrop">Teardrop</option></select></label>
 <label>Wind speed km/h <input id="wtSpeed" type="range" min="20" max="400" value="180"></label>
 <label>Angle <span id="wtAngleVal">6 degrees</span> <input id="wtAngle" type="range" min="-90" max="90" value="6"></label> <button id="wtReset" type="button">Reset orientation</button> <button id="wtFlip" type="button">Flip angle</button> <span>Drag on the tunnel to rotate the object however you like. Mouse wheel and arrow keys work too.</span>
@@ -600,9 +600,24 @@ function aero(obj,spKmh,angDeg){
   cd=Math.min(cd,2.0);
  }
  const lift=q*cl*A,drag=q*cd*A,Re=RHO*v*L/MU;
- return {v,q,A,L,cd,cl,lift,drag,Re};
+ return {v,q,A,L,cd,cl,lift,drag,Re,liftSlope:liftCurveSlope(obj,angDeg)};
 }
 if(typeof window!=='undefined')window.__wtAero=aero;
+// Lift curve slope: how fast Cl grows per degree of angle. This page
+// uses thin airfoil theory for both lifting shapes, 2 pi per radian
+// (about 0.1097 per degree) up to the 15 degree stall angle, then Cl
+// decays by 0.022 per degree, so the slope flips negative past stall:
+// pulling more angle makes less lift until the nose drops. Shapes
+// that make no lift here report null, not a fake zero slope.
+function liftCurveSlope(obj,angDeg){
+ if(obj!=='airfoil'&&obj!=='jet')return null;
+ const stalled=Math.abs(angDeg)>15;
+ const slopePerDeg=stalled?-0.022:2*Math.PI/57.29577951308232;
+ return {slopePerDeg:slopePerDeg,slopePerRad:slopePerDeg*57.29577951308232,
+  regime:stalled?'stalled, slope negative':'linear lift range',
+  verdict:stalled?'slope is negative past stall, pulling more angle makes less lift, lower the nose to recover':'thin airfoil slope, 2 pi per radian, each degree buys the same lift until stall flips the slope'};
+}
+if(typeof window!=='undefined')window.__wtLiftSlope=liftCurveSlope;
 // Banked turn: a coordinated level turn tilts lift with the bank, so
 // total lift must grow by load factor 1 over cos(bank) to hold
 // altitude, stall speed rises by sqrt(load factor), and the wing can
@@ -785,7 +800,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million &nbsp; Mach '+(ar.v/343).toFixed(3)+' &nbsp; Lift to drag '+(cd>0?(cl/cd).toFixed(1):'0')+' &nbsp; Drag power '+fmtN(drag*ar.v/1000)+' kW ('+(drag*ar.v/745.7).toFixed(1)+' hp)'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+(function(){const tn=turnPerformance(obj,ang,ar.v);return tn.turn45?'<br>Banked turn at 45 degrees: '+tn.turn45.loadFactor.toFixed(2)+' g, radius '+Math.round(tn.turn45.radiusM)+' m, rate '+tn.turn45.rateDegS.toFixed(1)+' deg/s, stall speed up '+Math.round((tn.turn45.stallSpeedMultiplier-1)*100)+' percent, '+tn.verdict+'.':'';})()+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million &nbsp; Mach '+(ar.v/343).toFixed(3)+' &nbsp; Lift to drag '+(cd>0?(cl/cd).toFixed(1):'0')+' &nbsp; Drag power '+fmtN(drag*ar.v/1000)+' kW ('+(drag*ar.v/745.7).toFixed(1)+' hp)'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+(function(){const tn=turnPerformance(obj,ang,ar.v);return tn.turn45?'<br>Banked turn at 45 degrees: '+tn.turn45.loadFactor.toFixed(2)+' g, radius '+Math.round(tn.turn45.radiusM)+' m, rate '+tn.turn45.rateDegS.toFixed(1)+' deg/s, stall speed up '+Math.round((tn.turn45.stallSpeedMultiplier-1)*100)+' percent, '+tn.verdict+'.':'';})()+(ar.liftSlope?'<br>Lift curve slope: '+ar.liftSlope.slopePerDeg.toFixed(4)+' Cl per degree ('+ar.liftSlope.slopePerRad.toFixed(2)+' per radian), '+ar.liftSlope.regime+'.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }
@@ -856,7 +871,7 @@ draw();
 <section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration.
-<p class="demo-note">blended with logistic calibration. Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim. Dec 23 update: v4 adds win margin chances, home or away by two or more and one goal game, from the same scoreline matrix. Dec 23 update: v5 draw no bet chances and scoreline spread, entropy and effective scorelines from the same matrix so open matches read wider than tight ones, with no accuracy claim. Dec 23 update: v6 double chance chances, home or draw, away or draw, and home or away from the scoreline matrix, with no accuracy claim. Dec 23 update: v7 home advantage sensitivity, the same fixture rerun at a neutral venue with the home edge removed. Arsenal at home to Manchester United reads 82.0 percent home win, 74.2 percent at a neutral venue, so the home edge assumption is worth 7.8 percentage points in this model. Sensitivity readout on a hand picked assumption, no accuracy claim. Dec 23 update: v8 goal timing, treating goals as a Poisson process at a constant scoring rate. Arsenal against Manchester United reads 80.6 percent to score first, 18.3 percent goalless at half time, first goal around minute 23 on average. Constant rate simplification, real matches score more late; no accuracy claim and not betting advice. Dec 23 update: v9 half time to full time paths, splitting expected goals evenly between independent Poisson halves. Arsenal against Manchester United reads 66.4 percent home lead at half time, most likely 1-0, a comeback win 2.6 percent of the time and a half time lead not won 6.9 percent of the time. Equal independent halves simplification; no accuracy claim and not betting advice.</p> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
+<p class="demo-note">blended with logistic calibration. Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim. Dec 23 update: v4 adds win margin chances, home or away by two or more and one goal game, from the same scoreline matrix. Dec 23 update: v5 draw no bet chances and scoreline spread, entropy and effective scorelines from the same matrix so open matches read wider than tight ones, with no accuracy claim. Dec 23 update: v6 double chance chances, home or draw, away or draw, and home or away from the scoreline matrix, with no accuracy claim. Dec 23 update: v7 home advantage sensitivity, the same fixture rerun at a neutral venue with the home edge removed. Arsenal at home to Manchester United reads 82.0 percent home win, 74.2 percent at a neutral venue, so the home edge assumption is worth 7.8 percentage points in this model. Sensitivity readout on a hand picked assumption, no accuracy claim. Dec 23 update: v8 goal timing, treating goals as a Poisson process at a constant scoring rate. Arsenal against Manchester United reads 80.6 percent to score first, 18.3 percent goalless at half time, first goal around minute 23 on average. Constant rate simplification, real matches score more late; no accuracy claim and not betting advice. Dec 23 update: v9 half time to full time paths, splitting expected goals evenly between independent Poisson halves. Arsenal against Manchester United reads 66.4 percent home lead at half time, most likely 1-0, a comeback win 2.6 percent of the time and a half time lead not won 6.9 percent of the time. Equal independent halves simplification; no accuracy claim and not betting advice. Dec 23 update: v10 goal difference distribution, every scoreline bucketed by final margin from home by 3 plus to away by 3 plus, with expected margin and most likely margin. Arsenal against Manchester United reads expected margin plus 2.22 goals, most likely home by 2 at 22.4 percent, and decided by one goal or drawn 34.8 percent of the time. Read off the model matrix, no accuracy claim and not betting advice.</p> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>predicted goals 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>predicted goals 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>predicted goals 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>predicted goals 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>predicted goals 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>predicted goals 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>predicted goals 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>predicted goals 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>predicted goals 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>predicted goals 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a> Dec 23 update: both teams to score, over or under 2.5 goals, clean sheet chances, and expected points, all from the same Poisson scoreline matrix.</p></section>
 
@@ -865,7 +880,7 @@ draw();
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
-<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v20</strong>.</p>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v21</strong>.</p>
 <ol>
 <li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
 <li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
@@ -887,6 +902,7 @@ draw();
 <li><strong>v18, pass length distribution:</strong> completed passes bucketed short under 10 metres, medium 10 to under 20, long 20 to under 35, and very long 35 or more, with count, share, per team counts, and longest completed pass, because an average hides whether a team plays short combinations or mixes in long diagonals. Tested on synthetic data only so far.</li>
 <li><strong>v19, pass direction split:</strong> every completed pass classed toward high x, toward low x, or sideways by net ball movement, with count and share overall and per team. Forward and backward stay unknown unless attacking direction is supplied, so toward high x is never dressed up as forward. Tested on synthetic data only so far.</li>
 <li><strong>v20, pass network:</strong> completed passes grouped by sender to receiver pair, with distinct and repeat connections, top connection share, per player involvement, and the hub track, so it shows whether play runs through one hub or spreads across the side. Track ids are per clip, so the hub is a track in this clip, not a named player across games. Tested on synthetic data only so far.</li>
+<li><strong>v21, pass tempo:</strong> gaps between completed passes, overall and per team, with median gap as the headline so one long stoppage does not hide flowing play. A side passing every 2 seconds with one 30 second stoppage in a 60 second clip reads median tempo 30.0 passes per minute against a clip tempo of 5.0 per minute. Gaps run across turnovers, so it is clip tempo, not in possession speed. Tested on synthetic data only so far.</li>
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
@@ -950,7 +966,8 @@ draw();
 <p id="faTempoTrend" aria-live="polite"></p>
 <p id="faQualityStreak" aria-live="polite"></p>
 <p id="faultProfile" aria-live="polite"></p>
-<p class="demo-note">Dec 23 update: v6 next set recommendation, clean repeatable sets earn a small rep increase while partial heavy, faded, or one sided sets back off or hold steady first. Dec 23 update: v7 depth trend, first half vs second half depth and range so shallowing reps late in a set show up. Dec 23 update: v8 rep tempo trend, first half against second half rep tempo and ascent time, so reps slowing down late in a set show up with a slowing, holding, or speeding up verdict. Plain heuristic thresholds, not coaching or medical advice. Dec 23 update: v9 clean rep streak, counting reps scoring 85 or better and naming the first rep under 70, so a set that broke at rep 7 says so instead of hiding inside the average. Plain heuristic cutoffs on the 2D video score, not a judge. Dec 23 update: v10 fault profile, every rep checked against the feedback fault cutoffs and counted across the set, naming the main limiter, for example shallow depth on 4 of 6 reps, with ties reading as spread. A plain heuristic on 2D video angles, not a CFA judge. Synthetic tested only.</p>
+<p id="faRangeConsistency" aria-live="polite"></p>
+<p class="demo-note">Dec 23 update: v6 next set recommendation, clean repeatable sets earn a small rep increase while partial heavy, faded, or one sided sets back off or hold steady first. Dec 23 update: v7 depth trend, first half vs second half depth and range so shallowing reps late in a set show up. Dec 23 update: v8 rep tempo trend, first half against second half rep tempo and ascent time, so reps slowing down late in a set show up with a slowing, holding, or speeding up verdict. Plain heuristic thresholds, not coaching or medical advice. Dec 23 update: v9 clean rep streak, counting reps scoring 85 or better and naming the first rep under 70, so a set that broke at rep 7 says so instead of hiding inside the average. Plain heuristic cutoffs on the 2D video score, not a judge. Dec 23 update: v10 fault profile, every rep checked against the feedback fault cutoffs and counted across the set, naming the main limiter, for example shallow depth on 4 of 6 reps, with ties reading as spread. A plain heuristic on 2D video angles, not a CFA judge. Synthetic tested only. Dec 23 update: v11 range of motion consistency, how repeatable each rep depth is across the set, with spread, variation, and the shortest rep named. Ranges of 80, 82, 48, 81, 79 degrees read variable, with rep 3 at only 65 percent of the average range. A plain heuristic on 2D video angles, synthetic tested only.</p>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/form-analyzer">Download Push-Up and Squat Form Analyzer source code</a>. Local app runs on port 5010 with webcam, uploaded video, CFA 2 minute test, set history, and CSV export.</p>
 <script>
 // Push-Up and Squat Form Analyzer core logic.
@@ -1390,6 +1407,64 @@ function faultProfile(reps, exercise) {
       "can add past 100 percent." };
 }
 
+// Range of motion consistency across a set (v11). Depth trend says
+// whether range drifts from the first half to the second half, and
+// consistency covers tempo and score variation, but neither says
+// whether every rep actually travelled the same distance. A set
+// alternating full reps with short reps can hold its average depth
+// and tempo while no two reps match, which is exactly the habit
+// that costs counted reps in a CFA test. This reports the average
+// range, the shortest and longest rep range, the spread between
+// them, and the variation as a coefficient of variation, and names
+// the shortest rep when its range falls under 75 percent of the
+// average. Variation at or under 8 percent reads as consistent, at
+// or under 15 percent as fairly consistent, above that as variable.
+// Needs at least 3 reps with range data. The cutoffs are a plain
+// heuristic on 2D video angles, not a CFA judge and not medical
+// advice.
+function rangeConsistency(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.rangeOfMotion === "number" && r.rangeOfMotion > 0; });
+  if (rows.length < 3)
+    return { reps: rows.length, avgRangeDeg: null, minRangeDeg: null,
+      maxRangeDeg: null, spreadDeg: null, rangeCvPct: null,
+      shortestRep: null, shortestRatioPct: null, verdict: "too-few-reps",
+      label: "Too few reps with range data to judge range of motion " +
+        "consistency, need at least 3 reps" };
+  var vals = rows.map(function (r) { return r.rangeOfMotion; });
+  var mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+  var sd = Math.sqrt(vals.reduce(function (a, b) {
+    return a + (b - mean) * (b - mean); }, 0) / vals.length);
+  var cvPct = Math.round(sd / mean * 1000) / 10;
+  var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+  var shortestIdx = vals.indexOf(min);
+  var shortestRep = typeof rows[shortestIdx].n === "number"
+    ? rows[shortestIdx].n : reps.indexOf(rows[shortestIdx]) + 1;
+  var shortestRatioPct = Math.round(min / mean * 100);
+  var verdict = cvPct <= 8 ? "consistent"
+    : cvPct <= 15 ? "fairly-consistent" : "variable";
+  var detail = "rep range averages " + Math.round(mean) +
+    " degrees, shortest " + min + " degrees on rep " + shortestRep +
+    " (" + shortestRatioPct + " percent of average), longest " + max +
+    " degrees, variation " + cvPct + " percent";
+  var label = verdict === "consistent"
+    ? "Range of motion consistent, " + detail +
+      ", every rep travels about the same distance"
+    : verdict === "fairly-consistent"
+      ? "Range of motion fairly consistent, " + detail +
+        (shortestRatioPct < 75
+          ? ", rep " + shortestRep + " came up short, hit the same depth every rep"
+          : "")
+      : "Range of motion variable, " + detail +
+        ", short reps mixed in with full reps do not count, " +
+        "make every rep travel the same distance";
+  return { reps: rows.length, avgRangeDeg: Math.round(mean * 10) / 10,
+    minRangeDeg: min, maxRangeDeg: max, spreadDeg: max - min,
+    rangeCvPct: cvPct, shortestRep: shortestRep,
+    shortestRatioPct: shortestRatioPct, verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -1403,6 +1478,7 @@ function summarizeSet(reps, partials, exercise) {
       label: "No clear left or right bias recorded" },
     depthTrend: depthTrend([]), tempoTrend: tempoTrend([]),
     cleanStreak: cleanStreak([]), faultProfile: faultProfile([], exercise),
+    rangeConsistency: rangeConsistency([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -1462,6 +1538,7 @@ function summarizeSet(reps, partials, exercise) {
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
     depthTrend: depthTrend(reps), tempoTrend: tempoTrend(reps),
     cleanStreak: cleanStreak(reps), faultProfile: faultProfile(reps, exercise),
+    rangeConsistency: rangeConsistency(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -1634,11 +1711,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
             tempoTrend: tempoTrend, cleanStreak: cleanStreak,
-            faultProfile: faultProfile,
+            faultProfile: faultProfile, rangeConsistency: rangeConsistency,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 10 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 11 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -1771,6 +1848,8 @@ function onLandmarks(lm, mirror, now) {
     $("faQualityStreak").textContent = "Clean streak: " + streak.label + ".";
     var fault = FormAnalyzer.faultProfile(counter.reps, exercise);
     $("faultProfile").textContent = "Fault profile: " + fault.label;
+    var rangeFit = FormAnalyzer.rangeConsistency(counter.reps);
+    $("faRangeConsistency").textContent = rangeFit && rangeFit.label ? "Range consistency: " + rangeFit.label : "";
     $("faBadge").textContent = "REPS " + counter.reps.length +
       (counter.partials ? " (+" + counter.partials + " partial)" : "");
   } else if (ev && ev.type === "partial") {
@@ -2049,14 +2128,14 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <button id="aw2Speak" type="button">Speak</button>
 </div>
 <p class="aw2-muted">Honest limits: capital letters only, one word at a time, and letters still need a small gap or their own guide slot. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown and clickable. Template matching with hand tuned tracking, not a trained neural network. If the pen never lifts between letters the strokes join into one scribble, so make the fist clear between letters.</p>
-<p class="demo-note">Dec 23 update: v6 word completions while writing, letters so far suggest likely finished words and an ambiguous letter keeps both branches alive instead of forcing the first guess. Dec 23 update: v7 live writing pace readout with a rushed warning when letters come too fast to stay clear. Heuristic warning, not a measured accuracy score. Dec 23 update: v8 stroke count fit, comparing how many strokes a letter was drawn in against the usual counts for the top guess, flagging extra strokes that may mean a pen lift split a stroke. Heuristic from the template set, not a measured accuracy score. Dec 23 update: v9 letter size check, comparing each letter height with the median for the word. Write one letter about half the height of the rest and it names that letter as the likeliest misread and asks for a same size redraw. Heuristic cutoffs, not an accuracy score. Dec 23 update: v10 letter spacing check, naming the pair of letters written too close together, where they can merge into one, or so far apart the gap looks like a space. Heuristic, not an accuracy score.</p>
+<p class="demo-note">Dec 23 update: v6 word completions while writing, letters so far suggest likely finished words and an ambiguous letter keeps both branches alive instead of forcing the first guess. Dec 23 update: v7 live writing pace readout with a rushed warning when letters come too fast to stay clear. Heuristic warning, not a measured accuracy score. Dec 23 update: v8 stroke count fit, comparing how many strokes a letter was drawn in against the usual counts for the top guess, flagging extra strokes that may mean a pen lift split a stroke. Heuristic from the template set, not a measured accuracy score. Dec 23 update: v9 letter size check, comparing each letter height with the median for the word. Write one letter about half the height of the rest and it names that letter as the likeliest misread and asks for a same size redraw. Heuristic cutoffs, not an accuracy score. Dec 23 update: v10 letter spacing check, naming the pair of letters written too close together, where they can merge into one, or so far apart the gap looks like a space. Heuristic, not an accuracy score. Dec 23 update: v11 baseline drift check, fitting a line through the bottoms of your letters to name a baseline that falls, rises, or jumps unevenly across the word. Letters sinking 12 percent of their height each step read baseline falling. Heuristic, not an accuracy score.</p>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/air-writing">Download Air Writing source code</a>, including the recognizer, tracking session, and synthetic tests.</p>
 </div>
 </section>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script>
-// Air Writing recognizer and pen tracking, version 10.
+// Air Writing recognizer and pen tracking, version 11.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -2849,6 +2928,85 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       verdict: verdict, label: label };
   }
 
+  // Baseline drift across a word (v11). Size fit compares letter
+  // heights and spacing fit compares horizontal gaps, but neither
+  // notices the whole word sliding up or down the page as it is
+  // written, which is what happens when the arm tires or the
+  // writer drifts toward a corner. Input is the segmentBoxes list
+  // from recognizeWord, in drawing order. Each letter baseline is
+  // its box bottom (maxY), screen coordinates have y pointing
+  // down, so a baseline that grows letter to letter means the
+  // writing is sinking down the page and a shrinking baseline
+  // means it is climbing. A straight line fit through the
+  // baselines gives the drift per letter and the fitted drift
+  // across the whole word, both as a percent of the median letter
+  // height so the reading holds at any size. A fitted drift of 25
+  // percent of a letter height or more across the word earns a
+  // rising or falling callout, and a baseline spread of 40 percent
+  // or more without a steady drift reads as uneven, one letter off
+  // the line rather than a slide. Needs at least 3 letters, since
+  // two points always make a perfect line. The cutoffs are a
+  // heuristic, not a measured accuracy score, and writing on a
+  // slope on purpose will trip it.
+  function baselineDrift(boxes) {
+    var clean = (Array.isArray(boxes) ? boxes : []).filter(function (b) {
+      return b && typeof b.minY === "number" && typeof b.maxY === "number" &&
+        isFinite(b.minY) && isFinite(b.maxY) && b.maxY > b.minY;
+    });
+    if (clean.length < 3)
+      return { letters: clean.length, medianHeight: null,
+        driftPerLetterPct: null, totalDriftPct: null,
+        baselineSpreadPct: null, verdict: "too few letters",
+        label: "Write at least 3 letters before baseline drift can be judged." };
+    var heights = clean.map(function (b) { return b.maxY - b.minY; })
+      .sort(function (a, b) { return a - b; });
+    var mid = Math.floor(heights.length / 2);
+    var medianHeight = heights.length % 2 ? heights[mid]
+      : (heights[mid - 1] + heights[mid]) / 2;
+    var baselines = clean.map(function (b) { return b.maxY; });
+    var n = baselines.length;
+    var meanX = (n - 1) / 2;
+    var meanY = baselines.reduce(function (a, b) { return a + b; }, 0) / n;
+    var num = 0, den = 0;
+    baselines.forEach(function (y, i) {
+      num += (i - meanX) * (y - meanY);
+      den += (i - meanX) * (i - meanX);
+    });
+    var slope = den ? num / den : 0;
+    var driftPerLetterPct = Math.round(slope / medianHeight * 1000) / 10;
+    var totalDriftPct = Math.round(slope * (n - 1) / medianHeight * 1000) / 10;
+    var spread = Math.max.apply(null, baselines) -
+      Math.min.apply(null, baselines);
+    var baselineSpreadPct = Math.round(spread / medianHeight * 1000) / 10;
+    var verdict = totalDriftPct >= 25 ? "baseline falling"
+      : totalDriftPct <= -25 ? "baseline rising"
+      : baselineSpreadPct >= 40 ? "baseline uneven"
+      : "baseline level";
+    var label = verdict === "baseline falling"
+      ? "Your letters are sinking down the page, the baseline drops about " +
+        totalDriftPct + " percent of a letter height across the word. " +
+        "Pick a line and keep each letter sitting on it. " +
+        "Heuristic, not an accuracy score."
+      : verdict === "baseline rising"
+        ? "Your letters are climbing up the page, the baseline rises about " +
+          Math.abs(totalDriftPct) + " percent of a letter height across " +
+          "the word. Pick a line and keep each letter sitting on it. " +
+          "Heuristic, not an accuracy score."
+        : verdict === "baseline uneven"
+          ? "Letter baselines jump around, spread about " +
+            baselineSpreadPct + " percent of a letter height with no " +
+            "steady drift. Sit every letter on the same line. " +
+            "Heuristic, not an accuracy score."
+          : "Baseline looks level, drift about " + Math.abs(totalDriftPct) +
+            " percent of a letter height across " + n + " letters.";
+    return { letters: n,
+      medianHeight: Math.round(medianHeight * 10) / 10,
+      driftPerLetterPct: driftPerLetterPct,
+      totalDriftPct: totalDriftPct,
+      baselineSpreadPct: baselineSpreadPct,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -3173,11 +3331,12 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     suggestFromLetters: suggestFromLetters,
     suggestCompletions: suggestCompletions, writingPace: writingPace,
     letterSizeFit: letterSizeFit, letterSpacingFit: letterSpacingFit,
+    baselineDrift: baselineDrift,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 10
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 11
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -3352,6 +3511,13 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       spacingEl.className = "aw2-muted";
       spacingEl.textContent = spacingFit.label;
       suggestEl.appendChild(spacingEl);
+    }
+    var driftFit = AirWriting.baselineDrift(preview.segmentBoxes);
+    if (driftFit && driftFit.verdict !== "baseline level" && driftFit.verdict !== "too few letters") {
+      var driftEl = document.createElement("div");
+      driftEl.className = "aw2-muted";
+      driftEl.textContent = driftFit.label;
+      suggestEl.appendChild(driftEl);
     }
   }
   function schedulePreview() {
@@ -3600,7 +3766,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="spCalc">Split the check</button>
             <div id="splitResults"></div>
-            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5. Dec 23 update: split payment support, enter what each person already paid and settle up uses net balances with the fewest payments. Dec 23 update: it also shows what each person would pay under a plain even split, and the difference itemizing makes for them. Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip. Dec 23 update: optional card surcharge percent, split proportionally in exact cents so the total still reconciles. Dec 23 update: tip fairness check, each person's proportional tip share against an even tip split in exact cents, naming the largest tip payer and who would subsidize whom if the tip were split evenly. Readout only, it never changes what anyone owes. Dec 23 update: tip before or after tax check, showing what the same tip percent would add if it were figured on the post tax total. At 18 percent with $4.80 tax, tipping after tax adds $0.86 of tip on the tax itself, split per person in exact cents. Readout only, nobody's share changes. Dec 23 update: tip ladder pricing the standard 15, 18, 20, and 25 percent tips per person in exact cents, with each person's difference from the chosen tip, so the table can see what each choice costs before picking one. Readout only, charged shares never change.</p>
+            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5. Dec 23 update: split payment support, enter what each person already paid and settle up uses net balances with the fewest payments. Dec 23 update: it also shows what each person would pay under a plain even split, and the difference itemizing makes for them. Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip. Dec 23 update: optional card surcharge percent, split proportionally in exact cents so the total still reconciles. Dec 23 update: tip fairness check, each person's proportional tip share against an even tip split in exact cents, naming the largest tip payer and who would subsidize whom if the tip were split evenly. Readout only, it never changes what anyone owes. Dec 23 update: tip before or after tax check, showing what the same tip percent would add if it were figured on the post tax total. At 18 percent with $4.80 tax, tipping after tax adds $0.86 of tip on the tax itself, split per person in exact cents. Readout only, nobody's share changes. Dec 23 update: tip ladder pricing the standard 15, 18, 20, and 25 percent tips per person in exact cents, with each person's difference from the chosen tip, so the table can see what each choice costs before picking one. Readout only, charged shares never change. Dec 23 update: whole dollar shares for paying cash, rounding the grand total to the nearest dollar first, then handing out whole dollars by largest remainder so the shares add up to the rounded total exactly. Exact shares of $24.67, $26.56, and $20.24 become $25, $26, and $20, totaling $71.00 instead of the $72 naive rounding gives. Readout only, exact cent shares never change.</p>
           </div>
         </div>
       </article>
@@ -3632,7 +3798,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
             <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
-            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure. Dec 23 update: the log also compares hours slept on nights rated rested against nights rated poor. Dec 23 update: it also compares weekday nights against weekend nights, so a weekend that is repaying weekday sleep debt gets called out. Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure. Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure. Dec 23 update: nap timing suggestion from the recommended wake and bed times, with latest start times for a 20 minute short nap and a 90 minute full cycle nap. Planning summary only, not medical advice, and not a substitute for a full night. Dec 23 update: sleep efficiency estimate from timed log nights, hours asleep divided by time in bed, with average minutes awake in bed. 7.2 hours asleep in 8 hours in bed is 90 percent efficiency, about 48 minutes awake in bed. Planning summary only, not a medical measure. Dec 23 update: sleep timing drift in the sleep log, how many minutes a day your sleep midpoint is sliding earlier or later, with the recent trend extended a week. A midpoint sliding 10 minutes later each night reads drifting later, projected from 3:30 AM to 4:40 AM in 7 days. Planning summary only, not a medical measure.</p>
+            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure. Dec 23 update: the log also compares hours slept on nights rated rested against nights rated poor. Dec 23 update: it also compares weekday nights against weekend nights, so a weekend that is repaying weekday sleep debt gets called out. Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure. Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure. Dec 23 update: nap timing suggestion from the recommended wake and bed times, with latest start times for a 20 minute short nap and a 90 minute full cycle nap. Planning summary only, not medical advice, and not a substitute for a full night. Dec 23 update: sleep efficiency estimate from timed log nights, hours asleep divided by time in bed, with average minutes awake in bed. 7.2 hours asleep in 8 hours in bed is 90 percent efficiency, about 48 minutes awake in bed. Planning summary only, not a medical measure. Dec 23 update: sleep timing drift in the sleep log, how many minutes a day your sleep midpoint is sliding earlier or later, with the recent trend extended a week. A midpoint sliding 10 minutes later each night reads drifting later, projected from 3:30 AM to 4:40 AM in 7 days. Planning summary only, not a medical measure. Dec 23 update: bedtime regularity in the sleep log, mirroring wake regularity, because a steady wake time can hide a drifting bedtime eating the night from the front. Bedtimes from 10:20 to 10:40 PM read typical 10:30 PM with a 20 minute spread, very regular, and bedtimes either side of midnight compare correctly instead of reading almost a day apart. Planning summary only, not a medical measure.</p>
           </div>
         </div>
       </article>
@@ -3679,7 +3845,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
             <div class="out-grid" id="macroResults"></div>
-            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day. Dec 23 update: training day and rest day calorie targets keep the same weekly average, with carbs carrying the difference. Dec 23 update: it also checks protein spread per meal against the roughly 0.4 grams per kilogram target, because one giant dinner does not make up for a protein free breakfast. Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice. Dec 23 update: protein, carbs and fat in grams per kg of body weight, with protein shown against a general 1.6 to 2.2 g per kg guidance range. General information only, not medical advice. Dec 23 update: calorie split percent by macro with a reconciliation sanity check that macro calories add up to the daily total. The default plan splits 18.9 percent protein, 56.1 percent carbs, and 25.0 percent fat. Planning summary only, not medical advice. Dec 23 update: meal by meal split template, protein kept even across meals while carbs and fat follow meal size shares. The default 4 meals come to 839, 976, 972, and 562 calories at about 40 g protein each, adding up exactly to the daily totals. General information only, not medical advice. Dec 23 update: dynamic projection with check in milestones every 5 lb and how long the goal really takes at fixed calories as maintenance moves, including the weight where progress would stall. Gaining 160 to 175 lb at a fixed 3349 calories takes about 72 weeks, not the 42.9 weeks of the straight line. General information only, not medical advice.</p>
+            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day. Dec 23 update: training day and rest day calorie targets keep the same weekly average, with carbs carrying the difference. Dec 23 update: it also checks protein spread per meal against the roughly 0.4 grams per kilogram target, because one giant dinner does not make up for a protein free breakfast. Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice. Dec 23 update: protein, carbs and fat in grams per kg of body weight, with protein shown against a general 1.6 to 2.2 g per kg guidance range. General information only, not medical advice. Dec 23 update: calorie split percent by macro with a reconciliation sanity check that macro calories add up to the daily total. The default plan splits 18.9 percent protein, 56.1 percent carbs, and 25.0 percent fat. Planning summary only, not medical advice. Dec 23 update: meal by meal split template, protein kept even across meals while carbs and fat follow meal size shares. The default 4 meals come to 839, 976, 972, and 562 calories at about 40 g protein each, adding up exactly to the daily totals. General information only, not medical advice. Dec 23 update: dynamic projection with check in milestones every 5 lb and how long the goal really takes at fixed calories as maintenance moves, including the weight where progress would stall. Gaining 160 to 175 lb at a fixed 3349 calories takes about 72 weeks, not the 42.9 weeks of the straight line. General information only, not medical advice. Dec 23 update: rate of change verdict, judging the planned gain or cut as a percent of body weight per week instead of raw pounds. The default plan, 160 to 175 lb at 0.35 lb per week, is 0.219 percent of body weight per week and reads slow and lean gain, below the general 0.25 to 0.5 percent range, honestly labeled. General information only, not medical advice.</p>
           </div>
         </div>
       </article>

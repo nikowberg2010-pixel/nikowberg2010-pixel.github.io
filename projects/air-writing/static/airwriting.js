@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 10.
+// Air Writing recognizer and pen tracking, version 11.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -791,6 +791,85 @@
       verdict: verdict, label: label };
   }
 
+  // Baseline drift across a word (v11). Size fit compares letter
+  // heights and spacing fit compares horizontal gaps, but neither
+  // notices the whole word sliding up or down the page as it is
+  // written, which is what happens when the arm tires or the
+  // writer drifts toward a corner. Input is the segmentBoxes list
+  // from recognizeWord, in drawing order. Each letter baseline is
+  // its box bottom (maxY), screen coordinates have y pointing
+  // down, so a baseline that grows letter to letter means the
+  // writing is sinking down the page and a shrinking baseline
+  // means it is climbing. A straight line fit through the
+  // baselines gives the drift per letter and the fitted drift
+  // across the whole word, both as a percent of the median letter
+  // height so the reading holds at any size. A fitted drift of 25
+  // percent of a letter height or more across the word earns a
+  // rising or falling callout, and a baseline spread of 40 percent
+  // or more without a steady drift reads as uneven, one letter off
+  // the line rather than a slide. Needs at least 3 letters, since
+  // two points always make a perfect line. The cutoffs are a
+  // heuristic, not a measured accuracy score, and writing on a
+  // slope on purpose will trip it.
+  function baselineDrift(boxes) {
+    var clean = (Array.isArray(boxes) ? boxes : []).filter(function (b) {
+      return b && typeof b.minY === "number" && typeof b.maxY === "number" &&
+        isFinite(b.minY) && isFinite(b.maxY) && b.maxY > b.minY;
+    });
+    if (clean.length < 3)
+      return { letters: clean.length, medianHeight: null,
+        driftPerLetterPct: null, totalDriftPct: null,
+        baselineSpreadPct: null, verdict: "too few letters",
+        label: "Write at least 3 letters before baseline drift can be judged." };
+    var heights = clean.map(function (b) { return b.maxY - b.minY; })
+      .sort(function (a, b) { return a - b; });
+    var mid = Math.floor(heights.length / 2);
+    var medianHeight = heights.length % 2 ? heights[mid]
+      : (heights[mid - 1] + heights[mid]) / 2;
+    var baselines = clean.map(function (b) { return b.maxY; });
+    var n = baselines.length;
+    var meanX = (n - 1) / 2;
+    var meanY = baselines.reduce(function (a, b) { return a + b; }, 0) / n;
+    var num = 0, den = 0;
+    baselines.forEach(function (y, i) {
+      num += (i - meanX) * (y - meanY);
+      den += (i - meanX) * (i - meanX);
+    });
+    var slope = den ? num / den : 0;
+    var driftPerLetterPct = Math.round(slope / medianHeight * 1000) / 10;
+    var totalDriftPct = Math.round(slope * (n - 1) / medianHeight * 1000) / 10;
+    var spread = Math.max.apply(null, baselines) -
+      Math.min.apply(null, baselines);
+    var baselineSpreadPct = Math.round(spread / medianHeight * 1000) / 10;
+    var verdict = totalDriftPct >= 25 ? "baseline falling"
+      : totalDriftPct <= -25 ? "baseline rising"
+      : baselineSpreadPct >= 40 ? "baseline uneven"
+      : "baseline level";
+    var label = verdict === "baseline falling"
+      ? "Your letters are sinking down the page, the baseline drops about " +
+        totalDriftPct + " percent of a letter height across the word. " +
+        "Pick a line and keep each letter sitting on it. " +
+        "Heuristic, not an accuracy score."
+      : verdict === "baseline rising"
+        ? "Your letters are climbing up the page, the baseline rises about " +
+          Math.abs(totalDriftPct) + " percent of a letter height across " +
+          "the word. Pick a line and keep each letter sitting on it. " +
+          "Heuristic, not an accuracy score."
+        : verdict === "baseline uneven"
+          ? "Letter baselines jump around, spread about " +
+            baselineSpreadPct + " percent of a letter height with no " +
+            "steady drift. Sit every letter on the same line. " +
+            "Heuristic, not an accuracy score."
+          : "Baseline looks level, drift about " + Math.abs(totalDriftPct) +
+            " percent of a letter height across " + n + " letters.";
+    return { letters: n,
+      medianHeight: Math.round(medianHeight * 10) / 10,
+      driftPerLetterPct: driftPerLetterPct,
+      totalDriftPct: totalDriftPct,
+      baselineSpreadPct: baselineSpreadPct,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1115,11 +1194,12 @@
     suggestFromLetters: suggestFromLetters,
     suggestCompletions: suggestCompletions, writingPace: writingPace,
     letterSizeFit: letterSizeFit, letterSpacingFit: letterSpacingFit,
+    baselineDrift: baselineDrift,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 10
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 11
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

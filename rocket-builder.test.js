@@ -241,3 +241,45 @@ console.log("rocket-builder aerodynamic heating tests passed",
     balancedHeatKm: Number((balanced.peakHeatAlt / 1000).toFixed(1)),
     speedHeatC: Math.round(speed.peakHeatC),
     heavyHeatC: Math.round(heavy.peakHeatC) });
+
+// Payload fraction: nose section mass as a share of liftoff mass.
+// Real orbital payloads are only a few percent of liftoff mass.
+{
+  const { payloadFractionVerdict: verdict } =
+    eval(html.slice(start, end) + "\n;({ payloadFractionVerdict })");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+    const d = derive(preset(name));
+    assert(Math.abs(d.payloadFraction - d.payloadKg / d.wet) < 1e-12,
+      name + " payload fraction is payload over wet mass");
+    assert(d.payloadFraction > 0.02 && d.payloadFraction <= 0.06,
+      name + " payload share in the few percent band, got " + d.payloadFraction);
+    assert(d.payloadVerdict.startsWith("in the few percent"), name + " verdict");
+    const est = estimateFlight(preset(name));
+    assert.strictEqual(est.payloadFraction, d.payloadFraction);
+    assert.strictEqual(est.payloadKg, d.payloadKg);
+  }
+  assert(Math.abs(dBalanced.payloadKg - 120) < 1e-9, "balanced pointed nose is 120 kg");
+  // A crew capsule is a much bigger payload share than a pointed nose.
+  const capsule = preset("Balanced"); capsule.nose = "capsule";
+  const dCapsule = derive(capsule);
+  assert(dCapsule.payloadKg > dBalanced.payloadKg, "capsule payload heavier");
+  assert(dCapsule.payloadFraction > 0.09 && dCapsule.payloadFraction <= 0.12,
+    "capsule share generous, got " + dCapsule.payloadFraction);
+  // Material scales payload like the rest of the structure, and
+  // burning off the fuel choice (less fuel loaded) raises the share.
+  const carbon = preset("Balanced"); carbon.material = "carbon";
+  assert(derive(carbon).payloadKg < dBalanced.payloadKg, "carbon payload lighter");
+  assert(derive(lowFuel).payloadFraction > dBalanced.payloadFraction,
+    "less fuel loaded, payload is a bigger share of liftoff mass");
+  // Steel capsule with no fuel trips the payload heavy band.
+  const heavyPayload = preset("Balanced");
+  heavyPayload.nose = "capsule"; heavyPayload.material = "steel"; heavyPayload.fuel = 0;
+  assert(derive(heavyPayload).payloadVerdict.startsWith("payload heavy"));
+  assert(verdict(0.01).startsWith("tiny"));
+  assert(verdict(0.04).startsWith("in the few percent"));
+  assert(verdict(0.09).startsWith("generous"));
+  assert(verdict(0.2).startsWith("payload heavy"));
+  console.log("rocket-builder payload fraction tests passed",
+    { balancedPct: Number((dBalanced.payloadFraction * 100).toFixed(1)),
+      capsulePct: Number((dCapsule.payloadFraction * 100).toFixed(1)) });
+}

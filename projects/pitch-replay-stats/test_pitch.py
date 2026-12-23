@@ -39,7 +39,12 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 20
+    assert result["version"] == 21
+    # v21 tempo rides along: one timed completed pass in a 1 s clip
+    # is 60 clip passes per minute, with no gap to measure yet.
+    assert result["pass_tempo"]["completed_timed"] == 1
+    assert result["pass_tempo"]["median_gap_s"] is None
+    assert result["pass_tempo"]["clip_passes_per_min"] == 60.0
     assert result["switch_of_play_passes"]["switches"] == 0
     # The one synthetic completed pass travels 20 m, so it lands in
     # the long bucket at 100 percent of the distribution.
@@ -329,3 +334,58 @@ def test_pass_network_empty_and_top_n():
     assert len(out["top_connections"]) == 2 and len(out["connections"]) == 3
     # Equal counts rank in track order, so the output is stable.
     assert [(c["from_track"], c["to_track"]) for c in out["connections"]] == [(1, 2), (2, 3), (3, 1)]
+
+def test_pass_tempo_median_beats_stoppage_skew():
+    from app import pass_tempo
+    def ev(t, team=0, outcome="completed"):
+        return {"outcome": outcome, "from_team": team, "t_start": t}
+    # Team 0 passes every 2 s, then a 30 s stoppage. Team 1 passes
+    # every 10 s. The interception and the untimed completed pass
+    # never count.
+    out = pass_tempo([ev(0), ev(2), ev(4), ev(6), ev(36),
+                      ev(1, 1), ev(11, 1), ev(21, 1),
+                      ev(3, 0, "intercepted"),
+                      {"outcome": "completed", "from_team": 0,
+                       "t_start": None}],
+                     clip_duration_s=60)
+    assert out["completed_timed"] == 8
+    team0, team1 = out["teams"]
+    # Median gap shows the real 2 s rhythm, 30 passes per minute at
+    # that spacing, while the mean is dragged to 9 s by the stoppage
+    # and clip tempo, stoppage included, is only 5 per minute.
+    assert team0["median_gap_s"] == 2.0
+    assert team0["median_tempo_passes_per_min"] == 30.0
+    assert team0["mean_gap_s"] == 9.0 and team0["longest_gap_s"] == 30.0
+    assert team0["clip_passes_per_min"] == 5.0
+    assert team1["median_gap_s"] == 10.0
+    assert team1["median_tempo_passes_per_min"] == 6.0
+    assert "clip tempo" in out["note"]
+
+def test_pass_tempo_empty_single_and_no_duration():
+    from app import pass_tempo, VERSION
+    assert VERSION == 21
+    out = pass_tempo([])
+    assert out["completed_timed"] == 0
+    assert out["median_gap_s"] is None
+    assert out["median_tempo_passes_per_min"] is None
+    assert out["clip_passes_per_min"] is None
+    assert out["teams"][0]["median_gap_s"] is None
+    # One timed pass has no gap to measure, and without a clip
+    # duration there is no clip tempo, both reported as None.
+    out = pass_tempo([{"outcome": "completed", "from_team": 1,
+                       "t_start": 5.0}])
+    assert out["completed_timed"] == 1 and out["median_gap_s"] is None
+    assert out["clip_passes_per_min"] is None
+    assert out["teams"][1]["first_pass_s"] == 5.0
+    # Out of order input is sorted before gaps are measured, and a
+    # completed pass with an unknown team counts overall only.
+    out = pass_tempo([{"outcome": "completed", "from_team": None,
+                       "t_start": 9.0},
+                      {"outcome": "completed", "from_team": 0,
+                       "t_start": 3.0},
+                      {"outcome": "completed", "from_team": 0,
+                       "t_start": 6.0}], clip_duration_s=30)
+    assert out["median_gap_s"] == 3.0
+    assert out["teams"][0]["completed_timed"] == 2
+    assert out["teams"][1]["completed_timed"] == 0
+    assert out["clip_passes_per_min"] == 6.0

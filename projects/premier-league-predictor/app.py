@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=9
+VERSION=10
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -189,6 +189,58 @@ def half_time_full_time(xg_h,xg_a):
   "comeback_win_pct":pct(comeback),
   "half_time_lead_not_won_pct":pct(lead_lost),
   "label":f"Half time: home lead {pct(ht[0])} percent, level {pct(ht[1])} percent, away lead {round(100-pct(ht[0])-pct(ht[1]),1)} percent, most likely {best[1]}-{best[2]}. A side trailing at half time still wins {pct(comeback)} percent of the time in this model, and a half time lead fails to become a win {pct(lead_lost)} percent of the time, assuming equal independent halves."}
+def goal_difference_distribution(matrix):
+ """Full distribution of the final goal margin, from the matrix.
+
+ Win by two or more is already a market above, but it hides the
+ shape: a side can be likeliest to win by exactly one while still
+ carrying a real chance of winning by three or more, and the draw
+ bucket sits between the two one goal buckets. This buckets every
+ scoreline by home goals minus away goals (home by 3 or more, home
+ by 2, home by 1, draw, away by 1, away by 2, away by 3 or more),
+ and reports the expected goal difference (the probability weighted
+ mean margin), the single most likely margin, and the chance the
+ match is decided by one goal or drawn, which is how tight the
+ model expects it to be. Read off the same Dixon-Coles corrected
+ matrix as the other markets, before the logistic blend, and the
+ matrix stops at 7 goals a side, so the 3 or more buckets are
+ slightly understated for very open matches. Bucket percentages
+ are adjusted on the largest bucket so they add to exactly 100.
+ No accuracy claim, not betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ keys=('home_by_3_plus','home_by_2','home_by_1','draw',
+       'away_by_1','away_by_2','away_by_3_plus')
+ raw={k:0.0 for k in keys}
+ margins={}
+ expected=0.0
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   margin=i-j
+   margins[margin]=margins.get(margin,0.0)+v
+   expected+=margin*v
+   key=('home_by_3_plus' if margin>=3 else 'home_by_2' if margin==2
+        else 'home_by_1' if margin==1 else 'draw' if margin==0
+        else 'away_by_1' if margin==-1 else 'away_by_2' if margin==-2
+        else 'away_by_3_plus')
+   raw[key]+=v
+ pct=lambda v: round(v*100,1)
+ dist={k:pct(raw[k]) for k in keys}
+ # Rounding seven buckets can drift off 100, so the largest bucket
+ # absorbs the residual, the same trick the headline split uses.
+ biggest=max(keys,key=lambda k: raw[k])
+ dist[biggest]=round(dist[biggest]+100.0-sum(dist.values()),1)
+ best_margin=max(margins,key=lambda m: margins[m])
+ tight=raw['home_by_1']+raw['draw']+raw['away_by_1']
+ margin_name=(f"home by {best_margin}" if best_margin>0
+              else f"away by {-best_margin}" if best_margin<0 else "a draw")
+ return {"distribution_pct":dist,
+  "expected_goal_difference":round(expected,2),
+  "most_likely_margin":best_margin,
+  "most_likely_margin_pct":pct(margins[best_margin]),
+  "decided_by_one_or_drawn_pct":pct(tight),
+  "label":f"Goal difference: expected margin {round(expected,2):+.2f} goals for the home side, most likely margin is {margin_name} at {pct(margins[best_margin])} percent. Home by 3 or more {dist['home_by_3_plus']} percent, away by 3 or more {dist['away_by_3_plus']} percent, and {pct(tight)} percent of the chance sits in a draw or a one goal game."}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -225,7 +277,8 @@ def predict(home,away):
  "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
  "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),
  "home_advantage":home_advantage_sensitivity(home,away),"goal_timing":goal_timing(xg_h,xg_a),
- "half_time_full_time":half_time_full_time(xg_h,xg_a),"home_features":h,"away_features":a,
+ "half_time_full_time":half_time_full_time(xg_h,xg_a),
+ "goal_difference":goal_difference_distribution(matrix),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -272,6 +325,7 @@ def home():
   <div class=xg>Home advantage check: {p['home_advantage']['label']}</div>
   <div class=xg>Goal timing: {p['goal_timing']['label']}</div>
   <div class=xg>Half time to full time: {p['half_time_full_time']['label']}</div>
+  <div class=xg>{p['goal_difference']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

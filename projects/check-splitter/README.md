@@ -28,6 +28,10 @@ Features:
   per person and for the whole check, with the change from the tip
   currently chosen. The card surcharge is figured again on each
   rung, and every rung reconciles in exact cents.
+- Whole dollar shares: each share rounded to whole dollars by largest
+  remainder, so they add up to the check total rounded to the nearest
+  dollar instead of drifting a dollar or two over or under. The small
+  rounding difference against the real total is shown.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -43,9 +47,16 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.7.0
+Version: 1.8.0
 
 Changelog:
+- 2026-12-23 (1.8.0): Added whole dollar shares. The grand total is
+  rounded to the nearest dollar and whole dollars are handed out by
+  largest remainder, so the shares add up to that rounded total
+  exactly and nobody is off by a full dollar. Each person's
+  difference from their exact share and the group rounding
+  difference (at most 50 cents) are shown in the results and the CSV
+  export. Exact cent shares and settle up payments never change.
 - 2026-12-23 (1.7.0): Added a tip ladder. The standard 15, 18, 20 and
   25 percent tips are priced on the pre tax amount, per person and
   for the whole check, with each person's change from what they owe
@@ -87,3 +98,4 @@ Dec 23 update: optional card surcharge percent, split proportionally in exact ce
 Dec 23 update: tip fairness check comparing each proportional tip share with an even tip split, naming the largest tip payer.
 Dec 23 update: tip before or after tax check showing the tip on tax difference per person in exact cents.
 Dec 23 update: tip ladder pricing the standard 15, 18, 20 and 25 percent tips per person in exact cents, with the card surcharge figured again on each rung.
+Dec 23 update: whole dollar shares by largest remainder, adding up to the check total rounded to the nearest dollar, with the rounding difference shown.

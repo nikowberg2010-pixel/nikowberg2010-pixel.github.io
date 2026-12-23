@@ -1,5 +1,5 @@
 import pytest
-from physics import analyse, banked_turn, best_glide
+from physics import analyse, banked_turn, best_glide, landing_estimate
 
 
 def test_default_flies():
@@ -200,3 +200,53 @@ def test_banked_turn_edge_cases():
         analyse(bank_angle_deg=-5)
     with pytest.raises(ValueError):
         analyse(bank_angle_deg=90)
+
+
+def test_landing_estimate_default_and_wind():
+    r = analyse()
+    # Default: approach 1.3 x stall, touchdown 1.15 x stall, and the
+    # 2 m/s headwind cuts touchdown ground speed below airspeed.
+    assert r["approach_kmh"] == pytest.approx(1.3 * r["stall_kmh"], abs=0.2)
+    assert r["touchdown_kmh"] == pytest.approx(1.15 * r["stall_kmh"], abs=0.2)
+    assert r["touchdown_ground_kmh"] == pytest.approx(
+        r["touchdown_kmh"] - 7.2, abs=0.2)
+    assert r["landing_roll_m"] == pytest.approx(12.7, abs=0.5)
+    assert r["landing_total_m"] == pytest.approx(
+        r["landing_air_distance_m"] + r["landing_roll_m"], abs=0.2)
+    assert r["landing_total_m"] == pytest.approx(100.0, abs=1.0)
+    assert "short ground roll" in r["landing_verdict"]
+    # A 3 m/s tailwind stretches both segments a lot: touchdown
+    # ground speed jumps and the roll nearly triples.
+    tail = landing_estimate(3.05, headwind_ms=-3)
+    assert tail["touchdown_ground_kmh"] > r["touchdown_ground_kmh"] + 15
+    assert tail["landing_roll_m"] > 2 * r["landing_roll_m"]
+    assert tail["landing_total_m"] > r["landing_total_m"] + 50
+    assert "tailwind landing" in tail["landing_verdict"]
+    tail_r = analyse(wind_ms=3, wind_dir_deg=180)
+    assert any("Tailwind landing" in w for w in tail_r["warnings"])
+    # Heavier payload touches down faster and rolls farther, and
+    # stronger braking shortens the roll.
+    heavy = landing_estimate(5.05, headwind_ms=2)
+    assert heavy["touchdown_kmh"] > r["touchdown_kmh"]
+    assert heavy["landing_roll_m"] > r["landing_roll_m"]
+    assert landing_estimate(3.05, 2, brake_mu=0.4)["landing_roll_m"] < r["landing_roll_m"]
+
+
+def test_landing_estimate_edge_cases():
+    # No brakes in a strong tailwind: the wind push at a standstill
+    # beats friction, so it never stops and reports None, not a
+    # giant fake roll distance.
+    stuck = landing_estimate(3.05, headwind_ms=-8, brake_mu=0.0)
+    assert stuck["landing_roll_m"] is None
+    assert stuck["landing_total_m"] is None
+    assert "will not stop" in stuck["landing_verdict"]
+    with pytest.raises(ValueError):
+        landing_estimate(0)
+    with pytest.raises(ValueError):
+        landing_estimate(3.05, brake_mu=1.5)
+    with pytest.raises(ValueError):
+        landing_estimate(3.05, headwind_ms=float("nan"))
+    with pytest.raises(ValueError):
+        analyse(landing_brake_mu=-0.1)
+    with pytest.raises(ValueError):
+        analyse(landing_brake_mu=2)

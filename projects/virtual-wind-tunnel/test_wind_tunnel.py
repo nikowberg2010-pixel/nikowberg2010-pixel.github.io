@@ -261,3 +261,41 @@ def test_banked_turn_and_accelerated_stall():
     api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':12}).get_json()
     assert api['turn_45_stall_margin_deg']==steep['turn_45_stall_margin_deg']
     assert 'turn' in api['note'].lower()
+
+def test_lift_curve_slope():
+    import math, pytest
+    from app import lift_curve_slope
+    # Airfoil is thin airfoil theory: 2 pi per radian, about 0.1097
+    # per degree, and the slope matches the actual Cl step between
+    # 6 and 7 degrees in simulate, so readout and model agree.
+    r=simulate('airfoil',180,6)
+    assert r['lift_curve_slope_per_deg']==round(2*math.pi/57.29577951308232,4)
+    assert r['lift_curve_slope_per_rad']==6.28
+    assert abs((simulate('airfoil',180,7)['cl']-r['cl'])-r['cl_change_next_degree'])<0.005
+    assert r['lift_slope_regime']=='linear lift range'
+    # Past stall the slope flips negative: more angle, less lift.
+    stalled=simulate('airfoil',180,20)
+    assert stalled['lift_curve_slope_per_deg']==-0.06
+    assert stalled['lift_curve_slope_per_rad']<0
+    assert 'stalled' in stalled['lift_slope_regime']
+    assert simulate('airfoil',180,21)['cl']<stalled['cl']
+    # Jet slope is lower than thin airfoil, and flips at its own
+    # 18 degree stall angle, not the airfoil 15.
+    jet=simulate('jet',500,8)
+    assert jet['lift_curve_slope_per_deg']==0.08 and jet['lift_curve_slope_per_rad']==4.58
+    assert simulate('jet',500,16)['lift_curve_slope_per_deg']==0.08
+    assert simulate('jet',500,25)['lift_curve_slope_per_deg']==-0.05
+    # Car slope is negative by design (downforce), bluff shapes
+    # report none instead of a fake zero.
+    car=simulate('car',100,5)
+    assert car['lift_curve_slope_per_deg']==-0.02 and 'downforce' in car['lift_slope_regime']
+    for shape in ('sphere','cylinder','box'):
+        out=simulate(shape,180,10)
+        assert out['lift_curve_slope_per_deg'] is None
+        assert out['lift_curve_slope_per_rad'] is None
+    with pytest.raises(ValueError):
+        lift_curve_slope('airfoil',float('nan'))
+    # API carries it too.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':20}).get_json()
+    assert api['lift_curve_slope_per_deg']==-0.06 and 'slope' in api['note'].lower()

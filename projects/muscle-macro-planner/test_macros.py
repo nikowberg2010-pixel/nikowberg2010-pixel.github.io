@@ -245,3 +245,55 @@ def test_dynamic_projection_cut_stall_and_maintenance():
                'height_in':70})['dynamic_projection']
     assert same['milestones']==[] and same['equilibrium_weight_lb'] is None
     assert same['fixed_calorie_weeks_to_target'] is None
+
+def test_rate_assessment_gain_verdicts():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+          'height_in':70,'activity':'athlete','meals':4}
+    # Default balanced rate: 0.35 lb a week at 160 lb is 0.219 percent
+    # of body weight a week, a slow and lean gain below the general
+    # 0.25 to 0.5 percent range, which is 0.4 to 0.8 lb a week here.
+    ra=plan({**base,'gain_rate_lb_week':0.35})['rate_assessment']
+    assert ra['planned_rate_lb_week']==0.35
+    assert ra['planned_rate_lb_month']==1.52
+    assert ra['percent_body_weight_per_week']==0.219
+    assert ra['percent_at_target_weight']==0.2
+    assert ra['sensible_range_lb_week']==[0.4,0.8]
+    assert ra['position']=='below' and ra['verdict']=='Slow and lean gain'
+    assert ra['implied_daily_calorie_change']==175
+    assert 'not medical advice' in ra['note']
+    assert 'Under 18' in ra['note']
+    # Half a lb a week at 160 lb lands inside the range, and a tenth
+    # of a lb a week is very slow. The same 0.75 lb a week that is
+    # fine at 160 lb is fast for a 110 lb person, which is the point
+    # of judging the rate as a percent of body weight.
+    assert plan({**base,'gain_rate_lb_week':0.5})['rate_assessment']['verdict']==(
+        'Within the sensible gain range')
+    assert plan({**base,'gain_rate_lb_week':0.1})['rate_assessment']['verdict']==(
+        'Very slow gain')
+    light=plan({'sex':'female','age':25,'weight_lb':110,'target_lb':120,
+                'height_in':64,'gain_rate_lb_week':0.75})['rate_assessment']
+    assert light['percent_body_weight_per_week']==0.682
+    assert light['sensible_range_lb_week']==[0.28,0.55]
+    assert light['position']=='above' and light['verdict']=='Fast gain'
+    assert 'Under 18' not in light['note']
+
+def test_rate_assessment_cut_and_maintenance():
+    base={'sex':'male','age':16,'weight_lb':160,'height_in':70,
+          'activity':'athlete','meals':4}
+    # The fixed 0.5 lb a week cut at 160 lb is 0.312 percent a week,
+    # slower than the general 0.5 to 1 percent cut range, and the
+    # verdict says so without calling it a failure.
+    cut=plan({**base,'target_lb':150})['rate_assessment']
+    assert cut['planned_rate_lb_week']==-0.5
+    assert cut['planned_rate_lb_month']==-2.17
+    assert cut['percent_body_weight_per_week']==0.312
+    assert cut['sensible_range_lb_week']==[0.8,1.6]
+    assert cut['position']=='below'
+    assert cut['verdict']=='Slower than the general cut range'
+    assert cut['implied_daily_calorie_change']==-250
+    # No weight change means no rate to judge, not a fake verdict.
+    same=plan({**base,'target_lb':160})['rate_assessment']
+    assert same['verdict']=='No change planned'
+    assert same['sensible_range_lb_week'] is None
+    assert same['position'] is None
+    assert same['percent_body_weight_per_week']==0.0

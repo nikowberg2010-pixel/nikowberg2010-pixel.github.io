@@ -17,7 +17,11 @@ times logged it also estimates sleep efficiency, the share of time in
 bed spent asleep, with average minutes awake in bed. It also fits a
 trend line to the sleep midpoint of each timed night to show whether
 sleep timing is drifting earlier or later, in minutes per day, with
-the trend extended a week past the last logged night. Planning summary
+the trend extended a week past the last logged night. It also reports
+bedtime regularity alongside wake time regularity: typical bedtime,
+typical swing in minutes, and the earliest to latest spread, with
+circular handling so bedtimes either side of midnight compare
+correctly. Planning summary
 only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
@@ -26,9 +30,16 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.7.0
+Version: 1.8.0
 
 Changelog:
+- 2026-12-23 (1.8.0): Sleep log now reports bedtime regularity
+  alongside wake time regularity. From the logged bedtimes it gives
+  the typical bedtime (circular mean), typical swing in minutes,
+  earliest to latest spread, and a plain verdict from very regular
+  to very irregular. Bedtimes either side of midnight read as
+  minutes apart, not almost a day. Needs at least 3 timed nights.
+  Planning summary only, not a medical measure.
 - 2026-12-23 (1.7.0): Sleep log now reports sleep timing drift. A least
   squares line through the sleep midpoint of each timed night gives the
   drift in minutes per day, the total shift over the logged span, and
@@ -72,3 +83,4 @@ Dec 23 update: wake time regularity in the sleep log, with typical wake up time,
 Dec 23 update: nap timing suggestion with a window from the recommended wake and bed times and latest start times for short and full cycle naps. Planning summary only, not medical advice.
 Dec 23 update: sleep efficiency estimate from timed log nights, share of time in bed asleep with minutes awake in bed. Planning summary only, not a medical measure.
 Dec 23 update: sleep timing drift in the sleep log, minutes per day the sleep midpoint is sliding earlier or later, with the trend extended a week. Planning summary only, not a medical measure.
+Dec 23 update: bedtime regularity in the sleep log, with typical bedtime, swing in minutes, and earliest to latest spread across midnight. Planning summary only, not a medical measure.

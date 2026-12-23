@@ -322,3 +322,41 @@ def test_track_carries_visibility(monkeypatch):
     peak=result['passes'][0]['peak_visibility']
     assert isinstance(peak['likely_visible'],bool)
     assert peak['visibility_verdict']
+
+def test_sub_satellite_point_and_ground_distance():
+    import app, pytest
+    obs=(38.8943,-77.4311)
+    # Directly overhead Chantilly: formatted with hemispheres, ground
+    # distance zero, even though the satellite itself is 420 km up.
+    # That gap between ground distance and slant range is the point.
+    over=app.sub_satellite_point({'lat':obs[0],'lon':obs[1]},*obs)
+    assert over['subpoint_formatted']=='38.9° N, 77.4° W'
+    assert over['ground_distance_to_subpoint_km']==0
+    assert over['nearly_overhead'] is True
+    # Ten degrees of latitude north is about 1112 km on the ground.
+    north=app.sub_satellite_point({'lat':obs[0]+10,'lon':obs[1]},*obs)
+    assert north['ground_distance_to_subpoint_km']==1112
+    assert north['nearly_overhead'] is False
+    # The antipode is half the circumference away, about 20015 km,
+    # and southern and eastern hemispheres format correctly.
+    anti=app.sub_satellite_point({'lat':-obs[0],'lon':102.5689},*obs)
+    assert anti['subpoint_formatted']=='38.9° S, 102.6° E'
+    assert abs(anti['ground_distance_to_subpoint_km']-20015)<2
+    with pytest.raises(ValueError):
+        app.sub_satellite_point({'lat':999,'lon':0},*obs)
+
+def test_track_carries_subpoint(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-95+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['subpoint_formatted'].endswith('W')
+    assert result['current']['ground_distance_to_subpoint_km']>=0
+    assert result['passes']
+    peak=result['passes'][0]['peak_subpoint']
+    assert peak['ground_distance_to_subpoint_km']>=0
+    assert '°' in peak['subpoint_formatted']

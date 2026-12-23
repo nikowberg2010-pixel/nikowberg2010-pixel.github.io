@@ -204,3 +204,24 @@ def test_delta_v_budget_and_implied_isp():
     # Helper math on round numbers: 100 N, 1 kg in 1 s, wet twice dry.
     h=delta_v_budget({'dry_mass':1,'prop_mass':1,'thrust':100,'burn_time':1},50)
     assert h['ideal_delta_v_ms']==69.3 and h['delta_v_loss_ms']==19.3
+
+def test_motor_class_from_total_impulse():
+    from app import motor_class
+    s=simulate(DEFAULTS)['summary']
+    # Default motor: 28 N average for 1.6 s is 44.8 newton seconds of
+    # total impulse, squarely in F class (40 to 80). Each letter
+    # doubles the range, so the same thrust for half the burn time
+    # drops a full class even though liftoff thrust is unchanged.
+    assert s['total_impulse_ns']==44.8
+    assert s['motor_class']=='F'
+    assert s['motor_class_range_ns']=='40 to 80'
+    half=simulate({**DEFAULTS,'burn_time':0.8})['summary']
+    assert half['total_impulse_ns']==22.4 and half['motor_class']=='E'
+    # Class boundaries follow the standard lettering.
+    def cls(impulse):
+        return motor_class({'prop_mass':0.1,'thrust':impulse,'burn_time':1})['motor_class']
+    assert cls(0.5)=='1/4A' and cls(1.0)=='1/2A' and cls(2.5)=='A'
+    assert cls(2.6)=='B' and cls(10)=='C' and cls(160)=='G' and cls(161)=='H'
+    # No propellant means no motor class, not a fake letter.
+    none=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert none['total_impulse_ns'] is None and none['motor_class'] is None

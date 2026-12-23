@@ -282,3 +282,44 @@ def test_tip_ladder_surcharge_recomputed_and_odd_cents():
         assert round(sum(p['tip'] for p in rung['per_person']),2)==rung['tip']
     rung18=[r for r in odd['tip_ladder'] if r['tip_percent']==18][0]
     assert rung18['is_chosen'] is True and rung18['tip']==11.46
+
+def test_whole_dollar_shares_reconcile_to_rounded_total():
+    # Exact shares 24.67, 26.56 and 20.24 on a 71.47 check. Rounding
+    # each share on its own gives 25 + 27 + 20 = 72, over the check.
+    # Largest remainder gives 25, 26 and 20, which add up to the
+    # 71 dollar rounded total, 47 cents under the real total.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko','tax':4.80,
+      'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Fries','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']}]})
+    wd=result['whole_dollar_shares']
+    assert [p['exact_total'] for p in wd['per_person']]==[24.67,26.56,20.24]
+    assert [p['whole_dollar_total'] for p in wd['per_person']]==[25,26,20]
+    assert [p['difference'] for p in wd['per_person']]==[0.33,-0.56,-0.24]
+    assert wd['rounded_total']==71.0 and wd['rounding_difference']==-0.47
+    assert wd['reconciles'] is True
+    # Readout only: exact shares and the grand total do not move.
+    assert result['summary']['grand_total']==71.47
+    assert [p['total'] for p in result['people']]==[24.67,26.56,20.24]
+
+def test_whole_dollar_shares_ties_and_small_shares():
+    # Three equal 10.40 shares on a 31.20 check. Naive rounding gives
+    # 10 each, a dollar short of the 31 dollar rounded total, so one
+    # person takes the leftover dollar and nobody is off by a dollar.
+    tied=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':31.20,'shared_by':['A','B','C']}]})
+    wd=tied['whole_dollar_shares']
+    assert [p['whole_dollar_total'] for p in wd['per_person']]==[11,10,10]
+    assert wd['rounded_total']==31.0 and wd['rounding_difference']==-0.2
+    assert all(abs(p['difference'])<1 for p in wd['per_person'])
+    # A share under a dollar can round to zero whole dollars, and the
+    # difference is still shown rather than hidden.
+    small=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':20.60,'shared_by':['A']},
+               {'name':'y','price':0.40,'shared_by':['B']}]})
+    wd=small['whole_dollar_shares']
+    assert [p['whole_dollar_total'] for p in wd['per_person']]==[21,0]
+    assert wd['rounded_total']==21.0 and wd['rounding_difference']==0.0
+    assert wd['reconciles'] is True

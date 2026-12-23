@@ -6,7 +6,10 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (aerodynamic heating): flight computer now
+<!-- Changelog 2026-12-23 (payload fraction): flight computer now
+     shows payload (nose section) mass as a share of liftoff mass,
+     with a verdict against the few percent real orbital rockets manage.
+     Changelog 2026-12-23 (aerodynamic heating): flight computer now
      estimates peak nose stagnation temperature during the ascent and
      warns when it gets hot enough to matter for the airframe skin.
      Changelog 2026-12-23 (peak g at burnout): flight computer now shows
@@ -383,6 +386,7 @@
           <div class="bigNum"><small>PEAK G AT BURNOUT</small><b id="stPeakG">0 g</b></div>
           <div class="bigNum"><small>EST. BURNOUT SPEED</small><b id="stBurnoutSpeed">0 m/s</b></div>
           <div class="bigNum"><small>PROPELLANT</small><b id="stPropFrac">0%</b></div>
+          <div class="bigNum"><small>PAYLOAD (NOSE)</small><b id="stPayloadFrac">0%</b></div>
           <div class="bigNum"><small>EST. LANDING</small><b id="stLanding">0 m/s</b></div>
           <div class="bigNum"><small>EST. MAX-Q</small><b id="stMaxQ">0 kPa</b></div>
           <div class="bigNum"><small>EST. PEAK MACH</small><b id="stPeakMach">0</b></div>
@@ -485,6 +489,18 @@ function propellantFractionVerdict(frac){
   if (frac <= 0.45) return "balanced for this game scale";
   return "fuel heavy, check thrust to weight still clears the pad";
 }
+function payloadFractionVerdict(frac){
+  /* Payload here is the nose section, the part that would carry a crew
+     capsule or satellite, scaled by the chosen material like the rest
+     of the structure. Real orbital rockets deliver only a few percent
+     of liftoff mass as payload, because almost everything on the pad
+     is propellant and the structure to hold it. That is the honest
+     yardstick for this number, even at game scale. */
+  if (frac < 0.02) return "tiny payload share, almost all of the liftoff mass is rocket and fuel";
+  if (frac <= 0.06) return "in the few percent range real orbital rockets manage";
+  if (frac <= 0.12) return "generous payload share for this game scale";
+  return "payload heavy, check thrust to weight and the landing speed";
+}
 function peakGLoadVerdict(peakG){
   /* Felt g load from thrust alone, ignoring drag. Crewed rockets keep
      this near 3 to 4 g at the end of a stage burn and throttle down or
@@ -499,6 +515,7 @@ function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
   var structure = (nose.mass + body.mass) * mat.mult;
+  var payloadKg = nose.mass * mat.mult;
   var dry = structure + eng.mass + fins.mass + ctl.mass + (c.chute?90:0);
   var fuelKg = body.cap * (c.fuel/100) * eng.density;
   var wet = dry + fuelKg;
@@ -519,6 +536,7 @@ function derive(c){
      with the log of the mass ratio, so doubling fuel never doubles
      delta-v, and heavy structure hurts twice. */
   var propellantFraction = wet > 0 ? fuelKg / wet : 0;
+  var payloadFraction = wet > 0 ? payloadKg / wet : 0;
   var massRatio = dry > 0 ? wet / dry : 0;
   /* Peak g at burnout: thrust is roughly constant but mass is not.
      By burnout the fuel is gone, so the same thrust shoves only the
@@ -530,6 +548,8 @@ function derive(c){
   return {nose:nose,body:body,mat:mat,eng:eng,fins:fins,ctl:ctl,dry:dry,fuelKg:fuelKg,wet:wet,
           cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime,
           propellantFraction:propellantFraction,massRatio:massRatio,
+          payloadKg:payloadKg,payloadFraction:payloadFraction,
+          payloadVerdict:payloadFractionVerdict(payloadFraction),
           burnoutTwr:burnoutTwr,peakG:peakG,peakGVerdict:peakGLoadVerdict(peakG),
           propellantVerdict:propellantFractionVerdict(propellantFraction),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
@@ -627,6 +647,8 @@ function estimateFlight(c){
   }
   return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss,
           propellantFraction:d.propellantFraction, massRatio:d.massRatio,
+          payloadKg:d.payloadKg, payloadFraction:d.payloadFraction,
+          payloadVerdict:d.payloadVerdict,
           burnoutTwr:d.burnoutTwr, peakG:d.peakG, peakGVerdict:d.peakGVerdict,
           burnTime:d.burnTime,
           peakMach:peakMach, peakMachAlt:peakMachAlt, machOneAlt:machOneAlt,
@@ -715,6 +737,10 @@ function refreshStats(){
   document.getElementById("nDv").textContent = "Propellant is " + Math.round(d.propellantFraction * 100) +
     "% of liftoff mass, mass ratio " + d.massRatio.toFixed(2) + ", " + d.propellantVerdict +
     ". Real orbital rockets are mostly propellant, often near 90%.";
+  document.getElementById("stPayloadFrac").textContent = Math.round(d.payloadFraction * 100) + "%";
+  document.getElementById("nDv").textContent += " Payload (nose section) is " +
+    fmtNum(d.payloadKg) + " kg, " + Math.round(d.payloadFraction * 100) +
+    "% of liftoff mass, " + d.payloadVerdict + ".";
   document.getElementById("stLanding").textContent = cfg.chute ? d.landingMs.toFixed(1) + " m/s" : "no chute";
   document.getElementById("stApogee").textContent = fmtAlt(est);
   document.getElementById("stMaxQ").textContent = (flightEst.maxQ/1000).toFixed(0) + " kPa";
@@ -759,6 +785,7 @@ function refreshStats(){
   if (d.peakG >= 5 && d.twr >= 1) w.push({cls:"", txt:"<b>Peak g at burnout:</b> " + d.peakG.toFixed(1) + " g right before the engine stops, " + d.peakGVerdict + ". A gentler engine or a heavier, sturdier build lowers it. Throttling down late in the burn is how real rockets cap it, and a solid motor cannot."});
   if (d.twr >= 1 && flightEst.peakMach >= 0.85 && flightEst.peakMach < 1.15) w.push({cls:"", txt:"<b>Transonic peak:</b> top speed sits near Mach 1, where drag rises sharply and buffeting shakes the airframe. A bit more thrust punches through it, a bit less stays comfortably subsonic."});
   if (d.twr >= 1 && flightEst.peakHeatC !== null && flightEst.peakHeatC >= 300) w.push({cls:"", txt:"<b>Nose heating:</b> peak stagnation temperature near " + Math.round(flightEst.peakHeatC) + " °C at " + fmtAlt(flightEst.peakHeatAlt) + ". Supersonic air piles up on the nose and heats it fast, so real rockets use heat resistant skin there. A gentler engine or a draggier nose keeps the peak Mach and the heat down."});
+  if (d.payloadFraction > 0.12) w.push({cls:"", txt:"<b>Payload heavy:</b> the nose section is " + Math.round(d.payloadFraction * 100) + "% of liftoff mass. Real orbital payloads are only a few percent. A lighter nose or material, or more fuel in a bigger tank, brings the share down."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
   if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});

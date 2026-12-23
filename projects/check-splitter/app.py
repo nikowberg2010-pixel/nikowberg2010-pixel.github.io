@@ -218,6 +218,36 @@ def split_bill(data):
       'amount, before any round up, with the card surcharge figured '
       'again on that total. The change shown is against what each '
       'person owes at the tip currently chosen.')
+    # Whole dollar shares. Paying back in whole dollars is easier than
+    # exact cents, but rounding each share on its own can leave the
+    # group a dollar or two over or under the check. This rounds the
+    # grand total to the nearest dollar first, then hands out whole
+    # dollars by largest remainder: everyone gets the floor of their
+    # share, and the leftover dollars go to the shares closest to the
+    # next dollar. The whole dollar shares therefore add up to the
+    # rounded total exactly, nobody is off by a full dollar, and the
+    # small difference against the real total (at most 50 cents) is
+    # shown instead of hidden. Readout only, the exact cent shares
+    # and settle up payments never change.
+    rounded_total_cents=int(round(total/100))*100
+    whole_dollars={p:owed[p]//100 for p in people}
+    leftover_dollars=rounded_total_cents//100-sum(whole_dollars.values())
+    for p in sorted(people,key=lambda p:owed[p]%100,reverse=True)[:leftover_dollars]:
+        whole_dollars[p]+=1
+    whole_dollar_shares={
+      'rounded_total':money(rounded_total_cents),
+      'rounding_difference':money(rounded_total_cents-total),
+      'per_person':[{'name':p,'exact_total':money(owed[p]),
+                     'whole_dollar_total':whole_dollars[p],
+                     'difference':money(whole_dollars[p]*100-owed[p])}
+                    for p in people],
+      'reconciles':sum(whole_dollars.values())*100==rounded_total_cents,
+      'note':('Whole dollar shares add up to the check total rounded '
+              'to the nearest dollar, with leftover dollars going to '
+              'the shares closest to the next dollar. The rounding '
+              'difference is what the group as a whole would overpay '
+              'or underpay against the real total, at most 50 cents. '
+              'Exact cent shares above are still the real amounts.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -241,6 +271,7 @@ def split_bill(data):
       'receipt_sanity_check':sanity,'tip_fairness':tip_fairness,
       'tip_tax_basis':tip_tax_basis,
       'tip_ladder':tip_ladder,'tip_ladder_note':tip_ladder_note,
+      'whole_dollar_shares':whole_dollar_shares,
       'payments':payments}
 
 @app.get('/')
@@ -275,6 +306,13 @@ def export():
             for p in rung['per_person']:
                 w.writerow([p['name'],rung['tip_percent'],p['tip'],p['total'],
                             p['delta_vs_current']])
+    if result.get('whole_dollar_shares'):
+        wd=result['whole_dollar_shares']
+        w.writerow([]); w.writerow(['whole_dollar_rounded_total',wd['rounded_total']])
+        w.writerow(['whole_dollar_rounding_difference',wd['rounding_difference']])
+        w.writerow(['whole_dollar_person','exact_total','whole_dollar_total','difference'])
+        for p in wd['per_person']:
+            w.writerow([p['name'],p['exact_total'],p['whole_dollar_total'],p['difference']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -301,7 +339,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -344,6 +382,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('tipTaxBasis').innerHTML=tb&&result.summary.tax>0&&result.summary.tip>0?`<h3>Tip before or after tax?</h3><p>The tip here is figured on the pre tax amount ($${tb.pre_tax_base.toFixed(2)}), giving $${tb.pre_tax_tip.toFixed(2)}. The same percent on the post tax total ($${tb.post_tax_base.toFixed(2)}) would be $${tb.post_tax_tip.toFixed(2)}, which adds <b>$${tb.tip_on_tax.toFixed(2)} of tip on the tax itself</b>: ${tb.per_person.map(p=>`${p.name} +$${p.extra_if_post_tax.toFixed(2)}`).join(', ')}.</p><p class="muted">${tb.note}</p>`:'';
  const ladder=result.tip_ladder;
  $('tipLadder').innerHTML=ladder&&ladder.length?'<h3>Tip ladder</h3>'+ladder.map(r=>`<p><b>${r.tip_percent}%</b>${r.is_chosen?' (chosen)':''}: tip $${r.tip.toFixed(2)}, check total $${r.grand_total.toFixed(2)} (${r.per_person.map(p=>`${p.name} $${p.total.toFixed(2)}`).join(', ')})</p>`).join('')+`<p class="muted">${result.tip_ladder_note}</p>`:'';
+ const wd=result.whole_dollar_shares;
+ $('wholeDollars').innerHTML=wd?`<h3>Whole dollar shares</h3><p>Paying back in whole dollars: ${wd.per_person.map(p=>`${p.name} <b>$${p.whole_dollar_total}</b> (exact $${p.exact_total.toFixed(2)}, ${p.difference>=0?'+':''}$${p.difference.toFixed(2)})`).join(', ')}. Together that is $${wd.rounded_total.toFixed(2)}, ${wd.rounding_difference===0?'exactly the check total':(wd.rounding_difference>0?'$'+wd.rounding_difference.toFixed(2)+' over':'$'+Math.abs(wd.rounding_difference).toFixed(2)+' under')+' the real total'}.</p><p class="muted">${wd.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

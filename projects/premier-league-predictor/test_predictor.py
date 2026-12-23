@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 9
+    assert VERSION == 10
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -237,3 +237,48 @@ def test_half_time_full_time_paths():
         half_time_full_time(-1.0, 1.0)
     with pytest.raises(ValueError):
         half_time_full_time(float('nan'), 1.0)
+
+
+def test_goal_difference_distribution():
+    from app import goal_difference_distribution
+    # Hand built matrix: 3-0 half the time, 1-1 a quarter, 0-2 a quarter.
+    m = [[0.0] * 8 for _ in range(8)]
+    m[3][0] = 0.5; m[1][1] = 0.25; m[0][2] = 0.25
+    g = goal_difference_distribution(m)
+    d = g['distribution_pct']
+    assert d == {'home_by_3_plus': 50.0, 'home_by_2': 0.0, 'home_by_1': 0.0,
+                 'draw': 25.0, 'away_by_1': 0.0, 'away_by_2': 25.0,
+                 'away_by_3_plus': 0.0}
+    # Expected margin: 0.5*3 + 0.25*0 + 0.25*(-2) = 1.0.
+    assert g['expected_goal_difference'] == 1.0
+    assert g['most_likely_margin'] == 3 and g['most_likely_margin_pct'] == 50.0
+    assert g['decided_by_one_or_drawn_pct'] == 25.0
+    # Certain draw pins the middle bucket and a zero expected margin.
+    draw = [[0.0] * 8 for _ in range(8)]; draw[2][2] = 1.0
+    gd = goal_difference_distribution(draw)
+    assert gd['distribution_pct']['draw'] == 100.0
+    assert gd['expected_goal_difference'] == 0.0
+    assert gd['most_likely_margin'] == 0
+    assert gd['decided_by_one_or_drawn_pct'] == 100.0
+    # Real prediction: buckets add to exactly 100, the by 2 plus
+    # markets rebuild from the buckets, and the expected margin
+    # tracks the expected goals gap (small gap allowed for the
+    # matrix stopping at 7 goals a side and the Dixon-Coles shift).
+    r = predict('Arsenal', 'Manchester United')
+    g = r['goal_difference']; d = g['distribution_pct']
+    assert round(sum(d.values()), 1) == 100.0
+    assert abs(d['home_by_2'] + d['home_by_3_plus']
+               - r['markets']['home_win_by_2_plus_pct']) <= 0.11
+    assert abs(d['away_by_2'] + d['away_by_3_plus']
+               - r['markets']['away_win_by_2_plus_pct']) <= 0.11
+    assert abs(g['expected_goal_difference']
+               - (r['home_xg'] - r['away_xg'])) <= 0.15
+    assert g['expected_goal_difference'] > 0
+    assert d['home_by_3_plus'] > d['away_by_3_plus']
+    assert 'expected margin' in g['label']
+    # A weak home side flips the sign.
+    weak = predict('Crystal Palace', 'Arsenal')['goal_difference']
+    assert weak['expected_goal_difference'] < 0
+    assert weak['most_likely_margin'] < 0
+    with pytest.raises(ValueError):
+        goal_difference_distribution([])

@@ -304,6 +304,47 @@ check("fault profile unknown exercise not guessed", unknownFaults.exercise === n
 check("fault profile empty safe", F.faultProfile([]).verdict === "no-reps" &&
       F.faultProfile(null).dominantFault === null &&
       F.summarizeSet([], 0, "squat").faultProfile.exercise === "squat");
-check("form version bumped", F.version === 10);
+// Range of motion consistency: same travel distance every rep.
+function rangeReps(ranges) {
+  return ranges.map(function (r, i) {
+    return { n: i + 1, score: 90, tempoSec: 2, depthAngle: 85,
+             rangeOfMotion: r }; });
+}
+var evenRange = F.rangeConsistency(rangeReps([78, 80, 79, 81, 80]));
+check("range consistency even set", evenRange.verdict === "consistent" &&
+      evenRange.avgRangeDeg === 79.6 && evenRange.minRangeDeg === 78 &&
+      evenRange.maxRangeDeg === 81 && evenRange.spreadDeg === 3 &&
+      evenRange.rangeCvPct === 1.3 && evenRange.shortestRep === 1,
+      evenRange.label);
+var shortRange = F.summarizeSet(rangeReps([80, 82, 48, 81, 79]), 0, "pushup")
+  .rangeConsistency;
+check("range consistency names short rep", shortRange.verdict === "variable" &&
+      shortRange.avgRangeDeg === 74 && shortRange.spreadDeg === 34 &&
+      shortRange.rangeCvPct === 17.6 && shortRange.shortestRep === 3 &&
+      shortRange.shortestRatioPct === 65 &&
+      /shortest 48 degrees on rep 3/.test(shortRange.label), shortRange.label);
+var fairlyRange = F.rangeConsistency(rangeReps([90, 90, 90, 90, 60]));
+check("range consistency fairly consistent short rep",
+      fairlyRange.verdict === "fairly-consistent" &&
+      fairlyRange.rangeCvPct === 14.3 && fairlyRange.shortestRep === 5 &&
+      /rep 5 came up short/.test(fairlyRange.label), fairlyRange.label);
+// Boundaries: variation exactly 8 percent is consistent, exactly
+// 15 percent is fairly consistent, past that is variable.
+check("range consistency boundaries",
+      F.rangeConsistency(rangeReps([92, 108, 92, 108])).verdict === "consistent" &&
+      F.rangeConsistency(rangeReps([85, 115, 85, 115])).verdict === "fairly-consistent" &&
+      F.rangeConsistency(rangeReps([84, 116, 84, 116])).verdict === "variable");
+// Reps without range data are skipped, and the shortest rep number
+// still points at the right rep in the full set.
+var gappyRange = F.rangeConsistency([
+  { n: 1, score: 90 }, { n: 2, rangeOfMotion: 80 },
+  { n: 3, rangeOfMotion: 50 }, { n: 4, rangeOfMotion: 82 }]);
+check("range consistency skips missing range", gappyRange.reps === 3 &&
+      gappyRange.shortestRep === 3, gappyRange.label);
+check("range consistency too few safe",
+      F.rangeConsistency(rangeReps([80, 82])).verdict === "too-few-reps" &&
+      F.rangeConsistency(null).avgRangeDeg === null &&
+      F.summarizeSet([], 0).rangeConsistency.verdict === "too-few-reps");
+check("form version bumped", F.version === 11);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

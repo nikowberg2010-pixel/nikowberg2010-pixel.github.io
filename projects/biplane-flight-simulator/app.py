@@ -21,7 +21,7 @@ only raises glide speed and sink rate. Banked turn load factor, turn stall
 speed, turn speed at a 1.3 stall margin, turn radius, turn rate and time for
 a 180 degree turn are educational estimates for a level turn at sea level
 with fixed CLmax and no power limit, so a real steep turn also needs
-throttle to hold height.</p>
+throttle to hold height. Landing distance over a 15 m obstacle uses a 1.3 x stall approach and 1.15 x stall touchdown, with the ground roll integrated from braking friction plus aerodynamic drag. It ignores flare float, which adds distance, so treat it as a planning estimate.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>
@@ -36,6 +36,7 @@ throttle to hold height.</p>
 <label>Throttle 0 to 1 <input name=throttle type=number step=0.05 value=0.85></label>
 <label>Glide start altitude m <input name=glide_altitude_m type=number step=10 value=100 min=0></label>
 <label>Bank angle deg, 0 to 75 <input name=bank_angle_deg type=number step=5 value=30 min=0 max=75></label>
+<label>Landing brake friction, 0 to 1 <input name=landing_brake_mu type=number step=0.05 value=0.2 min=0 max=1></label>
 <label>Left motor running <input name=left_running type=checkbox checked></label>
 <label>Right motor running <input name=right_running type=checkbox checked></label>
 <button>Analyse</button></form><pre id=out></pre>

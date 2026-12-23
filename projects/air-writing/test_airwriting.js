@@ -379,6 +379,50 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterSpacingFit(null).letters === 0 &&
         AW.letterSpacingFit(['x', null, { minX: 0 }]).medianHeight === null);
 })();
-check('version bumped', AW.version === 10);
+// Baseline drift across a word. Boxes are 100 px tall, so a
+// baseline move in px reads directly as a percent of letter height.
+// Screen y points down, so a growing baseline means sinking.
+(function () {
+  function box(base, h) {
+    return { minX: 0, maxX: 70, minY: base - (h || 100), maxY: base };
+  }
+  const level = AW.baselineDrift([100, 102, 99, 101, 100].map(b => box(b)));
+  check('baseline level', level.verdict === 'baseline level' &&
+        level.letters === 5 && level.medianHeight === 100 &&
+        Math.abs(level.totalDriftPct) < 1 && level.baselineSpreadPct === 3,
+        JSON.stringify(level));
+  const falling = AW.baselineDrift([100, 112, 124, 136, 148].map(b => box(b)));
+  check('baseline falling named', falling.verdict === 'baseline falling' &&
+        falling.driftPerLetterPct === 12 && falling.totalDriftPct === 48 &&
+        /sinking down the page/.test(falling.label) &&
+        /Heuristic/.test(falling.label), JSON.stringify(falling));
+  const rising = AW.baselineDrift([148, 136, 124, 112, 100].map(b => box(b)));
+  check('baseline rising named', rising.verdict === 'baseline rising' &&
+        rising.driftPerLetterPct === -12 && rising.totalDriftPct === -48 &&
+        /climbing up the page/.test(rising.label), JSON.stringify(rising));
+  // One letter off the line with no steady drift reads as uneven.
+  const uneven = AW.baselineDrift([100, 145, 102, 100].map(b => box(b)));
+  check('baseline uneven named', uneven.verdict === 'baseline uneven' &&
+        uneven.baselineSpreadPct === 45 &&
+        Math.abs(uneven.totalDriftPct) < 25, JSON.stringify(uneven));
+  // Boundary: exactly 25 percent fitted drift counts as falling,
+  // 24 percent does not.
+  check('baseline drift boundaries',
+        AW.baselineDrift([100, 112.5, 125].map(b => box(b))).verdict ===
+          'baseline falling' &&
+        AW.baselineDrift([100, 112, 124].map(b => box(b))).verdict ===
+          'baseline level');
+  // Heights scale the reading: double size letters drifting twice
+  // as many px give the same percentages.
+  const big = AW.baselineDrift([200, 224, 248, 272, 296].map(b => box(b, 200)));
+  check('baseline drift scales with height',
+        big.verdict === 'baseline falling' && big.totalDriftPct === 48 &&
+        big.medianHeight === 200, JSON.stringify(big));
+  check('baseline drift too few safe',
+        AW.baselineDrift([box(100), box(140)]).verdict === 'too few letters' &&
+        AW.baselineDrift(null).letters === 0 &&
+        AW.baselineDrift(['x', null, { minY: 0 }]).medianHeight === null);
+})();
+check('version bumped', AW.version === 11);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

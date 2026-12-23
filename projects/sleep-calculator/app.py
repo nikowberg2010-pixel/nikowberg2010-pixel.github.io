@@ -191,6 +191,30 @@ def _social_jetlag(recent):
     return {**base,'weekday_midpoint':_fmt_minutes(wd),'weekend_midpoint':_fmt_minutes(we),
             'social_jetlag_hours':hours,'note':note}
 
+def _regularity_stats(values):
+    """Circular mean, stdev and shortest arc spread for clock minutes.
+
+    Shared by wake time and bedtime regularity. Deviations are the
+    signed shortest distance around the 24 hour circle from the mean,
+    and the spread is the shortest arc covering every value, found by
+    locating the biggest gap between neighbours when wrapping past
+    midnight. That way 11:50 PM and 12:10 AM read as 20 minutes
+    apart, not almost a day apart.
+    """
+    mean=_circular_mean_minutes(values)
+    deviations=[((v-mean+720)%1440)-720 for v in values]
+    stdev=math.sqrt(sum(d*d for d in deviations)/len(deviations))
+    ordered=sorted(values)
+    gaps=[((ordered[(i+1)%len(ordered)]-ordered[i])%1440,i) for i in range(len(ordered))]
+    biggest_gap,start_index=max(gaps)
+    return {'mean':mean,'stdev':stdev,'spread':1440-biggest_gap,
+            'earliest':ordered[(start_index+1)%len(ordered)],
+            'latest':ordered[start_index]}
+def _regularity_verdict(stdev):
+    if stdev<=15: return 'Very regular'
+    if stdev<=30: return 'Fairly regular'
+    if stdev<=60: return 'Varies a fair amount'
+    return 'Very irregular'
 def _wake_regularity(recent):
     """How steady wake up times are, from the logged wake times.
 
@@ -210,21 +234,10 @@ def _wake_regularity(recent):
                 'latest_wake_time':None,'verdict':None,
                 'note':'Log wake times for at least 3 nights to see how '
                        'regular your wake up time is.'}
-    mean=_circular_mean_minutes(wakes)
-    deviations=[((w-mean+720)%1440)-720 for w in wakes]
-    stdev=math.sqrt(sum(d*d for d in deviations)/len(deviations))
-    # Shortest arc covering all wake times: sort, find the biggest gap
-    # between neighbours (wrapping past midnight), the arc starts right
-    # after that gap and ends right before it.
-    ordered=sorted(wakes)
-    gaps=[((ordered[(i+1)%len(ordered)]-ordered[i])%1440,i) for i in range(len(ordered))]
-    biggest_gap,start_index=max(gaps)
-    spread=1440-biggest_gap
-    earliest=ordered[(start_index+1)%len(ordered)]; latest=ordered[start_index]
-    if stdev<=15: verdict='Very regular'
-    elif stdev<=30: verdict='Fairly regular'
-    elif stdev<=60: verdict='Varies a fair amount'
-    else: verdict='Very irregular'
+    stats=_regularity_stats(wakes)
+    mean,stdev,spread=stats['mean'],stats['stdev'],stats['spread']
+    earliest,latest=stats['earliest'],stats['latest']
+    verdict=_regularity_verdict(stdev)
     note=(f'Wake times typically swing about {round(stdev)} minutes around '
           f'{_fmt_minutes(mean)}, from {_fmt_minutes(earliest)} to '
           f'{_fmt_minutes(latest)}. A steadier wake time usually makes '
@@ -234,6 +247,43 @@ def _wake_regularity(recent):
             'stdev_minutes':round(stdev,1),'spread_minutes':spread,
             'earliest_wake_time':_fmt_minutes(earliest),
             'latest_wake_time':_fmt_minutes(latest),
+            'verdict':verdict,'note':note}
+
+def _bedtime_regularity(recent):
+    """How steady bedtimes (sleep onset) are, from the logged bedtimes.
+
+    Wake regularity alone can hide a drifting bedtime that is quietly
+    eating the night from the front, so this mirrors it for bedtime:
+    circular mean as the typical bedtime, stdev of the signed
+    shortest deviations from that mean, and the shortest arc spread
+    from earliest to latest. Circular handling matters most here,
+    because bedtimes often straddle midnight and 11:50 PM to 12:10 AM
+    must read as 20 minutes apart. Needs at least 3 timed nights
+    before it gives a verdict. This is a planning summary from your
+    own log, not a medical measure.
+    """
+    beds=[_clock_minutes(r['bedtime']) for r in recent if r.get('bedtime')]
+    base={'timed_nights':len(beds),'nights_without_times':len(recent)-len(beds)}
+    if len(beds)<3:
+        return {**base,'typical_bedtime':None,'stdev_minutes':None,
+                'spread_minutes':None,'earliest_bedtime':None,
+                'latest_bedtime':None,'verdict':None,
+                'note':'Log bedtimes for at least 3 nights to see how '
+                       'regular your bedtime is.'}
+    stats=_regularity_stats(beds)
+    verdict=_regularity_verdict(stats['stdev'])
+    note=(f'Bedtimes typically swing about {round(stats["stdev"])} minutes '
+          f'around {_fmt_minutes(stats["mean"])}, from '
+          f'{_fmt_minutes(stats["earliest"])} to '
+          f'{_fmt_minutes(stats["latest"])}. A steadier bedtime usually '
+          'makes falling asleep feel more predictable, and a late bedtime '
+          'with a fixed wake time quietly shortens the night. Planning '
+          'summary only, not a medical measure.')
+    return {**base,'typical_bedtime':_fmt_minutes(stats['mean']),
+            'stdev_minutes':round(stats['stdev'],1),
+            'spread_minutes':stats['spread'],
+            'earliest_bedtime':_fmt_minutes(stats['earliest']),
+            'latest_bedtime':_fmt_minutes(stats['latest']),
             'verdict':verdict,'note':note}
 
 def _sleep_efficiency(recent):
@@ -377,6 +427,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
                 'rested':_rested_summary([]),'weekday_weekend':_weekday_weekend([]),
                 'social_jetlag':_social_jetlag([]),'wake_regularity':_wake_regularity([]),
+                'bedtime_regularity':_bedtime_regularity([]),
                 'sleep_efficiency':_sleep_efficiency([]),'sleep_timing_drift':_sleep_timing_drift([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
@@ -396,6 +447,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
       'rested':_rested_summary(recent),'weekday_weekend':_weekday_weekend(recent),
       'social_jetlag':_social_jetlag(recent),'wake_regularity':_wake_regularity(recent),
+      'bedtime_regularity':_bedtime_regularity(recent),
       'sleep_efficiency':_sleep_efficiency(recent),
       'sleep_timing_drift':_sleep_timing_drift(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
@@ -469,6 +521,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.rested&&a.rested.rated_nights?`<p>Rested scores: average <b>${a.rested.average_rested} of 5</b> over ${a.rested.rated_nights} rated nights.${a.rested.hours_difference!==null?` Nights rated 4 or 5 averaged <b>${a.rested.avg_hours_rested_well} hours</b>, nights rated 1 or 2 averaged <b>${a.rested.avg_hours_rested_poorly} hours</b>.`:''}</p><p class="muted">${a.rested.note}</p>`:''}
  ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b>.</p><p class="muted">${a.social_jetlag.note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
  ${a.wake_regularity&&a.wake_regularity.stdev_minutes!==null?`<p>Wake time regularity: <b>${a.wake_regularity.verdict}</b>. Typical wake up <b>${a.wake_regularity.typical_wake_time}</b>, typical swing about <b>${Math.round(a.wake_regularity.stdev_minutes)} minutes</b>, earliest ${a.wake_regularity.earliest_wake_time} to latest ${a.wake_regularity.latest_wake_time} (${a.wake_regularity.spread_minutes} minute spread over ${a.wake_regularity.timed_nights} timed nights).</p><p class="muted">${a.wake_regularity.note}</p>`:`<p class="muted">${a.wake_regularity?a.wake_regularity.note:''}</p>`}
+ ${a.bedtime_regularity&&a.bedtime_regularity.stdev_minutes!==null?`<p>Bedtime regularity: <b>${a.bedtime_regularity.verdict}</b>. Typical bedtime <b>${a.bedtime_regularity.typical_bedtime}</b>, typical swing about <b>${Math.round(a.bedtime_regularity.stdev_minutes)} minutes</b>, earliest ${a.bedtime_regularity.earliest_bedtime} to latest ${a.bedtime_regularity.latest_bedtime} (${a.bedtime_regularity.spread_minutes} minute spread over ${a.bedtime_regularity.timed_nights} timed nights).</p><p class="muted">${a.bedtime_regularity.note}</p>`:`<p class="muted">${a.bedtime_regularity?a.bedtime_regularity.note:''}</p>`}
  ${a.sleep_efficiency&&a.sleep_efficiency.efficiency_percent!==null?`<p>Sleep efficiency: <b>${a.sleep_efficiency.efficiency_percent}%</b> of time in bed asleep (${a.sleep_efficiency.avg_hours_asleep} of ${a.sleep_efficiency.avg_time_in_bed_hours} hours, about ${a.sleep_efficiency.avg_awake_in_bed_minutes} minutes awake in bed a night over ${a.sleep_efficiency.timed_nights} timed nights). ${a.sleep_efficiency.verdict}.</p><p class="muted">${a.sleep_efficiency.note}</p>`:`<p class="muted">${a.sleep_efficiency?a.sleep_efficiency.note:''}</p>`}
  ${a.sleep_timing_drift&&a.sleep_timing_drift.drift_minutes_per_day!==null?`<p>Sleep timing drift: <b>${a.sleep_timing_drift.verdict}</b>, about <b>${Math.abs(a.sleep_timing_drift.drift_minutes_per_day)} minutes a day</b> over ${a.sleep_timing_drift.span_days} days (latest midpoint ${a.sleep_timing_drift.latest_midpoint}, trend extended a week sits near ${a.sleep_timing_drift.projected_midpoint_in_7_days}).</p><p class="muted">${a.sleep_timing_drift.note}</p>`:`<p class="muted">${a.sleep_timing_drift?a.sleep_timing_drift.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}

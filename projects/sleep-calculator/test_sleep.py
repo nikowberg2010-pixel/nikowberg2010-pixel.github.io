@@ -261,3 +261,44 @@ def test_sleep_timing_drift_midnight_and_too_few():
     assert few['timed_nights']==3 and few['nights_without_times']==1
     assert few['drift_minutes_per_day'] is None and few['verdict'] is None
     assert analyze_log([])['sleep_timing_drift']['verdict'] is None
+
+def test_bedtime_regularity_steady_and_irregular():
+    from app import analyze_log
+    # Bedtimes within 20 minutes of each other around 10:30 PM.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':8,'bedtime':b,'wake_time':'06:30'}
+          for i,b in enumerate(['22:30','22:40','22:20','22:35','22:25'])]
+    reg=analyze_log(rows)['bedtime_regularity']
+    assert reg['typical_bedtime']=='10:30 PM'
+    assert reg['stdev_minutes']==7.1 and reg['spread_minutes']==20
+    assert reg['earliest_bedtime']=='10:20 PM'
+    assert reg['latest_bedtime']=='10:40 PM'
+    assert reg['verdict']=='Very regular'
+    assert 'not a medical measure' in reg['note']
+    # Bedtimes scattered over 3 hours read as very irregular, even
+    # though the wake time never moves.
+    scattered=[{'date':f'2026-12-{14+i:02d}','hours':7,'bedtime':b,
+                'wake_time':'07:00'}
+               for i,b in enumerate(['22:00','23:30','21:30','00:30','22:15'])]
+    reg=analyze_log(scattered)['bedtime_regularity']
+    assert reg['typical_bedtime']=='10:45 PM'
+    assert reg['stdev_minutes']==65.7 and reg['spread_minutes']==180
+    assert reg['earliest_bedtime']=='9:30 PM'
+    assert reg['latest_bedtime']=='12:30 AM'
+    assert reg['verdict']=='Very irregular'
+
+def test_bedtime_regularity_midnight_and_too_few():
+    from app import analyze_log
+    # Bedtimes either side of midnight are 20 minutes apart, not
+    # almost a day apart, and the typical bedtime lands at midnight.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':7,'bedtime':b,'wake_time':'07:00'}
+          for i,b in enumerate(['23:50','00:10','23:55','00:05'])]
+    reg=analyze_log(rows)['bedtime_regularity']
+    assert reg['typical_bedtime']=='12:00 AM'
+    assert reg['spread_minutes']==20 and reg['verdict']=='Very regular'
+    assert reg['earliest_bedtime']=='11:50 PM'
+    assert reg['latest_bedtime']=='12:10 AM'
+    # Too few timed nights gives no verdict, and untimed rows count.
+    few=analyze_log(rows[:2]+[{'date':'2026-12-20','hours':8}])['bedtime_regularity']
+    assert few['timed_nights']==2 and few['nights_without_times']==1
+    assert few['typical_bedtime'] is None and few['verdict'] is None
+    assert analyze_log([])['bedtime_regularity']['verdict'] is None

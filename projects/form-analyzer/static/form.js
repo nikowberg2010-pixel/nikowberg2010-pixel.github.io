@@ -435,6 +435,64 @@ function faultProfile(reps, exercise) {
       "can add past 100 percent." };
 }
 
+// Range of motion consistency across a set (v11). Depth trend says
+// whether range drifts from the first half to the second half, and
+// consistency covers tempo and score variation, but neither says
+// whether every rep actually travelled the same distance. A set
+// alternating full reps with short reps can hold its average depth
+// and tempo while no two reps match, which is exactly the habit
+// that costs counted reps in a CFA test. This reports the average
+// range, the shortest and longest rep range, the spread between
+// them, and the variation as a coefficient of variation, and names
+// the shortest rep when its range falls under 75 percent of the
+// average. Variation at or under 8 percent reads as consistent, at
+// or under 15 percent as fairly consistent, above that as variable.
+// Needs at least 3 reps with range data. The cutoffs are a plain
+// heuristic on 2D video angles, not a CFA judge and not medical
+// advice.
+function rangeConsistency(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.rangeOfMotion === "number" && r.rangeOfMotion > 0; });
+  if (rows.length < 3)
+    return { reps: rows.length, avgRangeDeg: null, minRangeDeg: null,
+      maxRangeDeg: null, spreadDeg: null, rangeCvPct: null,
+      shortestRep: null, shortestRatioPct: null, verdict: "too-few-reps",
+      label: "Too few reps with range data to judge range of motion " +
+        "consistency, need at least 3 reps" };
+  var vals = rows.map(function (r) { return r.rangeOfMotion; });
+  var mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+  var sd = Math.sqrt(vals.reduce(function (a, b) {
+    return a + (b - mean) * (b - mean); }, 0) / vals.length);
+  var cvPct = Math.round(sd / mean * 1000) / 10;
+  var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+  var shortestIdx = vals.indexOf(min);
+  var shortestRep = typeof rows[shortestIdx].n === "number"
+    ? rows[shortestIdx].n : reps.indexOf(rows[shortestIdx]) + 1;
+  var shortestRatioPct = Math.round(min / mean * 100);
+  var verdict = cvPct <= 8 ? "consistent"
+    : cvPct <= 15 ? "fairly-consistent" : "variable";
+  var detail = "rep range averages " + Math.round(mean) +
+    " degrees, shortest " + min + " degrees on rep " + shortestRep +
+    " (" + shortestRatioPct + " percent of average), longest " + max +
+    " degrees, variation " + cvPct + " percent";
+  var label = verdict === "consistent"
+    ? "Range of motion consistent, " + detail +
+      ", every rep travels about the same distance"
+    : verdict === "fairly-consistent"
+      ? "Range of motion fairly consistent, " + detail +
+        (shortestRatioPct < 75
+          ? ", rep " + shortestRep + " came up short, hit the same depth every rep"
+          : "")
+      : "Range of motion variable, " + detail +
+        ", short reps mixed in with full reps do not count, " +
+        "make every rep travel the same distance";
+  return { reps: rows.length, avgRangeDeg: Math.round(mean * 10) / 10,
+    minRangeDeg: min, maxRangeDeg: max, spreadDeg: max - min,
+    rangeCvPct: cvPct, shortestRep: shortestRep,
+    shortestRatioPct: shortestRatioPct, verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -448,6 +506,7 @@ function summarizeSet(reps, partials, exercise) {
       label: "No clear left or right bias recorded" },
     depthTrend: depthTrend([]), tempoTrend: tempoTrend([]),
     cleanStreak: cleanStreak([]), faultProfile: faultProfile([], exercise),
+    rangeConsistency: rangeConsistency([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -507,6 +566,7 @@ function summarizeSet(reps, partials, exercise) {
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
     depthTrend: depthTrend(reps), tempoTrend: tempoTrend(reps),
     cleanStreak: cleanStreak(reps), faultProfile: faultProfile(reps, exercise),
+    rangeConsistency: rangeConsistency(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -679,11 +739,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
             tempoTrend: tempoTrend, cleanStreak: cleanStreak,
-            faultProfile: faultProfile,
+            faultProfile: faultProfile, rangeConsistency: rangeConsistency,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 10 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 11 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

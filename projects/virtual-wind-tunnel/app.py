@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 banked turn accelerated stall"
+VERSION = "2026-12-23 lift curve slope"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -230,6 +230,70 @@ def turn_performance(shape, angle, speed_ms):
     out["turn_verdict"] = verdict
     return out
 
+# Lift curve slope dCl/dalpha for each shape in this model, per
+# degree, before and past stall, in one place so the readout can
+# never disagree with the coefficients in simulate. The airfoil is
+# thin airfoil theory, 2 pi per radian. The jet slope is lower, as
+# a finite low aspect ratio wing loses slope to tip effects. Past
+# stall the slope goes negative, which is the whole danger: pulling
+# more angle makes less lift. The car makes downforce that grows
+# with angle, so its slope is negative by design. Shapes not listed
+# make no lift and report None instead of a fake zero slope.
+LIFT_SLOPES_PER_DEG = {
+    "airfoil": (2 * math.pi / 57.29577951308232, -0.06),
+    "jet": (0.08, -0.05),
+    "car": (-0.02, -0.02),
+}
+
+def lift_curve_slope(shape, angle):
+    """How fast lift coefficient grows with angle, and its sign.
+
+    This slope is why a wing feels responsive in the linear range:
+    each extra degree buys the same extra lift, so controls and
+    gusts answer predictably. At stall the slope flips negative and
+    the same pull that used to climb now sinks, which no amount of
+    elevator fixes until the nose drops. The readout gives the
+    slope per degree and per radian (the unit textbooks use, where
+    thin airfoil theory says 2 pi, about 6.28), the regime, and the
+    lift coefficient change the next degree would buy at the
+    current slope, which near the stall angle is an approximation
+    because the slope itself is about to flip.
+    """
+    if not math.isfinite(angle):
+        raise ValueError("Angle must be finite.")
+    slopes = LIFT_SLOPES_PER_DEG.get(shape)
+    if slopes is None:
+        return {"lift_curve_slope_per_deg": None,
+                "lift_curve_slope_per_rad": None,
+                "cl_change_next_degree": None,
+                "lift_slope_regime": "no lift curve",
+                "lift_slope_verdict": "no lift curve slope, this shape makes no lift in this model"}
+    stall_angle = STALL_ANGLES.get(shape)
+    stalled = stall_angle is not None and abs(angle) > stall_angle
+    slope_deg = slopes[1] if stalled else slopes[0]
+    if shape == "car":
+        regime = "downforce slope"
+        verdict = ("negative slope by design, more angle makes more "
+                   "downforce, which is what a car wants for grip")
+    elif stalled:
+        regime = "stalled, slope negative"
+        verdict = ("slope is negative past stall, pulling more angle "
+                   "makes less lift, lower the nose to recover")
+    elif shape == "airfoil":
+        regime = "linear lift range"
+        verdict = ("thin airfoil slope, 2 pi per radian, each degree "
+                   "buys the same lift until stall flips the slope")
+    else:
+        regime = "linear lift range"
+        verdict = ("finite wing slope below the thin airfoil 2 pi, "
+                   "tip effects cost lift per degree, until stall "
+                   "flips the slope")
+    return {"lift_curve_slope_per_deg": round(slope_deg, 4),
+            "lift_curve_slope_per_rad": round(slope_deg * 57.29577951308232, 2),
+            "cl_change_next_degree": round(slope_deg, 4),
+            "lift_slope_regime": regime,
+            "lift_slope_verdict": verdict}
+
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
@@ -297,7 +361,8 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         **stall_margin(shape, angle),
         **glide_performance(shape, cl, cd, speed),
         **turn_performance(shape, angle, speed),
-        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed.",
+        **lift_curve_slope(shape, angle),
+        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall.",
     }
 
 def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
@@ -355,7 +420,7 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.turn_45_stall_margin_deg!==null&&result.turn_45_stall_margin_deg<0)?'Accelerated stall warning: '+result.turn_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();
