@@ -225,6 +225,66 @@ def plan(data):
               'daily totals exactly. Adjust the split to your schedule '
               'and appetite, the daily totals matter more than the '
               'exact template.')}
+    # Dynamic projection: maintenance is not fixed while weight changes.
+    # The weeks to target above assumes the planned rate holds, which is
+    # only true if calories are adjusted as maintenance moves. This
+    # shows both sides honestly. Milestones every 5 lb give the
+    # maintenance at that weight and the calories that would keep the
+    # planned rate there. A week by week simulation at today's fixed
+    # calories shows how the rate slows as the surplus (or deficit)
+    # shrinks, the weight after 12 weeks, and the equilibrium weight
+    # where maintenance would equal today's calories and progress would
+    # stall. Everything rests on the same rough 3500 kcal per lb and
+    # Mifflin St Jeor estimates, activity and body composition change
+    # in real life, and a growing teenager is not a closed system, so
+    # this is general information for planning check ins, not medical
+    # advice and not a promise about the calendar.
+    sex_const=5 if sex=='male' else -161
+    def maintenance_at(w_lb):
+        return (10*w_lb*0.453592+6.25*cm-5*age+sex_const)*activity
+    milestones=[]
+    if gain:
+        step=5 if gain>0 else -5
+        marks=[]; mark=weight_lb+step
+        while (mark<target_lb) if gain>0 else (mark>target_lb):
+            marks.append(mark); mark+=step
+        marks.append(target_lb)
+        for w in marks:
+            keep=int(round((maintenance_at(w)+surplus)/10)*10)
+            milestones.append({'weight_lb':round(w,1),
+                'maintenance_calories':round(maintenance_at(w)),
+                'calories_to_keep_rate':keep,
+                'change_from_current_plan':keep-actual_calories})
+    fixed_weeks=None; weight_12=None; equilibrium_lb=None
+    if gain:
+        equilibrium_lb=round(((actual_calories/activity-6.25*cm+5*age-sex_const)
+                              /10)/0.453592,1)
+        sim_w=weight_lb; reached=False
+        for week in range(1,521):
+            rate=(actual_calories-maintenance_at(sim_w))*7/3500
+            if (gain>0 and rate<=0.005) or (gain<0 and rate>=-0.005):
+                break  # stalled at or before equilibrium, target not reached
+            sim_w+=rate
+            if week==12: weight_12=round(sim_w,1)
+            if (gain>0 and sim_w>=target_lb) or (gain<0 and sim_w<=target_lb):
+                fixed_weeks=week; reached=True; break
+        if weight_12 is None: weight_12=round(sim_w,1)
+        if not reached: fixed_weeks=None
+    dynamic_projection={
+        'milestones':milestones,
+        'linear_weeks_to_target':round(weeks,1),
+        'fixed_calorie_weeks_to_target':fixed_weeks,
+        'weight_after_12_weeks_fixed_calories':weight_12,
+        'equilibrium_weight_lb':equilibrium_lb,
+        'note':('General information only, not medical advice. '
+                'Maintenance moves as weight changes, so the planned '
+                'rate only holds if calories are adjusted along the '
+                'way. At today\'s fixed calories the rate slows as the '
+                'gap to maintenance shrinks, and progress would stall '
+                'near the equilibrium weight. The simulation uses the '
+                'same rough 3500 kcal per lb estimate, so use the '
+                'milestones as check in points and judge by weigh in '
+                'trends, not by the calendar.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -253,6 +313,7 @@ def plan(data):
                 'spread the same daily total better.')},
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'calorie_split':calorie_split,'meal_split':meal_split,
+      'dynamic_projection':dynamic_projection,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -299,6 +360,15 @@ def export():
             w.writerow([f"meal_{m['meal']}_carbs_g",m['carbs_g']])
             w.writerow([f"meal_{m['meal']}_fat_g",m['fat_g']])
         w.writerow(['meal_split_reconciles',r['meal_split']['reconciles']])
+    if r.get('dynamic_projection'):
+        dp=r['dynamic_projection']
+        w.writerow(['linear_weeks_to_target',dp['linear_weeks_to_target']])
+        w.writerow(['fixed_calorie_weeks_to_target',dp['fixed_calorie_weeks_to_target']])
+        w.writerow(['weight_after_12_weeks_fixed_calories',dp['weight_after_12_weeks_fixed_calories']])
+        w.writerow(['equilibrium_weight_lb',dp['equilibrium_weight_lb']])
+        for m in dp['milestones']:
+            w.writerow([f"milestone_{m['weight_lb']}_lb_maintenance_calories",m['maintenance_calories']])
+            w.writerow([f"milestone_{m['weight_lb']}_lb_calories_to_keep_rate",m['calories_to_keep_rate']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -347,6 +417,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Meal by meal split (${result.meal_split.meals_planned} meals, protein even, carbs and fat follow meal size): ${result.meal_split.meals.map(m=>`Meal ${m.meal} <b>${m.calories} cal</b>, ${m.protein_g} g protein, ${m.carbs_g} g carbs, ${m.fat_g} g fat (${m.calorie_share_percent}% of the day)`).join('; ')}. Meal grams add up to the daily totals exactly.</p><p class="muted">${result.meal_split.note}</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>
  <p>Fiber target: about <b>${result.fiber_water.fiber_g} g a day</b> (${result.fiber_water.fiber_per_meal_g} g per meal). Water starting point: about <b>${result.fiber_water.water_liters} liters</b> (${result.fiber_water.water_cups} cups), range ${result.fiber_water.water_range_ml[0]} to ${result.fiber_water.water_range_ml[1]} ml, plus about 500 ml on training days.</p><p class="muted">${result.fiber_water.note}</p>
+ ${result.dynamic_projection.equilibrium_weight_lb!==null?`<p>Dynamic projection: the ${result.dynamic_projection.linear_weeks_to_target} week timeline assumes calories adjust as maintenance moves. At today's fixed ${result.calories} calories it would take about <b>${result.dynamic_projection.fixed_calorie_weeks_to_target===null?'longer than the plan allows, progress stalls near '+result.dynamic_projection.equilibrium_weight_lb+' lb':result.dynamic_projection.fixed_calorie_weeks_to_target+' weeks'}</b>, reaching about <b>${result.dynamic_projection.weight_after_12_weeks_fixed_calories} lb</b> after 12 weeks, because the gap to maintenance shrinks as weight changes.${result.dynamic_projection.milestones.length?' Check in milestones: '+result.dynamic_projection.milestones.map(m=>`at ${m.weight_lb} lb maintenance is about ${m.maintenance_calories} calories, so about <b>${m.calories_to_keep_rate} calories</b> keeps the planned rate (${m.change_from_current_plan>=0?'+':''}${m.change_from_current_plan} from today)`).join('; ')+'.':''}</p><p class="muted">${result.dynamic_projection.note}</p>`:''}
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='muscle-macro-plan.csv';a.click();}

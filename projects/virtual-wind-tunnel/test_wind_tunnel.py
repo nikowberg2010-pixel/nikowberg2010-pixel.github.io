@@ -205,3 +205,59 @@ def test_glide_sink_rate_and_range():
     api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
     assert api['sink_rate_ms']==r['sink_rate_ms']
     assert 'glide' in api['note'].lower()
+
+def test_banked_turn_and_accelerated_stall():
+    import math
+    from app import simulate, turn_performance
+    # Airfoil at 180 km/h (50 m/s), 6 degrees. Load factor is
+    # 1/cos(bank): 1.15 at 30 degrees, 1.41 at 45. Radius is
+    # v^2/(g tan(bank)), so the steeper bank turns much tighter.
+    r=simulate('airfoil',180,6)
+    assert r['turn_30_load_factor']==1.15 and r['turn_45_load_factor']==1.41
+    assert abs(r['turn_45_radius_m']-50**2/9.81)<2
+    assert r['turn_45_radius_m']<r['turn_30_radius_m']
+    assert r['turn_45_rate_deg_s']>r['turn_30_rate_deg_s']
+    # Stall speed rises by sqrt(load factor), about 19 percent at 45.
+    assert abs(r['turn_45_stall_speed_multiplier']-math.sqrt(1.4142))<0.01
+    # Required angle scales by load factor, eating the stall margin:
+    # 6 degrees wings level needs about 8.5 in a 45 degree bank.
+    assert abs(r['turn_45_required_angle_deg']-6*1.4142)<0.1
+    assert r['turn_45_stall_margin_deg']<r['stall_margin_deg']
+    assert 'comfortable' in r['turn_verdict']
+    # The accelerated stall lesson: 12 degrees is fine wings level
+    # (margin 3) but a 45 degree bank needs about 17 degrees, past
+    # the 15 degree stall angle, while 30 degrees of bank still fits.
+    steep=simulate('airfoil',180,12)
+    assert not steep['stall_warning'] and steep['stall_margin_deg']==3
+    assert steep['turn_45_stall_margin_deg']<0
+    assert steep['turn_30_stall_margin_deg']>0
+    assert steep['turn_verdict'].startswith('accelerated stall')
+    # Faster turns are wider: double speed, four times the radius,
+    # half the rate, same load factor and stall margin.
+    fast=simulate('airfoil',360,6)
+    assert abs(fast['turn_45_radius_m']/r['turn_45_radius_m']-4)<0.05
+    assert abs(fast['turn_45_rate_deg_s']-r['turn_45_rate_deg_s']/2)<0.1
+    assert fast['turn_45_stall_margin_deg']==r['turn_45_stall_margin_deg']
+    # Jet uses its 18 degree stall angle for the turn margin.
+    jet=simulate('jet',500,8)
+    assert abs(jet['turn_45_stall_margin_deg']-(18-8*1.4142))<0.1
+    # Non lifting shapes and zero or negative angle report none.
+    for shape in ('sphere','box','cylinder','car'):
+        out=simulate(shape,180,10)
+        assert out['turn_45_radius_m'] is None
+        assert out['turn_45_stall_margin_deg'] is None
+    for angle in (0,-6):
+        out=simulate('airfoil',180,angle)
+        assert out['turn_45_radius_m'] is None and 'no turn' in out['turn_verdict']
+    # Already stalled wings level says so instead of blaming the bank.
+    assert 'already stalled' in simulate('airfoil',180,20)['turn_verdict']
+    import pytest
+    with pytest.raises(ValueError):
+        turn_performance('airfoil',6,float('nan'))
+    with pytest.raises(ValueError):
+        turn_performance('airfoil',6,-10)
+    # API carries it too.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':12}).get_json()
+    assert api['turn_45_stall_margin_deg']==steep['turn_45_stall_margin_deg']
+    assert 'turn' in api['note'].lower()

@@ -258,3 +258,67 @@ def test_track_carries_orbital_period(monkeypatch):
     assert result['current']['orbital_period_min']==app.orbital_period_estimate(420)['orbital_period_min']
     assert result['current']['orbits_per_day']>15
     assert result['current']['ground_track_shift_deg_per_orbit']>20
+
+def test_observer_sun_elevation_and_twilight_bands():
+    import app, pytest
+    from datetime import datetime, timezone
+    obs=(38.8943,-77.4311)
+    # Chantilly on Dec 23: Sun well up at noon Eastern, just below
+    # the horizon at 5 PM, deep below it at midnight.
+    noon=app.observer_sun_elevation_deg(*obs,datetime(2026,12,23,17,tzinfo=timezone.utc))
+    assert 25 < noon < 30
+    assert app.sky_darkness(noon)=='daylight'
+    evening=app.observer_sun_elevation_deg(*obs,datetime(2026,12,23,22,tzinfo=timezone.utc))
+    assert -4 < evening < 0
+    assert app.sky_darkness(evening)=='civil twilight'
+    midnight=app.observer_sun_elevation_deg(*obs,datetime(2026,12,24,5,tzinfo=timezone.utc))
+    assert midnight < -60
+    assert app.sky_darkness(midnight)=='night'
+    # Standard twilight bands, checked away from the boundaries.
+    assert app.sky_darkness(5)=='daylight'
+    assert app.sky_darkness(-3)=='civil twilight'
+    assert app.sky_darkness(-9)=='nautical twilight'
+    assert app.sky_darkness(-15)=='astronomical twilight'
+    assert app.sky_darkness(-30)=='night'
+    # Poles track solar declination: Sun up in June, down in December.
+    assert app.observer_sun_elevation_deg(90,0,datetime(2026,6,21,12,tzinfo=timezone.utc))>22
+    assert app.observer_sun_elevation_deg(90,0,datetime(2026,12,21,12,tzinfo=timezone.utc))<-22
+    with pytest.raises(ValueError):
+        app.observer_sun_elevation_deg(999,0,datetime(2026,12,23,tzinfo=timezone.utc))
+
+def test_visibility_verdict_needs_sunlit_and_dark_sky():
+    import app
+    from datetime import datetime, timezone
+    obs=(38.8943,-77.4311)
+    overhead={'lat':obs[0],'lon':obs[1],'alt_km':420}
+    # Noon: sunlit but the sky is far too bright.
+    noon=app.visibility_assessment(overhead,datetime(2026,12,23,17,tzinfo=timezone.utc),*obs,elevation_deg=90)
+    assert not noon['likely_visible'] and 'too bright' in noon['visibility_verdict']
+    # 6 PM Eastern: Sun 12.8 degrees down and the overhead satellite
+    # is still sunlit, so the verdict flips to likely visible.
+    dusk=app.visibility_assessment(overhead,datetime(2026,12,23,23,tzinfo=timezone.utc),*obs,elevation_deg=90)
+    assert dusk['observer_sun_elevation_deg']==-12.8
+    assert dusk['likely_visible'] and 'likely visible' in dusk['visibility_verdict']
+    # Midnight: darkest sky of all, but the satellite is eclipsed.
+    night=app.visibility_assessment(overhead,datetime(2026,12,24,5,tzinfo=timezone.utc),*obs,elevation_deg=90)
+    assert not night['likely_visible'] and 'Earth shadow' in night['visibility_verdict']
+    # Below the horizon beats every other condition.
+    below=app.visibility_assessment(overhead,datetime(2026,12,23,23,tzinfo=timezone.utc),*obs,elevation_deg=-5)
+    assert not below['likely_visible'] and 'below your horizon' in below['visibility_verdict']
+
+def test_track_carries_visibility(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-95+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert -90 <= result['current']['observer_sun_elevation_deg'] <= 90
+    assert result['current']['sky_darkness'] in ('daylight','civil twilight','nautical twilight','astronomical twilight','night')
+    assert isinstance(result['current']['likely_visible'],bool)
+    assert result['passes']
+    peak=result['passes'][0]['peak_visibility']
+    assert isinstance(peak['likely_visible'],bool)
+    assert peak['visibility_verdict']

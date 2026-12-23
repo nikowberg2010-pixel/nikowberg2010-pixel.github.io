@@ -11,9 +11,9 @@ const html = fs.readFileSync(path.join(__dirname, "rocket-builder.html"), "utf8"
 const start = html.indexOf("var NOSES");
 const end = html.indexOf("function fmtAlt");
 assert(start >= 0 && end > start, "could not find builder math in rocket-builder.html");
-const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound } =
+const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound, ambientTempK, stagnationTempC, heatingVerdict } =
   eval(html.slice(start, end) +
-    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound })");
+    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict, speedOfSound, ambientTempK, stagnationTempC, heatingVerdict })");
 
 function preset(name) {
   const p = PRESETS.find((x) => x.name === name);
@@ -204,3 +204,40 @@ console.log("rocket-builder peak Mach tests passed",
     balancedMachOneKm: Number((balanced.machOneAlt / 1000).toFixed(1)),
     speedMach: Number(speed.peakMach.toFixed(2)),
     heavyMach: Number(heavy.peakMach.toFixed(2)) });
+
+// Aerodynamic heating: peak supersonic nose stagnation temperature.
+// Stagnation temperature is ambient times (1 + 0.2 * Mach squared).
+assert(Math.abs(stagnationTempC(0, 0) - 15) < 0.1, "still air at sea level is just ambient");
+assert(Math.abs(stagnationTempC(1, 0) - 72.6) < 0.5, "Mach 1 at sea level heats the nose");
+assert(Math.abs(stagnationTempC(2, 0) - 245.5) < 1, "Mach 2 at sea level is properly hot");
+assert(stagnationTempC(2, 11000) < stagnationTempC(2, 0),
+  "same Mach up high starts from freezing air, so the nose stays cooler");
+assert(Math.abs(ambientTempK(11000) - 216.65) < 0.1, "standard atmosphere at 11 km");
+for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+  const est = estimateFlight(preset(name));
+  assert(est.peakHeatC !== null, name + " goes supersonic, so heating is tracked");
+  assert(est.peakHeatAlt >= est.machOneAlt, name + " peak heating is in supersonic flight");
+  assert(est.heatingVerdict === heatingVerdict(est.peakHeatC), name + " verdict matches");
+}
+assert(balanced.peakHeatC > 110 && balanced.peakHeatC < 170,
+  "balanced peak nose heat near 137 C, got " + balanced.peakHeatC);
+assert(speed.peakHeatC > 300, "speed demon trips the nose heating warning, got " + speed.peakHeatC);
+assert(speed.peakHeatC > balanced.peakHeatC, "higher Mach, hotter nose");
+// Heavy lifter goes supersonic only in freezing air, so its nose peak
+// stays near room temperature despite Mach 1.27. That contrast is the
+// point of tracking heating separately from Mach.
+assert(heavy.peakMach > 1 && heavy.peakHeatC < 40,
+  "heavy lifter supersonic but cold, got " + heavy.peakHeatC + " C");
+// Subsonic and no liftoff builds report no supersonic heating.
+assert.strictEqual(lowFuelMach.peakHeatC, null);
+assert.strictEqual(ionEst.peakHeatC, null);
+assert(heatingVerdict(30).startsWith("mild"));
+assert(heatingVerdict(100).startsWith("warm"));
+assert(heatingVerdict(200).startsWith("hot"));
+assert(heatingVerdict(400).startsWith("extreme"));
+
+console.log("rocket-builder aerodynamic heating tests passed",
+  { balancedHeatC: Math.round(balanced.peakHeatC),
+    balancedHeatKm: Number((balanced.peakHeatAlt / 1000).toFixed(1)),
+    speedHeatC: Math.round(speed.peakHeatC),
+    heavyHeatC: Math.round(heavy.peakHeatC) });

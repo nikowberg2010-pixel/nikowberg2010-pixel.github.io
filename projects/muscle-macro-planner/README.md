@@ -16,8 +16,11 @@ calories from the general 4, 4 and 9 kcal per gram factors add up to
 the reported daily total and the percents add to 100 within rounding.
 It also splits the day meal by meal: carbs and fat follow a meal size
 template for the chosen meal count while protein stays even, and the
-meal grams and calories add up to the daily totals exactly. General
-information only, not medical advice.
+meal grams and calories add up to the daily totals exactly. It also
+projects dynamically: maintenance moves as weight changes, so it gives
+check in milestones every 5 lb with the calories that keep the planned
+rate there, plus a fixed calorie simulation showing how progress slows
+and where it would stall. General information only, not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -31,9 +34,17 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.6.0
+Version: 1.7.0
 
 Changelog:
+- 2026-12-23 (1.7.0): Added a dynamic projection. Maintenance is
+  recalculated as weight changes, with check in milestones every 5 lb
+  showing maintenance and the calories that keep the planned rate at
+  that weight. A week by week simulation at today's fixed calories
+  shows the slower honest timeline, weight after 12 weeks, and the
+  equilibrium weight where progress would stall. It shows in the
+  results and the CSV export. General information only, not medical
+  advice.
 - 2026-12-23 (1.6.0): Added a meal by meal split template. Carbs and
   fat follow a meal size template for the chosen meal count (25, 30, 30
   and 15 percent for 4 meals) while protein is split evenly so each meal
@@ -71,3 +82,4 @@ Dec 23 update: fiber target per day and per meal plus a water intake range with 
 Dec 23 update: protein, carbs and fat in grams per kg of body weight, with protein shown against a general 1.6 to 2.2 g per kg guidance range. General information only, not medical advice.
 Dec 23 update: calorie split percent by macro with a sanity check that macro calories reconcile with the reported daily total. Planning summary only, not medical advice.
 Dec 23 update: meal by meal split template with even protein and meal size carbs and fat, reconciling exactly to daily totals. General information only, not medical advice.
+Dec 23 update: dynamic projection with 5 lb check in milestones, fixed calorie timeline, and equilibrium weight where progress stalls. General information only, not medical advice.

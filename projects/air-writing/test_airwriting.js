@@ -335,6 +335,50 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterSizeFit(null).letters === 0 &&
         AW.letterSizeFit(['x', NaN, null]).medianHeight === null);
 })();
-check('version bumped', AW.version === 9);
+// Letter spacing fit across a word. Boxes are 100 px tall, so a gap
+// in px reads directly as a percent of the letter height.
+(function () {
+  function box(x, w) { return { minX: x, maxX: x + (w || 70), minY: 0, maxY: 100 }; }
+  const even = AW.letterSpacingFit([box(0), box(100), box(202), box(302)]);
+  check('spacing fit workable', even.verdict === 'spacing looks workable' &&
+        even.letters === 4 && even.medianHeight === 100 &&
+        even.tightestGapPct === 30 && even.widestGapPct === 32 &&
+        even.medianGapPx === 30, JSON.stringify(even));
+  // An 8 px gap is under the segmentation split threshold, so the
+  // pair is named as the merge risk.
+  const tight = AW.letterSpacingFit([box(0), box(100), box(178), box(278)]);
+  check('spacing fit tight gap named', tight.verdict === 'gap too tight' &&
+        tight.tightestBetween === 2 && tight.tightestGapPct === 8 &&
+        /between letters 2 and 3/.test(tight.label) &&
+        /Heuristic/.test(tight.label), JSON.stringify(tight));
+  const touching = AW.letterSpacingFit([box(0), box(65), box(165)]);
+  check('spacing fit overlap flagged',
+        touching.verdict === 'letters touching or overlapping' &&
+        touching.tightestBetween === 1 && touching.tightestGapPct === -5,
+        JSON.stringify(touching));
+  const wide = AW.letterSpacingFit([box(0), box(100), box(290)]);
+  check('spacing fit wide gap named', wide.verdict === 'gap very wide' &&
+        wide.widestBetween === 2 && wide.widestGapPct === 120 &&
+        /look like a space/.test(wide.label), JSON.stringify(wide));
+  // Boundary: exactly 10 percent of height counts as too tight,
+  // 11 percent does not. Exactly 100 percent counts as very wide.
+  check('spacing fit boundaries',
+        AW.letterSpacingFit([box(0), box(80)]).verdict === 'gap too tight' &&
+        AW.letterSpacingFit([box(0), box(81)]).verdict === 'spacing looks workable' &&
+        AW.letterSpacingFit([box(0), box(170)]).verdict === 'gap very wide' &&
+        AW.letterSpacingFit([box(0), box(169)]).verdict === 'spacing looks workable');
+  // Heights scale the reading: the same 30 px gap is tight for
+  // 400 px letters and wide for 25 px letters.
+  const big = AW.letterSpacingFit([
+    { minX: 0, maxX: 280, minY: 0, maxY: 400 },
+    { minX: 310, maxX: 590, minY: 0, maxY: 400 }]);
+  check('spacing fit scales with height', big.verdict === 'gap too tight' &&
+        big.tightestGapPct === 7.5, JSON.stringify(big));
+  check('spacing fit too few safe',
+        AW.letterSpacingFit([box(0)]).verdict === 'too few letters' &&
+        AW.letterSpacingFit(null).letters === 0 &&
+        AW.letterSpacingFit(['x', null, { minX: 0 }]).medianHeight === null);
+})();
+check('version bumped', AW.version === 10);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

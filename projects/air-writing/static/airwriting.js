@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 9.
+// Air Writing recognizer and pen tracking, version 10.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -713,6 +713,84 @@
       outlierRatio: outlierRatio, verdict: verdict, label: label };
   }
 
+  // Letter spacing fit across a word (v10). Segmentation splits
+  // letters on the horizontal gap between them: without the guide
+  // box a gap of about a tenth of the letter height or less is at
+  // the split threshold, so letters written that close can merge
+  // into one segment and read as one wrong letter. At the other
+  // end, a gap as wide as a whole letter height tends to look like
+  // a space to a reader. Input is the segmentBoxes list from
+  // recognizeWord, in drawing order. Gaps are reported as a percent
+  // of the median letter height so the reading holds at any size.
+  // The cutoffs are a heuristic grounded in the segmentation
+  // threshold, not a measured accuracy score, and wide spacing on
+  // purpose will trip the wide warning.
+  function letterSpacingFit(boxes) {
+    var clean = (Array.isArray(boxes) ? boxes : []).filter(function (b) {
+      return b && typeof b.minX === "number" && typeof b.maxX === "number" &&
+        isFinite(b.minX) && isFinite(b.maxX) && b.maxX >= b.minX &&
+        ((typeof b.minY === "number" && typeof b.maxY === "number" &&
+          b.maxY > b.minY) || (typeof b.h === "number" && b.h > 0));
+    });
+    if (clean.length < 2)
+      return { letters: clean.length, gaps: [], medianHeight: null,
+        medianGapPx: null, tightestBetween: null, tightestGapPct: null,
+        widestBetween: null, widestGapPct: null,
+        verdict: "too few letters",
+        label: "Write at least 2 letters before letter spacing can be judged." };
+    var heights = clean.map(function (b) {
+      return typeof b.h === "number" && b.h > 0 ? b.h : b.maxY - b.minY;
+    }).sort(function (a, b) { return a - b; });
+    var mid = Math.floor(heights.length / 2);
+    var medianHeight = heights.length % 2 ? heights[mid]
+      : (heights[mid - 1] + heights[mid]) / 2;
+    var gaps = [];
+    for (var i = 0; i + 1 < clean.length; i++) {
+      var gapPx = clean[i + 1].minX - clean[i].maxX;
+      gaps.push({ between: i + 1,
+        gapPx: Math.round(gapPx * 10) / 10,
+        gapPctOfHeight: Math.round(gapPx / medianHeight * 1000) / 10 });
+    }
+    var byGap = gaps.slice().sort(function (a, b) { return a.gapPx - b.gapPx; });
+    var tightest = byGap[0], widest = byGap[byGap.length - 1];
+    var gapMid = Math.floor(byGap.length / 2);
+    var medianGapPx = byGap.length % 2 ? byGap[gapMid].gapPx
+      : (byGap[gapMid - 1].gapPx + byGap[gapMid].gapPx) / 2;
+    var verdict = tightest.gapPx <= 0 ? "letters touching or overlapping"
+      : tightest.gapPctOfHeight <= 10 ? "gap too tight"
+      : widest.gapPctOfHeight >= 100 ? "gap very wide"
+      : "spacing looks workable";
+    var label = verdict === "letters touching or overlapping"
+      ? "Letters " + tightest.between + " and " + (tightest.between + 1) +
+        " touch or overlap sideways. Leave a clear gap between letters, " +
+        "touching letters can merge and read as one wrong letter. " +
+        "Heuristic, not an accuracy score."
+      : verdict === "gap too tight"
+        ? "The gap between letters " + tightest.between + " and " +
+          (tightest.between + 1) + " is only about " +
+          tightest.gapPctOfHeight + " percent of the letter height. " +
+          "That is near where letters merge into one, so space them a " +
+          "little wider. Heuristic, not an accuracy score."
+        : verdict === "gap very wide"
+          ? "The gap between letters " + widest.between + " and " +
+            (widest.between + 1) + " is about " + widest.gapPctOfHeight +
+            " percent of the letter height, as wide as a whole letter. " +
+            "It may look like a space, so bring the letters closer " +
+            "together. Heuristic, not an accuracy score."
+          : "Letter spacing looks workable, gaps run from about " +
+            tightest.gapPctOfHeight + " to " + widest.gapPctOfHeight +
+            " percent of the letter height across " + clean.length +
+            " letters.";
+    return { letters: clean.length, gaps: gaps,
+      medianHeight: Math.round(medianHeight * 10) / 10,
+      medianGapPx: Math.round(medianGapPx * 10) / 10,
+      tightestBetween: tightest.between,
+      tightestGapPct: tightest.gapPctOfHeight,
+      widestBetween: widest.between,
+      widestGapPct: widest.gapPctOfHeight,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1036,12 +1114,12 @@
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters,
     suggestCompletions: suggestCompletions, writingPace: writingPace,
-    letterSizeFit: letterSizeFit,
+    letterSizeFit: letterSizeFit, letterSpacingFit: letterSpacingFit,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 9
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 10
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

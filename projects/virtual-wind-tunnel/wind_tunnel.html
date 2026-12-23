@@ -47,7 +47,8 @@ function aero(obj,spKmh,angDeg){
  const dragPowerW=drag*v,dragPowerHp=dragPowerW/745.7;
  const induced=inducedDrag(obj,cl,cd,q,A);
  const glide=glidePerformance(obj,cl,cd,v);
- return {v,q,A,L,cd,cl,lift,drag,Re,dragPowerW,dragPowerHp,inducedCd:induced.inducedCd,inducedDragN:induced.inducedDragN,inducedSharePct:induced.sharePct,inducedVerdict:induced.verdict,glideRatio:glide.glideRatio,sinkRateMs:glide.sinkRateMs,sinkRateFpm:glide.sinkRateFpm,glideRangeKm:glide.glideRangeKm,glideVerdict:glide.verdict};
+ const turn=turnPerformance(obj,angDeg,v);
+ return {v,q,A,L,cd,cl,lift,drag,Re,dragPowerW,dragPowerHp,inducedCd:induced.inducedCd,inducedDragN:induced.inducedDragN,inducedSharePct:induced.sharePct,inducedVerdict:induced.verdict,glideRatio:glide.glideRatio,sinkRateMs:glide.sinkRateMs,sinkRateFpm:glide.sinkRateFpm,glideRangeKm:glide.glideRangeKm,glideVerdict:glide.verdict,turn30:turn.turn30,turn45:turn.turn45,turnVerdict:turn.verdict};
 }
 // Induced drag: the k Cl^2 part of Cd, the price of making lift. It
 // grows with lift squared, so it dominates at high angle. This page
@@ -75,6 +76,34 @@ function glidePerformance(obj,cl,cd,v){
  return {glideRatio:cl/cd,sinkRateMs:sink,sinkRateFpm:sink*196.85,glideRangeKm:cl/cd,verdict:verdict};
 }
 if(typeof window!=='undefined')window.__wtGlide=glidePerformance;
+// Banked turn: a coordinated level turn tilts lift with the bank, so
+// total lift must grow by load factor 1 over cos(bank) to hold
+// altitude, stall speed rises by sqrt(load factor), and the wing can
+// stall at a speed that was safe wings level. Assumes the current
+// angle holds level flight wings level, so the required angle scales
+// by the load factor before stall, where lift is roughly proportional
+// to angle. Radius is speed squared over g tan(bank), rate is
+// g tan(bank) over speed. This page stalls lifting shapes at 15
+// degrees, matching its own lift model. Bluff shapes and zero or
+// negative angle report null, not a fake turn.
+function turnPerformance(obj,angDeg,v){
+ if(obj!=='airfoil'&&obj!=='jet')return {turn30:null,turn45:null,verdict:'no turn readout, this shape makes no lift in this model'};
+ if(!(angDeg>0)||!isFinite(v)||v<0)return {turn30:null,turn45:null,verdict:'no turn readout at this angle, lift is zero or negative, raise the nose first'};
+ const one=function(bank){
+  const load=1/Math.cos(bank*Math.PI/180);
+  const requiredAngle=angDeg*load;
+  return {bank:bank,loadFactor:load,
+   radiusM:v*v/(9.81*Math.tan(bank*Math.PI/180)),
+   rateDegS:v>0?9.81*Math.tan(bank*Math.PI/180)/v*180/Math.PI:null,
+   stallSpeedMultiplier:Math.sqrt(load),
+   requiredAngleDeg:requiredAngle,
+   stallMarginDeg:15-requiredAngle};
+ };
+ const turn30=one(30),turn45=one(45);
+ const verdict=angDeg>15?'already stalled wings level, banking only makes it worse':turn45.stallMarginDeg<0?'accelerated stall at 45 degrees of bank, the turn needs more angle than the wing has, ease the bank or lower the nose':turn45.stallMarginDeg<=2?'near accelerated stall at 45 degrees of bank, margin is thin in a steep turn':turn30.stallMarginDeg<=2?'near accelerated stall even at 30 degrees of bank':'comfortable turn margin at 30 and 45 degrees of bank at this angle';
+ return {turn30:turn30,turn45:turn45,verdict:verdict};
+}
+if(typeof window!=='undefined')window.__wtTurn=turnPerformance;
 if(typeof window!=='undefined')window.__wtAero=aero;
 function dragPower(dragN,speedMs){const w=dragN*speedMs;return {watts:w,kw:w/1000,hp:w/745.7};}
 if(typeof window!=='undefined')window.__wtDragPower=dragPower;
@@ -250,7 +279,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Drag power required <strong>'+(ar.dragPowerW/1000).toFixed(2)+' kW ('+ar.dragPowerHp.toFixed(2)+' hp)</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+(ar.inducedSharePct!==null?'<br>Induced drag: <strong>'+fmtN(ar.inducedDragN)+' N, '+ar.inducedSharePct.toFixed(1)+'% of total drag</strong>, '+ar.inducedVerdict+'.':'')+(ar.sinkRateMs!==null?'<br>Engine out glide at this angle and speed: sink rate <strong>'+ar.sinkRateMs.toFixed(1)+' m/s ('+fmtN(ar.sinkRateFpm)+' ft/min)</strong>, about <strong>'+ar.glideRangeKm.toFixed(1)+' km of glide from 1,000 m up</strong>, '+ar.glideVerdict+'. Steady glide, no wind, educational estimate.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Drag power required = drag x speed, before engine and propeller losses, and it grows with speed cubed. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Drag power required <strong>'+(ar.dragPowerW/1000).toFixed(2)+' kW ('+ar.dragPowerHp.toFixed(2)+' hp)</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+(ar.inducedSharePct!==null?'<br>Induced drag: <strong>'+fmtN(ar.inducedDragN)+' N, '+ar.inducedSharePct.toFixed(1)+'% of total drag</strong>, '+ar.inducedVerdict+'.':'')+(ar.sinkRateMs!==null?'<br>Engine out glide at this angle and speed: sink rate <strong>'+ar.sinkRateMs.toFixed(1)+' m/s ('+fmtN(ar.sinkRateFpm)+' ft/min)</strong>, about <strong>'+ar.glideRangeKm.toFixed(1)+' km of glide from 1,000 m up</strong>, '+ar.glideVerdict+'. Steady glide, no wind, educational estimate.':'')+(ar.turn45?'<br>Banked turn at this angle and speed: 30 degree bank <strong>'+fmtN(ar.turn30.radiusM)+' m radius, '+ar.turn30.rateDegS.toFixed(1)+' deg/s, '+ar.turn30.loadFactor.toFixed(2)+' g</strong>; 45 degree bank <strong>'+fmtN(ar.turn45.radiusM)+' m radius, '+ar.turn45.rateDegS.toFixed(1)+' deg/s, '+ar.turn45.loadFactor.toFixed(2)+' g</strong>, stall speed up '+Math.round((ar.turn45.stallSpeedMultiplier-1)*100)+'%, stall margin in the turn <strong>'+ar.turn45.stallMarginDeg.toFixed(1)+' degrees</strong>, '+ar.turnVerdict+'. Coordinated level turn estimate.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Drag power required = drag x speed, before engine and propeller losses, and it grows with speed cubed. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }

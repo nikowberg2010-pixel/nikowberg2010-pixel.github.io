@@ -173,3 +173,34 @@ def test_parachute_sizing_recommendation():
     # No drag coefficient means no honest size, not a fake number.
     assert parachute_sizing(0.45,0,0.12)['recommended_parachute_area_m2'] is None
     assert simulate({**DEFAULTS,'parachute_cd':0})['summary']['parachute_meets_target'] is None
+
+def test_delta_v_budget_and_implied_isp():
+    from app import delta_v_budget
+    s=simulate(DEFAULTS)['summary']
+    # Default motor: 28 N for 1.6 s burning 0.08 kg implies exhaust
+    # velocity 560 m/s, about 57 s specific impulse, and the rocket
+    # equation gives 91.6 m/s ideal. The flight reaches 69.5 m/s, so
+    # gravity, drag and launch angle cost about a quarter of it.
+    assert s['ideal_delta_v_ms']==91.6
+    assert s['implied_specific_impulse_s']==57
+    assert abs(s['ideal_delta_v_ms']-s['delta_v_loss_ms']-s['max_speed_ms'])<0.2
+    assert 70<s['delta_v_efficiency_pct']<80
+    # Same motor, draggier body: ideal budget is unchanged because it
+    # only depends on the motor and masses, but less of it survives.
+    draggy=simulate({**DEFAULTS,'cd':1.5})['summary']
+    assert draggy['ideal_delta_v_ms']==s['ideal_delta_v_ms']
+    assert draggy['delta_v_efficiency_pct']<s['delta_v_efficiency_pct']
+    assert draggy['delta_v_loss_ms']>s['delta_v_loss_ms']
+    # Twice the propellant at the same mass flow keeps the same implied
+    # specific impulse and raises the ideal budget, but not by double,
+    # because delta-v follows the log of the mass ratio.
+    bigger=simulate({**DEFAULTS,'prop_mass':0.16,'burn_time':3.2})['summary']
+    assert bigger['implied_specific_impulse_s']==57
+    assert s['ideal_delta_v_ms']<bigger['ideal_delta_v_ms']<2*s['ideal_delta_v_ms']
+    # No propellant means no budget to report, not fake zeros.
+    none=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert none['ideal_delta_v_ms'] is None
+    assert none['delta_v_efficiency_pct'] is None
+    # Helper math on round numbers: 100 N, 1 kg in 1 s, wet twice dry.
+    h=delta_v_budget({'dry_mass':1,'prop_mass':1,'thrust':100,'burn_time':1},50)
+    assert h['ideal_delta_v_ms']==69.3 and h['delta_v_loss_ms']==19.3

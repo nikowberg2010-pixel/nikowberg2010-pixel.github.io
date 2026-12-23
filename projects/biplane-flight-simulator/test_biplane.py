@@ -1,5 +1,5 @@
 import pytest
-from physics import analyse, best_glide
+from physics import analyse, banked_turn, best_glide
 
 
 def test_default_flies():
@@ -149,3 +149,54 @@ def test_best_glide_edge_cases():
         best_glide(3.05, altitude_m=float("nan"))
     with pytest.raises(ValueError):
         analyse(glide_altitude_m=-5)
+
+
+def test_banked_turn_default_and_load_factor():
+    import math
+    r = analyse()
+    # Default 30 degree bank: load factor 1 / cos(30), stall speed up
+    # by its square root, turn speed keeps a 1.3 stall margin.
+    assert r["bank_angle_deg"] == 30.0
+    assert r["load_factor_g"] == pytest.approx(1 / math.cos(math.radians(30)), abs=0.01)
+    assert r["turn_stall_kmh"] == pytest.approx(
+        r["stall_kmh"] * math.sqrt(r["load_factor_g"]), abs=0.2)
+    assert r["turn_stall_kmh"] == pytest.approx(34.0, abs=0.2)
+    assert r["turn_speed_kmh"] == pytest.approx(1.3 * r["turn_stall_kmh"], abs=0.2)
+    assert r["turn_radius_m"] == pytest.approx(26.6, abs=0.5)
+    assert r["turn_time_180_s"] == pytest.approx(180 / r["turn_rate_deg_s"], abs=0.2)
+    assert "moderate bank" in r["turn_verdict"]
+    # Steeper bank: more g, higher turn stall, tighter radius even
+    # though the turn is flown faster to keep the stall margin.
+    steep = analyse(bank_angle_deg=60)
+    assert steep["load_factor_g"] == pytest.approx(2.0, abs=0.01)
+    assert steep["turn_stall_kmh"] > r["turn_stall_kmh"]
+    assert steep["turn_radius_m"] < r["turn_radius_m"]
+    assert steep["turn_rate_deg_s"] > r["turn_rate_deg_s"]
+    assert any("Bank 60 degrees" in w for w in steep["warnings"])
+    # Heavier payload raises turn stall and widens the turn.
+    heavy = analyse(bottles=6)
+    assert heavy["turn_stall_kmh"] > r["turn_stall_kmh"]
+    assert heavy["turn_radius_m"] > r["turn_radius_m"]
+
+
+def test_banked_turn_edge_cases():
+    # Wings level: load factor 1, turn stall equals straight stall,
+    # and there is no radius or turn time to report.
+    level = banked_turn(3.05, bank_angle_deg=0)
+    assert level["load_factor_g"] == 1.0
+    assert level["turn_radius_m"] is None
+    assert level["turn_time_180_s"] is None
+    assert level["turn_rate_deg_s"] == 0.0
+    assert "wings level" in level["turn_verdict"]
+    # 45 degrees is the classic 1.41 g case.
+    assert banked_turn(3.05, 45)["load_factor_g"] == pytest.approx(1.41, abs=0.01)
+    with pytest.raises(ValueError):
+        banked_turn(0)
+    with pytest.raises(ValueError):
+        banked_turn(3.05, bank_angle_deg=80)
+    with pytest.raises(ValueError):
+        banked_turn(3.05, bank_angle_deg=float("nan"))
+    with pytest.raises(ValueError):
+        analyse(bank_angle_deg=-5)
+    with pytest.raises(ValueError):
+        analyse(bank_angle_deg=90)

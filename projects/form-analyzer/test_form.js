@@ -250,6 +250,60 @@ check("clean streak empty safe", F.cleanStreak([]).verdict === "no-reps" &&
       F.cleanStreak(null).cleanRatePct === null &&
       F.summarizeSet([], 0).cleanStreak.longestStreak === 0 &&
       F.cleanStreak([{tempoSec:2}]).verdict === "no-reps");
-check("form version bumped", F.version === 9);
+
+// Fault profile: main limiter across the set, same cutoffs as feedback.
+var faultSet = F.summarizeSet([
+  {score:78,tempoSec:2,depthAngle:118,backDeviation:8,symmetry:6,descentSec:0.9},
+  {score:76,tempoSec:2,depthAngle:120,backDeviation:24,symmetry:6,descentSec:0.9},
+  {score:80,tempoSec:2,depthAngle:116,backDeviation:10,symmetry:6,descentSec:0.9},
+  {score:82,tempoSec:2,depthAngle:114,backDeviation:9,symmetry:26,descentSec:0.9},
+  {score:92,tempoSec:2,depthAngle:84,backDeviation:6,symmetry:5,descentSec:0.9},
+  {score:90,tempoSec:2,depthAngle:86,backDeviation:7,symmetry:5,descentSec:0.9}], 0, "pushup").faultProfile;
+check("fault profile names main limiter", faultSet.verdict === "dominant-fault" &&
+      faultSet.dominantFault.key === "shallow-depth" &&
+      faultSet.dominantFault.count === 4 && faultSet.dominantFault.sharePct === 67 &&
+      faultSet.repsWithAnyFault === 4 && faultSet.faultFreeReps === 2 &&
+      /Main limiter is shallow depth, flagged on 4 of 6 reps/.test(faultSet.label),
+      faultSet.label);
+check("fault profile counts every fault", faultSet.faults[1].key === "back-deviation" &&
+      faultSet.faults[1].count === 1 &&
+      faultSet.faults.filter(function (f) { return f.key === "asymmetry"; })[0].count === 1 &&
+      /add past 100 percent/.test(faultSet.note));
+var squatFaults = F.faultProfile([
+  {exercise:"squat",depthAngle:90,torsoLean:58,symmetry:5,tempoSec:2,descentSec:0.9},
+  {exercise:"squat",depthAngle:92,torsoLean:61,symmetry:5,tempoSec:2,descentSec:0.9},
+  {exercise:"squat",depthAngle:88,torsoLean:55,symmetry:5,tempoSec:0.7,descentSec:0.9},
+  {exercise:"squat",depthAngle:90,torsoLean:40,symmetry:5,tempoSec:2,descentSec:0.9}]);
+check("fault profile infers squat and flags lean", squatFaults.exercise === "squat" &&
+      squatFaults.dominantFault.key === "torso-lean" &&
+      squatFaults.dominantFault.count === 3 && squatFaults.dominantFault.sharePct === 75,
+      squatFaults.label);
+var tiedFaults = F.faultProfile([
+  {depthAngle:120,backDeviation:25,symmetry:5,tempoSec:2,descentSec:0.9},
+  {depthAngle:118,backDeviation:26,symmetry:5,tempoSec:2,descentSec:0.9},
+  {depthAngle:84,backDeviation:6,symmetry:5,tempoSec:2,descentSec:0.9},
+  {depthAngle:85,backDeviation:7,symmetry:5,tempoSec:2,descentSec:0.9}], "pushup");
+check("fault profile tie reads as spread", tiedFaults.verdict === "spread" &&
+      tiedFaults.dominantFault === null && tiedFaults.repsWithAnyFault === 2,
+      tiedFaults.label);
+var cleanFaults = F.faultProfile([
+  {depthAngle:82,backDeviation:5,symmetry:4,tempoSec:2,descentSec:0.9},
+  {depthAngle:84,backDeviation:6,symmetry:5,tempoSec:2.1,descentSec:1}], "pushup");
+check("fault profile clean set", cleanFaults.verdict === "no-faults" &&
+      cleanFaults.faultFreeReps === 2 && cleanFaults.dominantFault === null,
+      cleanFaults.label);
+// Unknown exercise: depth, back, and lean are not judged, so a
+// push-up style torso lean number cannot become a squat fault.
+var unknownFaults = F.faultProfile([
+  {depthAngle:130,backDeviation:40,torsoLean:85,symmetry:30,tempoSec:2,descentSec:0.9},
+  {depthAngle:130,backDeviation:40,torsoLean:85,symmetry:28,tempoSec:2,descentSec:0.9}]);
+check("fault profile unknown exercise not guessed", unknownFaults.exercise === null &&
+      unknownFaults.faults.length === 3 &&
+      unknownFaults.dominantFault.key === "asymmetry" &&
+      /not judged/.test(unknownFaults.label), unknownFaults.label);
+check("fault profile empty safe", F.faultProfile([]).verdict === "no-reps" &&
+      F.faultProfile(null).dominantFault === null &&
+      F.summarizeSet([], 0, "squat").faultProfile.exercise === "squat");
+check("form version bumped", F.version === 10);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

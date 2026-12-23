@@ -78,18 +78,82 @@ def best_glide(mass_kg, altitude_m=100.0, headwind_ms=0.0):
     }
 
 
+def banked_turn(mass_kg, bank_angle_deg=30.0):
+    """Banked turn stall speed, radius and rate from load factor.
+
+    In a level banked turn the wing must produce lift equal to
+    weight divided by cos(bank), so load factor is 1 / cos(bank)
+    and stall speed rises with the square root of load factor.
+    That is why a steep turn flown at a comfortable straight flight
+    speed can stall and drop a wing. The turn speed reported here
+    keeps the same 1.3 margin over the banked stall speed that the
+    climb estimate keeps over the straight stall speed, and radius
+    and rate follow from that speed: radius is speed squared over
+    g tan(bank). Estimate only: level turn, sea level air, fixed
+    CLmax, no extra drag or power limit, so a real steep turn also
+    needs throttle to hold height. Bank is capped at 75 degrees,
+    past which load factor passes 3.8 and this simple model is not
+    a useful guide for a model biplane.
+    """
+    for name, v in [("mass_kg", mass_kg), ("bank_angle_deg", bank_angle_deg)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if not 0 <= bank_angle_deg <= 75:
+        raise ValueError("bank_angle_deg must be between 0 and 75")
+    weight_n = mass_kg * G
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    load_factor = 1.0 / math.cos(math.radians(bank_angle_deg))
+    turn_stall_ms = stall_ms * math.sqrt(load_factor)
+    turn_speed_ms = 1.3 * turn_stall_ms
+    if bank_angle_deg == 0:
+        radius_m = None
+        rate_deg_s = 0.0
+        time_180_s = None
+        verdict = "wings level, no turn, stall speed is the straight flight value"
+    else:
+        radius_m = turn_speed_ms ** 2 / (G * math.tan(math.radians(bank_angle_deg)))
+        rate_deg_s = math.degrees(turn_speed_ms / radius_m)
+        time_180_s = 180.0 / rate_deg_s
+        if bank_angle_deg < 20:
+            verdict = "gentle bank, stall speed barely rises, wide easy turn"
+        elif bank_angle_deg < 40:
+            verdict = ("moderate bank, fly the higher turn speed to keep "
+                       "the same stall margin as straight flight")
+        elif bank_angle_deg < 60:
+            verdict = ("steep bank, stall speed is well above the straight "
+                       "value, add speed and throttle before turning")
+        else:
+            verdict = ("very steep bank, load factor and stall speed climb "
+                       "fast, easy to stall and drop a wing at pattern speed")
+    return {
+        "bank_angle_deg": bank_angle_deg,
+        "load_factor_g": round(load_factor, 2),
+        "turn_stall_kmh": round(turn_stall_ms * 3.6, 1),
+        "turn_speed_kmh": round(turn_speed_ms * 3.6, 1),
+        "turn_radius_m": None if radius_m is None else round(radius_m, 1),
+        "turn_rate_deg_s": round(rate_deg_s, 1),
+        "turn_time_180_s": None if time_180_s is None else round(time_180_s, 1),
+        "turn_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
             wind_ms=2.0, wind_dir_deg=0.0, gust_ms=1.0,
-            elevator_trim_deg=0.0, throttle=0.85, glide_altitude_m=100.0):
+            elevator_trim_deg=0.0, throttle=0.85, glide_altitude_m=100.0,
+            bank_angle_deg=30.0):
     """wind_dir_deg: 0 = headwind, 180 = tailwind, 90 = crosswind.
     electronics_pos_cm: offset from ideal CG, positive = aft."""
     for name, v in [("bottles", bottles), ("bottle_kg", bottle_kg),
                     ("thrust_left_n", thrust_left_n), ("thrust_right_n", thrust_right_n),
                     ("electronics_kg", electronics_kg), ("wind_ms", wind_ms),
                     ("gust_ms", gust_ms), ("throttle", throttle),
-                    ("glide_altitude_m", glide_altitude_m)]:
+                    ("glide_altitude_m", glide_altitude_m),
+                    ("bank_angle_deg", bank_angle_deg)]:
         if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) or v < 0:
             raise ValueError(f"{name} must be a finite number >= 0")
     throttle = min(throttle, 1.0)
@@ -167,6 +231,9 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # so the current headwind component shortens the ground range.
     glide = best_glide(mass, altitude_m=glide_altitude_m,
                        headwind_ms=headwind)
+    # Banked turn at the chosen bank angle: stall speed rises with
+    # load factor, which is the trap in a steep low turn to final.
+    turn = banked_turn(mass, bank_angle_deg=bank_angle_deg)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -194,6 +261,8 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append("Climb rate is zero or negative at 1.3 x stall. It may lift off in ground effect and settle back.")
     elif climb_gradient_pct is not None and climb_gradient_pct < 5:
         warnings.append(f"Shallow climb gradient {climb_gradient_pct:.1f} percent. Obstacles at the end of the field are a real risk.")
+    if bank_angle_deg >= 45:
+        warnings.append(f"Bank {bank_angle_deg:.0f} degrees raises stall speed to {turn['turn_stall_kmh']:.1f} km/h at {turn['load_factor_g']:.2f} g. Fly at least {turn['turn_speed_kmh']:.1f} km/h in the turn to keep a 1.3 stall margin.")
     if glide_altitude_m > 0 and glide["glide_range_ground_m"] <= 0:
         warnings.append("Engine-out glide drifts backwards over the ground in this headwind. A landing spot ahead is out of reach on this heading.")
     if crosswind > 4:
@@ -227,6 +296,14 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "glide_range_still_air_m": glide["glide_range_still_air_m"],
         "glide_range_ground_m": glide["glide_range_ground_m"],
         "glide_verdict": glide["glide_verdict"],
+        "bank_angle_deg": turn["bank_angle_deg"],
+        "load_factor_g": turn["load_factor_g"],
+        "turn_stall_kmh": turn["turn_stall_kmh"],
+        "turn_speed_kmh": turn["turn_speed_kmh"],
+        "turn_radius_m": turn["turn_radius_m"],
+        "turn_rate_deg_s": turn["turn_rate_deg_s"],
+        "turn_time_180_s": turn["turn_time_180_s"],
+        "turn_verdict": turn["turn_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

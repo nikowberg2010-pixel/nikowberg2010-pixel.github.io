@@ -173,6 +173,15 @@
       sizeEl.textContent = sizeFit.label;
       suggestEl.appendChild(sizeEl);
     }
+    var spacingFit = AirWriting.letterSpacingFit(preview.segmentBoxes);
+    if (spacingFit.verdict === "letters touching or overlapping" ||
+        spacingFit.verdict === "gap too tight" ||
+        spacingFit.verdict === "gap very wide") {
+      var spacingEl = document.createElement("div");
+      spacingEl.className = "aw2-muted";
+      spacingEl.textContent = spacingFit.label;
+      suggestEl.appendChild(spacingEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

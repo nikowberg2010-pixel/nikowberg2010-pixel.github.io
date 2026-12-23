@@ -14,7 +14,10 @@ midnight compare correctly. The plan also suggests a nap window from
 the recommended wake and bed times, with latest start times for a
 short 20 minute nap and a full 90 minute cycle nap. With bed and wake
 times logged it also estimates sleep efficiency, the share of time in
-bed spent asleep, with average minutes awake in bed. Planning summary
+bed spent asleep, with average minutes awake in bed. It also fits a
+trend line to the sleep midpoint of each timed night to show whether
+sleep timing is drifting earlier or later, in minutes per day, with
+the trend extended a week past the last logged night. Planning summary
 only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
@@ -23,9 +26,16 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.6.0
+Version: 1.7.0
 
 Changelog:
+- 2026-12-23 (1.7.0): Sleep log now reports sleep timing drift. A least
+  squares line through the sleep midpoint of each timed night gives the
+  drift in minutes per day, the total shift over the logged span, and
+  where the midpoint would sit if the trend kept up for another week.
+  Midpoints are unwrapped across midnight. Needs at least 4 timed
+  nights. The projection is the recent trend extended, not a
+  prediction. Planning summary only, not a medical measure.
 - 2026-12-23 (1.6.0): Sleep log now estimates sleep efficiency from
   timed nights: hours asleep divided by time in bed from the logged bed
   and wake times, weighted by totals, with average minutes awake in bed
@@ -61,3 +71,4 @@ Dec 23 update: optional bed and wake times in the log now estimate social jetlag
 Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure.
 Dec 23 update: nap timing suggestion with a window from the recommended wake and bed times and latest start times for short and full cycle naps. Planning summary only, not medical advice.
 Dec 23 update: sleep efficiency estimate from timed log nights, share of time in bed asleep with minutes awake in bed. Planning summary only, not a medical measure.
+Dec 23 update: sleep timing drift in the sleep log, minutes per day the sleep midpoint is sliding earlier or later, with the trend extended a week. Planning summary only, not a medical measure.

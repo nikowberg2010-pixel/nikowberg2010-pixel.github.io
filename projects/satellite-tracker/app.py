@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 orbital period estimate'
+VERSION='2026-12-23 twilight visibility verdict'
 # ISS amateur voice downlink. Used as the reference frequency for every
 # satellite unless the caller picks another, so the shift stays comparable.
 DEFAULT_DOWNLINK_MHZ=145.8
@@ -239,6 +239,74 @@ def eclipse_status(pos,dt):
     return {'eclipse_status':status,'sunlit':status=='sunlit',
             'shadow_margin_km':margin,'eclipse_verdict':verdict}
 
+def observer_sun_elevation_deg(obs_lat,obs_lon,dt):
+    """Sun elevation above the observer horizon, in degrees.
+
+    Negative means the Sun is below the horizon. The observer unit
+    vector is rotated by GMST into the same inertial frame as the
+    low precision Sun direction used for the shadow check, and the
+    elevation is the angle between that vector and the Sun. This is
+    the missing half of pass visibility: a sunlit satellite against
+    a bright daytime sky is still not a naked eye sighting, while
+    the same satellite in twilight, with the Sun 6 to 12 degrees
+    down, stands out because the ground is dark and the satellite
+    is still catching sunlight.
+    """
+    if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
+        raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
+    lat,lon=math.radians(obs_lat),math.radians(obs_lon)
+    ecef=(math.cos(lat)*math.cos(lon),math.cos(lat)*math.sin(lon),math.sin(lat))
+    theta=gmst(dt)
+    eci=(math.cos(theta)*ecef[0]-math.sin(theta)*ecef[1],
+         math.sin(theta)*ecef[0]+math.cos(theta)*ecef[1],ecef[2])
+    sun=sun_direction_eci(dt)
+    return round(math.degrees(math.asin(max(-1,min(1,sum(a*b for a,b in zip(eci,sun)))))),1)
+
+def sky_darkness(sun_elevation_deg):
+    """Standard twilight bands from Sun elevation in degrees."""
+    if sun_elevation_deg>0: return 'daylight'
+    if sun_elevation_deg>-6: return 'civil twilight'
+    if sun_elevation_deg>-12: return 'nautical twilight'
+    if sun_elevation_deg>-18: return 'astronomical twilight'
+    return 'night'
+
+def visibility_assessment(pos,dt,obs_lat,obs_lon,elevation_deg=None):
+    """Can the observer plausibly see this satellite with the naked eye?
+
+    Combines the three geometry conditions that decide it: above the
+    observer horizon, sunlit rather than in Earth shadow, and a sky
+    dark enough for contrast, taken here as the Sun at least 6
+    degrees below the horizon (end of civil twilight). Estimate
+    only: clouds, haze, satellite size and orientation, and light
+    pollution still decide a real sighting, and a radio pass works
+    fine in full daylight even when this verdict says not visible.
+    """
+    if elevation_deg is not None and not math.isfinite(elevation_deg):
+        raise ValueError('Elevation must be a finite number of degrees.')
+    sun_el=observer_sun_elevation_deg(obs_lat,obs_lon,dt)
+    darkness=sky_darkness(sun_el)
+    eclipse=eclipse_status(pos,dt)
+    if elevation_deg is not None and elevation_deg<=0:
+        likely=False
+        verdict='not visible, below your horizon'
+    elif eclipse['eclipse_status']=='in earth shadow':
+        likely=False
+        verdict='not visible, satellite is in Earth shadow even though your sky is '+darkness
+    elif eclipse['eclipse_status']=='near shadow edge':
+        likely=False
+        verdict='uncertain, satellite is near the shadow edge, so it may fade in or out'
+    elif sun_el>-6:
+        likely=False
+        verdict='unlikely to see, satellite is sunlit but your sky is '+darkness+', too bright for contrast'
+    elif sun_el>-12:
+        likely=True
+        verdict='likely visible, sunlit satellite against a '+darkness+' sky, the classic pass window'
+    else:
+        likely=True
+        verdict='likely visible if clear, sunlit satellite against a dark '+darkness+' sky'
+    return {'observer_sun_elevation_deg':sun_el,'sky_darkness':darkness,
+            'likely_visible':likely,'visibility_verdict':verdict}
+
 def pass_quality(max_elevation_deg, duration_minutes):
     """Rate how good a pass is to watch, from peak height and duration.
 
@@ -273,6 +341,7 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     current.update(horizon_footprint(current['alt_km']))
     current.update(orbital_period_estimate(current['alt_km']))
     current.update(eclipse_status(current,now))
+    current.update(visibility_assessment(current,now,obs_lat,obs_lon,current['elevation_deg']))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
         # rises above 10 degrees, where it peaks, and where it sets.
@@ -285,6 +354,9 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                 'quality':pass_quality(p['max_el'],(end_dt-p['start']).total_seconds()/60),
                 # Sunlit at peak is what makes a pass actually visible.
                 'peak_eclipse':eclipse_status(p['max_pos'],p['max_time']),
+                # Geometry quality is not visibility: the peak verdict
+                # also needs a sunlit satellite and a dark enough sky.
+                'peak_visibility':visibility_assessment(p['max_pos'],p['max_time'],obs_lat,obs_lon,p['max_el']),
                 # Doppler swings from positive while approaching, through
                 # near zero at closest approach, to negative while receding.
                 'doppler_start':doppler_estimate(downlink_mhz,range_rate_km_s(sat,p['start'],obs_lat,obs_lon)),
@@ -342,9 +414,9 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it']]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it']]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

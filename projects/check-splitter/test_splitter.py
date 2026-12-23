@@ -225,3 +225,60 @@ def test_tip_tax_basis_discount_no_tax_and_round_up():
     assert round(sum(p['extra_if_post_tax']
                      for p in odd['tip_tax_basis']['per_person']),2)==0.86
     assert odd['summary']['tip']==13.0
+
+def test_tip_ladder_totals_and_deltas_exact_cents():
+    # A ordered 75, B ordered 25, tax 8, chosen tip 20 percent.
+    # Current totals: A 75 + 6 tax + 15 tip = 96, B 25 + 2 + 5 = 32.
+    # At 15 percent the tip is 15.00 and the check is 123.00, at
+    # 25 percent the tip is 25.00 and the check is 133.00.
+    result=split_bill({'people':['A','B'],'payer':'A','tax':8,'tip_percent':20,
+      'items':[{'name':'x','price':75,'shared_by':['A']},
+               {'name':'y','price':25,'shared_by':['B']}]})
+    ladder={r['tip_percent']:r for r in result['tip_ladder']}
+    assert [r['tip_percent'] for r in result['tip_ladder']]==[15,18,20,25]
+    assert ladder[15]['tip']==15.0 and ladder[15]['grand_total']==123.0
+    assert [p['total'] for p in ladder[15]['per_person']]==[92.25,30.75]
+    assert [p['delta_vs_current'] for p in ladder[15]['per_person']]==[-3.75,-1.25]
+    assert ladder[25]['tip']==25.0 and ladder[25]['grand_total']==133.0
+    assert [p['total'] for p in ladder[25]['per_person']]==[99.75,33.25]
+    assert [p['delta_vs_current'] for p in ladder[25]['per_person']]==[3.75,1.25]
+    # The chosen rung matches the charged split exactly, delta zero.
+    assert ladder[20]['is_chosen'] is True
+    assert ladder[15]['is_chosen'] is False
+    assert [p['total'] for p in ladder[20]['per_person']]==[96.0,32.0]
+    assert [p['delta_vs_current'] for p in ladder[20]['per_person']]==[0,0]
+    # Readout only: the charged tip and total do not move.
+    assert result['summary']['tip']==20.0
+    assert result['summary']['grand_total']==128.0
+
+def test_tip_ladder_surcharge_recomputed_and_odd_cents():
+    # Items 100 split 75 and 25, no tax, chosen tip 20 percent and a
+    # 3 percent card surcharge. At 15 percent the tip is 15.00, the
+    # surcharge base is 115.00 and the surcharge is 3.45, split
+    # 2.59 and 0.86 after the rounding cent lands on the larger
+    # share, so totals are 88.84 and 29.61 on a 118.45 check.
+    result=split_bill({'people':['A','B'],'payer':'A','tax':0,'tip_percent':20,
+      'card_surcharge_percent':3,
+      'items':[{'name':'x','price':75,'shared_by':['A']},
+               {'name':'y','price':25,'shared_by':['B']}]})
+    ladder={r['tip_percent']:r for r in result['tip_ladder']}
+    assert ladder[15]['card_surcharge']==3.45
+    assert ladder[15]['grand_total']==118.45
+    assert [p['total'] for p in ladder[15]['per_person']]==[88.84,29.61]
+    # Every rung reconciles: per person totals sum to the rung grand
+    # total and per person tips sum to the rung tip, to the cent.
+    for rung in result['tip_ladder']:
+        assert round(sum(p['total'] for p in rung['per_person']),2)==rung['grand_total']
+        assert round(sum(p['tip'] for p in rung['per_person']),2)==rung['tip']
+    # Odd cents with three people and a discount still reconcile, and
+    # ladder tips stay the plain percent amounts even when the
+    # charged tip is rounded up.
+    odd=split_bill({'people':['A','B','C'],'tax':4.80,'discount':3.33,
+      'tip_percent':18,'tip_round_up_dollars':5,
+      'items':[{'name':'x','price':67,'shared_by':['A','B','C']}]})
+    assert odd['summary']['tip']==15.0
+    for rung in odd['tip_ladder']:
+        assert round(sum(p['total'] for p in rung['per_person']),2)==rung['grand_total']
+        assert round(sum(p['tip'] for p in rung['per_person']),2)==rung['tip']
+    rung18=[r for r in odd['tip_ladder'] if r['tip_percent']==18][0]
+    assert rung18['is_chosen'] is True and rung18['tip']==11.46

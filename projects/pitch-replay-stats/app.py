@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 19
+VERSION = 20
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -648,6 +648,89 @@ def pass_direction_split(events, attacking_sign_by_team=None):
                       "or sideways, and forward and backward stay "
                       "unknown instead of being guessed.")
     return result
+
+def pass_network(events, top_n=5):
+    """Who actually connects with whom in completed passes (v20).
+
+    Team pass counts hide whether play runs through one hub player
+    and one repeated combination, or spreads across the whole side.
+    Completed passes are grouped by ordered sender to receiver pair,
+    so 4 to 8 and 8 to 4 are different connections. Reports distinct
+    connections, repeat connections used at least twice, the top
+    connections with their share of completed passes, and per player
+    sent, received, total involvement, and distinct partners, plus
+    the hub player with the most involvement. Only completed passes
+    count, so an interception never becomes a connection between
+    opponents, and unknown outcomes and passes with a missing or
+    identical sender and receiver are skipped instead of guessed.
+    Track ids are per clip, so a hub is a track in this clip, never
+    a claim about a named player across games.
+    """
+    connections = {}
+    players = {}
+    completed = 0
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        sender, receiver = ev.get("from"), ev.get("to")
+        if sender is None or receiver is None or sender == receiver:
+            continue
+        completed += 1
+        team = ev.get("from_team") if ev.get("from_team") in (0, 1) else None
+        key = (sender, receiver)
+        row = connections.setdefault(key, {"from_track": sender,
+                                           "to_track": receiver,
+                                           "team": team, "passes": 0})
+        if row["team"] != team:
+            row["team"] = None
+        row["passes"] += 1
+        for track, field, partner in ((sender, "sent", receiver),
+                                      (receiver, "received", sender)):
+            player = players.setdefault(track, {"track": track, "sent": 0,
+                                                "received": 0, "partners": set()})
+            player[field] += 1
+            player["partners"].add(partner)
+    def share(part, whole):
+        return round(100 * part / whole, 1) if whole else None
+    ranked = sorted(connections.values(),
+                    key=lambda r: (-r["passes"], str(r["from_track"]),
+                                   str(r["to_track"])))
+    for row in ranked:
+        row["share_pct"] = share(row["passes"], completed)
+    player_rows = []
+    for player in players.values():
+        total = player["sent"] + player["received"]
+        player_rows.append({"track": player["track"], "sent": player["sent"],
+                            "received": player["received"], "total": total,
+                            "distinct_partners": len(player["partners"]),
+                            "involvement_share_pct": share(total, 2 * completed)})
+    player_rows.sort(key=lambda r: (-r["total"], -r["sent"], str(r["track"])))
+    repeat = [r for r in ranked if r["passes"] >= 2]
+    teams = []
+    for team in (0, 1):
+        rows = [r for r in ranked if r["team"] == team]
+        team_completed = sum(r["passes"] for r in rows)
+        teams.append({"team": team, "completed": team_completed,
+                      "distinct_connections": len(rows),
+                      "repeat_connections": sum(1 for r in rows if r["passes"] >= 2),
+                      "top_connection_passes": rows[0]["passes"] if rows else 0,
+                      "top_connection_share_pct": share(rows[0]["passes"], team_completed) if rows else None})
+    return {"completed_passes": completed,
+            "distinct_connections": len(ranked),
+            "repeat_connections": len(repeat),
+            "repeat_connection_passes": sum(r["passes"] for r in repeat),
+            "top_connection": ranked[0] if ranked else None,
+            "top_connections": ranked[:max(0, top_n)],
+            "connections": ranked,
+            "players_involved": len(player_rows),
+            "hub_player": player_rows[0] if player_rows else None,
+            "players": player_rows,
+            "teams": teams,
+            "note": "Connections are ordered sender to receiver pairs "
+                    "from completed passes only. Track ids are per "
+                    "clip, so the hub is a track in this clip, not a "
+                    "named player across games."}
+
 
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
@@ -1576,7 +1659,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "progressive_passes": progressive_passes(passes["events"]),
             "switch_of_play_passes": switch_of_play_passes(passes["events"]),
             "pass_length_distribution": pass_length_distribution(passes["events"]),
-            "pass_direction_split": pass_direction_split(passes["events"])}
+            "pass_direction_split": pass_direction_split(passes["events"]),
+            "pass_network": pass_network(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -1870,6 +1954,17 @@ def export():
                              q.get("forward", ""), q.get("backward", ""),
                              q.get("forward_share_pct", ""), q.get("backward_share_pct", ""),
                              q.get("no_net_movement", ""), split.get("direction_known", "")])
+    network = result.get("pass_network") or {}
+    if network:
+        writer.writerow([]); writer.writerow(["pass_network", "from_track", "to_track", "team", "passes", "share_pct", "completed_passes", "distinct_connections", "repeat_connections", "hub_track", "hub_total_involvements"])
+        hub = network.get("hub_player") or {}
+        for q in network.get("connections", []):
+            writer.writerow(["pass_network", q.get("from_track", ""), q.get("to_track", ""),
+                             q.get("team", ""), q.get("passes", ""), q.get("share_pct", ""),
+                             network.get("completed_passes", ""),
+                             network.get("distinct_connections", ""),
+                             network.get("repeat_connections", ""),
+                             hub.get("track", ""), hub.get("total", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

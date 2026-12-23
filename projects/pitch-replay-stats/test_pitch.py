@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 19
+    assert result["version"] == 20
     assert result["switch_of_play_passes"]["switches"] == 0
     # The one synthetic completed pass travels 20 m, so it lands in
     # the long bucket at 100 percent of the distribution.
@@ -55,6 +55,15 @@ def test_build_result_carries_pass_metrics():
     split = result["pass_direction_split"]
     assert split["toward_high_x"] == 1 and split["toward_high_x_share_pct"] == 100.0
     assert split["sideways"] == 0 and split["forward"] is None
+    # That one completed pass is the only connection, track 1 to
+    # track 2 at 100 percent, and both tracks tie on involvement
+    # so the sender ranks as hub on the sent tiebreak.
+    network = result["pass_network"]
+    assert network["completed_passes"] == 1
+    assert network["distinct_connections"] == 1
+    assert network["top_connection"]["from_track"] == 1
+    assert network["top_connection"]["share_pct"] == 100.0
+    assert network["hub_player"]["track"] == 1
 
 def test_library_summary_trend_needs_two_games():
     def game(created, dist, comp):
@@ -270,3 +279,53 @@ def test_pass_direction_split_empty_unknown_team_and_no_movement():
     assert out["teams"][0]["completed"] == 1
     assert out["teams"][0]["no_net_movement"] == 1
     assert out["teams"][1]["completed"] == 0
+
+def test_pass_network_top_connection_and_hub():
+    from app import pass_network
+    def ev(sender, receiver, team=0, outcome="completed"):
+        return {"from": sender, "to": receiver, "outcome": outcome,
+                "from_team": team, "to_team": team}
+    out = pass_network([
+        ev(4, 8), ev(8, 4), ev(4, 8), ev(4, 8), ev(8, 10),
+        ev(9, 7, team=1), ev(7, 9, team=1),
+        ev(4, 9, outcome="intercepted"), ev(4, 8, outcome="unknown"),
+        ev(4, 4), ev(None, 8)])
+    # 7 completed passes over 5 ordered connections. 4 to 8 repeats
+    # 3 times, 8 to 4 is a different connection, and the interception,
+    # unknown outcome, self pass, and missing sender never count.
+    assert out["completed_passes"] == 7
+    assert out["distinct_connections"] == 5
+    assert out["repeat_connections"] == 1
+    assert out["repeat_connection_passes"] == 3
+    assert out["top_connection"]["from_track"] == 4
+    assert out["top_connection"]["to_track"] == 8
+    assert out["top_connection"]["passes"] == 3
+    assert out["top_connection"]["share_pct"] == 42.9
+    # Track 4 sent 3 and received 1, track 8 sent 2 and received 3,
+    # so 8 is the hub with 5 involvements, 35.7 percent of 14.
+    assert out["hub_player"]["track"] == 8
+    assert out["hub_player"]["sent"] == 2 and out["hub_player"]["received"] == 3
+    assert out["hub_player"]["total"] == 5
+    assert out["hub_player"]["distinct_partners"] == 2
+    assert out["hub_player"]["involvement_share_pct"] == 35.7
+    assert out["players_involved"] == 5
+    assert out["teams"][0]["completed"] == 5
+    assert out["teams"][0]["distinct_connections"] == 3
+    assert out["teams"][0]["top_connection_share_pct"] == 60.0
+    assert out["teams"][1]["completed"] == 2
+    assert out["teams"][1]["repeat_connections"] == 0
+    assert "per clip" in out["note"]
+
+def test_pass_network_empty_and_top_n():
+    from app import pass_network
+    out = pass_network([])
+    assert out["completed_passes"] == 0 and out["distinct_connections"] == 0
+    assert out["top_connection"] is None and out["hub_player"] is None
+    assert out["teams"][0]["top_connection_share_pct"] is None
+    def ev(sender, receiver):
+        return {"from": sender, "to": receiver, "outcome": "completed",
+                "from_team": 0, "to_team": 0}
+    out = pass_network([ev(1, 2), ev(2, 3), ev(3, 1)], top_n=2)
+    assert len(out["top_connections"]) == 2 and len(out["connections"]) == 3
+    # Equal counts rank in track order, so the output is stable.
+    assert [(c["from_track"], c["to_track"]) for c in out["connections"]] == [(1, 2), (2, 3), (3, 1)]

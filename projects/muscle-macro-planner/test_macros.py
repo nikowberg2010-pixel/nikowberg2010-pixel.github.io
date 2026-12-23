@@ -201,3 +201,47 @@ def test_meal_split_reconciles_for_every_meal_count():
     single=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
                  'height_in':70,'meals':1})['meal_split']['meals'][0]
     assert single['calorie_share_percent']==100.0
+
+def test_dynamic_projection_default_gain():
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete','gain_rate_lb_week':0.35,
+                 'meals':4,'training_days_per_week':5})
+    dp=result['dynamic_projection']
+    # Milestones every 5 lb: maintenance rises with weight, so keeping
+    # the planned rate takes more calories at each check in.
+    assert [m['weight_lb'] for m in dp['milestones']]==[165.0,170.0,175.0]
+    assert [m['maintenance_calories'] for m in dp['milestones']]==[3212,3253,3294]
+    assert [m['calories_to_keep_rate'] for m in dp['milestones']]==[3390,3430,3470]
+    assert dp['milestones'][-1]['change_from_current_plan']==121
+    # Fixed calories slow down as the surplus shrinks, so the honest
+    # timeline is much longer than the linear one.
+    assert dp['linear_weeks_to_target']==42.9
+    assert dp['fixed_calorie_weeks_to_target']==72
+    assert dp['fixed_calorie_weeks_to_target']>dp['linear_weeks_to_target']
+    assert dp['weight_after_12_weeks_fixed_calories']==163.9
+    assert dp['equilibrium_weight_lb']==181.7
+    assert 'not medical advice' in dp['note']
+
+def test_dynamic_projection_cut_stall_and_maintenance():
+    # A cut mirrors the gain: maintenance falls, fixed calories slow,
+    # and keeping the rate means eating less at each milestone.
+    cut=plan({'sex':'female','age':30,'weight_lb':160,'target_lb':145,
+              'height_in':65,'activity':'moderate'})['dynamic_projection']
+    assert [m['weight_lb'] for m in cut['milestones']]==[155.0,150.0,145.0]
+    assert cut['milestones'][-1]['calories_to_keep_rate']<cut['milestones'][0]['calories_to_keep_rate']
+    assert cut['fixed_calorie_weeks_to_target']==40
+    assert cut['fixed_calorie_weeks_to_target']>cut['linear_weeks_to_target']==30.0
+    assert cut['equilibrium_weight_lb']==126.9
+    # A tiny surplus stalls at equilibrium before a far target, and the
+    # projection says so instead of inventing a finish date.
+    stall=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':200,
+                'height_in':70,'activity':'athlete',
+                'gain_rate_lb_week':0.1})['dynamic_projection']
+    assert stall['fixed_calorie_weeks_to_target'] is None
+    assert stall['equilibrium_weight_lb']==166.1
+    assert stall['equilibrium_weight_lb']<200
+    # No weight change means no projection, not a fake one.
+    same=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':160,
+               'height_in':70})['dynamic_projection']
+    assert same['milestones']==[] and same['equilibrium_weight_lb'] is None
+    assert same['fixed_calorie_weeks_to_target'] is None

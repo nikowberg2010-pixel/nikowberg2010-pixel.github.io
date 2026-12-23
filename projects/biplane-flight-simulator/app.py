@@ -17,7 +17,11 @@ from the glide start altitude are educational estimates from a fixed drag
 polar, with no stopped propeller drag and no turns. Still-air range ignores
 wind, ground range holds the current heading and wind component all the
 way down. Extra weight does not change glide ratio or still-air range, it
-only raises glide speed and sink rate.</p>
+only raises glide speed and sink rate. Banked turn load factor, turn stall
+speed, turn speed at a 1.3 stall margin, turn radius, turn rate and time for
+a 180 degree turn are educational estimates for a level turn at sea level
+with fixed CLmax and no power limit, so a real steep turn also needs
+throttle to hold height.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>
@@ -31,6 +35,7 @@ only raises glide speed and sink rate.</p>
 <label>Elevator trim deg <input name=elevator_trim_deg type=number step=1 value=0></label>
 <label>Throttle 0 to 1 <input name=throttle type=number step=0.05 value=0.85></label>
 <label>Glide start altitude m <input name=glide_altitude_m type=number step=10 value=100 min=0></label>
+<label>Bank angle deg, 0 to 75 <input name=bank_angle_deg type=number step=5 value=30 min=0 max=75></label>
 <label>Left motor running <input name=left_running type=checkbox checked></label>
 <label>Right motor running <input name=right_running type=checkbox checked></label>
 <button>Analyse</button></form><pre id=out></pre>

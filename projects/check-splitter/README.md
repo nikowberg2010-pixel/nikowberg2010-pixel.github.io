@@ -24,6 +24,10 @@ Features:
 - Tip before or after tax check: the tip charged here is figured on
   the pre tax amount, and the app shows what the same percent on the
   post tax total would add, split per person in exact cents.
+- Tip ladder: the standard 15, 18, 20 and 25 percent tips priced out
+  per person and for the whole check, with the change from the tip
+  currently chosen. The card surcharge is figured again on each
+  rung, and every rung reconciles in exact cents.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -39,9 +43,16 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.6.0
+Version: 1.7.0
 
 Changelog:
+- 2026-12-23 (1.7.0): Added a tip ladder. The standard 15, 18, 20 and
+  25 percent tips are priced on the pre tax amount, per person and
+  for the whole check, with each person's change from what they owe
+  at the chosen tip. Ladder tips are the plain percent amounts before
+  any round up, the card surcharge is figured again on each rung
+  total, and every rung reconciles in exact cents. It shows in the
+  results and the CSV export, and it never changes what anyone owes.
 - 2026-12-23 (1.6.0): Added a tip before or after tax check. The tip
   charged is figured on the pre tax amount (items minus discount), and
   the same percent on the post tax total is shown beside it, with the
@@ -75,3 +86,4 @@ Dec 23 update: receipt sanity check flags a printed receipt total that does not 
 Dec 23 update: optional card surcharge percent, split proportionally in exact cents so the total still reconciles.
 Dec 23 update: tip fairness check comparing each proportional tip share with an even tip split, naming the largest tip payer.
 Dec 23 update: tip before or after tax check showing the tip on tax difference per person in exact cents.
+Dec 23 update: tip ladder pricing the standard 15, 18, 20 and 25 percent tips per person in exact cents, with the card surcharge figured again on each rung.

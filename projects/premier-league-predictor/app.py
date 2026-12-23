@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=8
+VERSION=9
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -142,6 +142,53 @@ def goal_timing(xg_h,xg_a):
   "no_goal_pct":round(100-pct(first_home)-pct(first_away),1),
   "expected_first_goal_minute":round(mean_first),
   "label":f"First goal: home {pct(first_home)} percent, away {pct(first_away)} percent, no goal {round(100-pct(first_home)-pct(first_away),1)} percent. Goalless first half {pct(goalless_half)} percent. When a goal comes, the model puts the first one around minute {round(mean_first)} on average, assuming a constant scoring rate."}
+def half_time_full_time(xg_h,xg_a):
+ """Half time state and how it turns into the full time result.
+
+ Splits each side expected goals evenly between the halves and
+ treats the halves as independent Poisson counts, then walks every
+ first half score into every second half score. That gives the
+ chance each side leads at half time, the nine half time to full
+ time paths (home lead to home win, draw to away win, and so on),
+ how often a side trailing at half time still wins, and how often
+ a half time lead fails to become a win. Real matches score more
+ late than early and a leading side often sits back, so equal
+ independent halves are a stated simplification on top of the same
+ hand picked model. No Dixon-Coles or logistic blend here, so the
+ full time split inside this readout can differ slightly from the
+ headline percentages. Not betting advice.
+ """
+ if not (math.isfinite(xg_h) and math.isfinite(xg_a)) or xg_h<0 or xg_a<0:
+  raise ValueError('Expected goals must be finite and at or above zero.')
+ def half_matrix():
+  m=[[poisson(i,xg_h/2)*poisson(j,xg_a/2) for j in range(7)] for i in range(7)]
+  total=sum(sum(r) for r in m)
+  return [[v/total for v in r] for r in m]
+ half=half_matrix()
+ names=('home','draw','away')
+ state=lambda i,j: 0 if i>j else 1 if i==j else 2
+ combos={f"{a}_{b}":0.0 for a in names for b in names}
+ ht=[0.0,0.0,0.0]
+ for i in range(7):
+  for j in range(7):
+   ht[state(i,j)]+=half[i][j]
+   for k in range(7):
+    for l in range(7):
+     combos[f"{names[state(i,j)]}_{names[state(i+k,j+l)]}"]+=half[i][j]*half[k][l]
+ pct=lambda v: round(v*100,1)
+ best=max(((half[i][j],i,j) for i in range(7) for j in range(7)))
+ comeback=combos['home_away']+combos['away_home']
+ lead_lost=(combos['home_draw']+combos['home_away']
+            +combos['away_draw']+combos['away_home'])
+ return {"half_time_home_lead_pct":pct(ht[0]),
+  "half_time_draw_pct":pct(ht[1]),
+  "half_time_away_lead_pct":round(100-pct(ht[0])-pct(ht[1]),1),
+  "most_likely_half_time_score":f"{best[1]}-{best[2]}",
+  "most_likely_half_time_score_pct":pct(best[0]),
+  "paths_pct":{k:pct(v) for k,v in combos.items()},
+  "comeback_win_pct":pct(comeback),
+  "half_time_lead_not_won_pct":pct(lead_lost),
+  "label":f"Half time: home lead {pct(ht[0])} percent, level {pct(ht[1])} percent, away lead {round(100-pct(ht[0])-pct(ht[1]),1)} percent, most likely {best[1]}-{best[2]}. A side trailing at half time still wins {pct(comeback)} percent of the time in this model, and a half time lead fails to become a win {pct(lead_lost)} percent of the time, assuming equal independent halves."}
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -177,7 +224,8 @@ def predict(home,away):
  return {"home":home,"away":away,"home_win_pct":round(ph*100,1),"draw_pct":round(pd*100,1),"away_win_pct":round(100-round(ph*100,1)-round(pd*100,1),1),
  "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
  "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),
- "home_advantage":home_advantage_sensitivity(home,away),"goal_timing":goal_timing(xg_h,xg_a),"home_features":h,"away_features":a,
+ "home_advantage":home_advantage_sensitivity(home,away),"goal_timing":goal_timing(xg_h,xg_a),
+ "half_time_full_time":half_time_full_time(xg_h,xg_a),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -223,6 +271,7 @@ def home():
   <div class=xg>Double chance: home or draw {p['markets']['double_chance_home_or_draw_pct']}%, away or draw {p['markets']['double_chance_away_or_draw_pct']}%, home or away {p['markets']['double_chance_home_or_away_pct']}% (scoreline matrix)</div>
   <div class=xg>Home advantage check: {p['home_advantage']['label']}</div>
   <div class=xg>Goal timing: {p['goal_timing']['label']}</div>
+  <div class=xg>Half time to full time: {p['half_time_full_time']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

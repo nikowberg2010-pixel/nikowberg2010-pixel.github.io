@@ -214,3 +214,50 @@ def test_sleep_efficiency_inconsistent_and_too_few():
     assert low['efficiency_percent']==80.0
     assert low['verdict'].startswith('Below')
     assert analyze_log([])['sleep_efficiency']['efficiency_percent'] is None
+
+def test_sleep_timing_drift_later_and_steady():
+    from app import analyze_log
+    # Bed and wake both slide 10 minutes later each night for a week,
+    # so the midpoint drifts exactly 10 minutes a day, 60 over the span.
+    rows=[]
+    for i in range(7):
+        bed=22*60+30+10*i; wake=6*60+30+10*i
+        rows.append({'date':f'2026-12-{14+i:02d}','hours':8,
+                     'bedtime':f'{bed//60%24:02d}:{bed%60:02d}',
+                     'wake_time':f'{wake//60:02d}:{wake%60:02d}'})
+    drift=analyze_log(rows)['sleep_timing_drift']
+    assert drift['drift_minutes_per_day']==10.0
+    assert drift['span_days']==6 and drift['total_shift_minutes']==60
+    assert drift['latest_midpoint']=='3:30 AM'
+    assert drift['projected_midpoint_in_7_days']=='4:40 AM'
+    assert drift['verdict']=='Drifting later'
+    assert 'not a medical measure' in drift['note']
+    steady=analyze_log([{'date':f'2026-12-{14+i:02d}','hours':8,
+                         'bedtime':'23:00','wake_time':'07:00'}
+                        for i in range(5)])['sleep_timing_drift']
+    assert steady['drift_minutes_per_day']==0.0
+    assert steady['verdict']=='Holding steady'
+    assert steady['projected_midpoint_in_7_days']=='3:00 AM'
+
+def test_sleep_timing_drift_midnight_and_too_few():
+    from app import analyze_log
+    # Midpoints cross midnight (11:50 PM to 12:20 AM). Unwrapping must
+    # read that as 10 minutes later a day, not a jump of almost a day.
+    rows=[{'date':f'2026-12-{14+i:02d}','hours':4,'bedtime':b,'wake_time':w}
+          for i,(b,w) in enumerate([('21:50','01:50'),('22:00','02:00'),
+                                    ('22:10','02:10'),('22:20','02:20')])]
+    drift=analyze_log(rows)['sleep_timing_drift']
+    assert drift['drift_minutes_per_day']==10.0
+    assert drift['latest_midpoint']=='12:20 AM'
+    assert drift['projected_midpoint_in_7_days']=='1:30 AM'
+    # Earlier drift gets the earlier verdict, and too few timed nights
+    # (including untimed rows) gives no verdict at all.
+    earlier=analyze_log([{'date':f'2026-12-{14+i:02d}','hours':8,
+                          'bedtime':f'23:{30-10*i:02d}','wake_time':f'07:{30-10*i:02d}'}
+                         for i in range(4)])['sleep_timing_drift']
+    assert earlier['drift_minutes_per_day']==-10.0
+    assert earlier['verdict']=='Drifting earlier'
+    few=analyze_log(rows[:3]+[{'date':'2026-12-20','hours':8}])['sleep_timing_drift']
+    assert few['timed_nights']==3 and few['nights_without_times']==1
+    assert few['drift_minutes_per_day'] is None and few['verdict'] is None
+    assert analyze_log([])['sleep_timing_drift']['verdict'] is None

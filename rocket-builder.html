@@ -6,7 +6,10 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (peak g at burnout): flight computer now shows
+<!-- Changelog 2026-12-23 (aerodynamic heating): flight computer now
+     estimates peak nose stagnation temperature during the ascent and
+     warns when it gets hot enough to matter for the airframe skin.
+     Changelog 2026-12-23 (peak g at burnout): flight computer now shows
      peak g at burnout, because the same thrust pushes a much lighter
      rocket once the fuel is gone, so the hardest push comes at the end
      of the burn, not at liftoff. Burn time was already displayed.
@@ -383,6 +386,7 @@
           <div class="bigNum"><small>EST. LANDING</small><b id="stLanding">0 m/s</b></div>
           <div class="bigNum"><small>EST. MAX-Q</small><b id="stMaxQ">0 kPa</b></div>
           <div class="bigNum"><small>EST. PEAK MACH</small><b id="stPeakMach">0</b></div>
+          <div class="bigNum"><small>EST. PEAK NOSE HEAT</small><b id="stPeakHeat">0 °C</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -530,15 +534,33 @@ function derive(c){
           propellantVerdict:propellantFractionVerdict(propellantFraction),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
+function ambientTempK(altM){
+  /* Simple standard atmosphere approximation: temperature drops 6.5
+     degrees per km up to 11 km, then holds near minus 56 Celsius.
+     Above that the real value creeps back up slowly, which this
+     ignores, so very high altitude numbers are slight estimates. */
+  return 288.15 - 0.0065 * Math.min(Math.max(altM, 0), 11000);
+}
 function speedOfSound(altM){
   /* Speed of sound falls as air gets colder with altitude, so the
-     same speed is a higher Mach number up high. Simple standard
-     atmosphere approximation: temperature drops 6.5 degrees per km
-     up to 11 km, then holds near minus 56 Celsius. Above that the
-     real value creeps back up slowly, which this ignores, so peak
-     Mach at very high altitude is a slight overestimate. */
-  var tempK = 288.15 - 0.0065 * Math.min(Math.max(altM, 0), 11000);
-  return 20.05 * Math.sqrt(tempK);
+     same speed is a higher Mach number up high. */
+  return 20.05 * Math.sqrt(ambientTempK(altM));
+}
+function stagnationTempC(mach, altM){
+  /* Aerodynamic heating at the nose tip, where air piles up and
+     stops relative to the rocket. Stagnation temperature is ambient
+     temperature times (1 + 0.2 * Mach squared), so it climbs fast
+     once supersonic even though the air up high is freezing. This is
+     an upper bound for the hottest point, not the whole skin, and a
+     brief peak heats the structure less than the air temperature
+     alone suggests. */
+  return ambientTempK(altM) * (1 + 0.2 * mach * mach) - 273.15;
+}
+function heatingVerdict(tempC){
+  if (tempC < 60) return "mild, the nose barely warms up";
+  if (tempC < 150) return "warm nose, fine for a short flight";
+  if (tempC < 300) return "hot nose, skin and paint will feel it";
+  return "extreme nose heating, real rockets need heat resistant skin here";
 }
 function estimateFlight(c){
   /* Straight line ascent estimate. Also tracks max-Q, the peak dynamic
@@ -555,6 +577,14 @@ function estimateFlight(c){
      speed of sound drops with altitude, a rocket can go supersonic
      up high at a speed that would be subsonic on the pad. */
   var peakMach=0, peakMachAlt=0, machOneAlt=null;
+  /* Peak nose heating can hit before peak Mach, because lower air is
+     warmer even at a slightly lower Mach number, so track it on its
+     own instead of reading it off the peak Mach point. Only supersonic
+     flight counts, because below Mach 1 the stagnation temperature is
+     barely above the air around the rocket and the warmest reading
+     would just be the launch pad on a mild day. Null means the build
+     never goes supersonic in the estimate. */
+  var peakHeatC=null, peakHeatAlt=null;
   var gravityLoss=0, dragLoss=0;
   /* Burnout state: speed and altitude when the fuel runs out. After
      that the rocket only coasts, so burnout speed is what the engine
@@ -587,6 +617,10 @@ function estimateFlight(c){
       var mach = v / speedOfSound(y);
       if (mach > peakMach){ peakMach = mach; peakMachAlt = y; }
       if (machOneAlt === null && mach >= 1) machOneAlt = y;
+      if (mach >= 1){
+        var heatC = stagnationTempC(mach, y);
+        if (peakHeatC === null || heatC > peakHeatC){ peakHeatC = heatC; peakHeatAlt = y; }
+      }
     }
     if (v < 0 && fuel <= 0) break;
     if (y < 0) break;
@@ -596,6 +630,8 @@ function estimateFlight(c){
           burnoutTwr:d.burnoutTwr, peakG:d.peakG, peakGVerdict:d.peakGVerdict,
           burnTime:d.burnTime,
           peakMach:peakMach, peakMachAlt:peakMachAlt, machOneAlt:machOneAlt,
+          peakHeatC:peakHeatC, peakHeatAlt:peakHeatAlt,
+          heatingVerdict:peakHeatC === null ? null : heatingVerdict(peakHeatC),
           burnoutSpeed:burnoutSpeed, burnoutAlt:burnoutAlt,
           burnoutTime:burnoutTime,
           coastGain:burnoutAlt === null ? null : Math.max(0, maxY - burnoutAlt),
@@ -684,6 +720,13 @@ function refreshStats(){
   document.getElementById("stMaxQ").textContent = (flightEst.maxQ/1000).toFixed(0) + " kPa";
   document.getElementById("stPeakMach").textContent =
     flightEst.peakMach > 0 ? flightEst.peakMach.toFixed(2) : "no liftoff";
+  document.getElementById("stPeakHeat").textContent =
+    flightEst.peakHeatC === null ? (flightEst.peakMach > 0 ? "subsonic" : "no liftoff") : Math.round(flightEst.peakHeatC) + " °C";
+  if (flightEst.peakHeatC !== null){
+    document.getElementById("nDrag").textContent += " Peak supersonic nose heating estimate is about " +
+      Math.round(flightEst.peakHeatC) + " °C at " + fmtAlt(flightEst.peakHeatAlt) +
+      ", " + flightEst.heatingVerdict + ". That is the hottest point where air piles up on the nose, an upper bound, not the whole skin.";
+  }
   if (flightEst.machOneAlt !== null){
     document.getElementById("nDrag").textContent += " Flight computer predicts it crosses Mach 1 near " +
       fmtAlt(flightEst.machOneAlt) + " and peaks near Mach " + flightEst.peakMach.toFixed(2) +
@@ -715,6 +758,7 @@ function refreshStats(){
   else if (flightEst.maxQ > 60000) w.push({cls:"", txt:"<b>High max-Q:</b> peak air pressure near " + Math.round(flightEst.maxQ/1000) + " kPa at " + fmtAlt(flightEst.maxQAlt) + ". She should hold together, but the airframe will feel it."});
   if (d.peakG >= 5 && d.twr >= 1) w.push({cls:"", txt:"<b>Peak g at burnout:</b> " + d.peakG.toFixed(1) + " g right before the engine stops, " + d.peakGVerdict + ". A gentler engine or a heavier, sturdier build lowers it. Throttling down late in the burn is how real rockets cap it, and a solid motor cannot."});
   if (d.twr >= 1 && flightEst.peakMach >= 0.85 && flightEst.peakMach < 1.15) w.push({cls:"", txt:"<b>Transonic peak:</b> top speed sits near Mach 1, where drag rises sharply and buffeting shakes the airframe. A bit more thrust punches through it, a bit less stays comfortably subsonic."});
+  if (d.twr >= 1 && flightEst.peakHeatC !== null && flightEst.peakHeatC >= 300) w.push({cls:"", txt:"<b>Nose heating:</b> peak stagnation temperature near " + Math.round(flightEst.peakHeatC) + " °C at " + fmtAlt(flightEst.peakHeatAlt) + ". Supersonic air piles up on the nose and heats it fast, so real rockets use heat resistant skin there. A gentler engine or a draggier nose keeps the peak Mach and the heat down."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
   if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});

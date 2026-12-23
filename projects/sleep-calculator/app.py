@@ -290,6 +290,62 @@ def _sleep_efficiency(recent):
             'avg_awake_in_bed_minutes':awake_minutes,
             'verdict':verdict,'note':note}
 
+def _sleep_timing_drift(recent):
+    """Is the sleep midpoint sliding earlier or later night by night?
+
+    Averages hide direction: a week of bedtimes creeping 10 minutes
+    later each night can average out fine while the schedule is clearly
+    heading somewhere. This fits a least squares line to the sleep
+    midpoint of each timed night against its date, so the slope is the
+    drift in minutes per day, and projects that line 7 days past the
+    last logged night. Midpoints are unwrapped relative to the first
+    night, so a midpoint crossing midnight does not look like a jump
+    of almost a day. Needs at least 4 timed nights. A projection is
+    just the recent trend extended, not a prediction, and this is a
+    planning summary from your own log, not a medical measure.
+    """
+    points=[]; untimed=0
+    for r in recent:
+        if not r.get('bedtime') or not r.get('wake_time'):
+            untimed+=1; continue
+        midpoint,_hours=_midpoint_minutes(r['bedtime'],r['wake_time'])
+        points.append((datetime.strptime(r['date'],'%Y-%m-%d').date(),midpoint))
+    base={'timed_nights':len(points),'nights_without_times':untimed}
+    if len(points)<4:
+        return {**base,'drift_minutes_per_day':None,'span_days':0,
+                'total_shift_minutes':None,'latest_midpoint':None,
+                'projected_midpoint_in_7_days':None,'verdict':None,
+                'note':'Log bed and wake times for at least 4 nights to '
+                       'see whether your sleep timing is drifting.'}
+    first_day,first_mid=points[0]
+    xs=[(d-first_day).days for d,_m in points]
+    ys=[first_mid+((m-first_mid+720)%1440)-720 for _d,m in points]
+    span=xs[-1]-xs[0]
+    mx=sum(xs)/len(xs); my=sum(ys)/len(ys)
+    slope=sum((x-mx)*(y-my) for x,y in zip(xs,ys))/sum((x-mx)**2 for x in xs)
+    intercept=my-slope*mx
+    projected=intercept+slope*(xs[-1]+7)
+    if abs(slope)<2: verdict='Holding steady'
+    elif slope>0: verdict='Drifting later'
+    else: verdict='Drifting earlier'
+    if verdict=='Holding steady':
+        note=('Your sleep midpoint is not sliding in one direction, '
+              f'about {abs(round(slope,1))} minutes a day. Planning '
+              'summary only, not a medical measure.')
+    else:
+        direction='later' if slope>0 else 'earlier'
+        note=(f'Your sleep midpoint is drifting about '
+              f'{abs(round(slope,1))} minutes {direction} each day. If '
+              f'that trend kept up for another week it would sit near '
+              f'{_fmt_minutes(projected)}, which is the recent trend '
+              'extended, not a prediction. Planning summary only, not '
+              'a medical measure.')
+    return {**base,'drift_minutes_per_day':round(slope,1),'span_days':span,
+            'total_shift_minutes':round(slope*span),
+            'latest_midpoint':_fmt_minutes(points[-1][1]),
+            'projected_midpoint_in_7_days':_fmt_minutes(projected),
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -321,7 +377,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
                 'rested':_rested_summary([]),'weekday_weekend':_weekday_weekend([]),
                 'social_jetlag':_social_jetlag([]),'wake_regularity':_wake_regularity([]),
-                'sleep_efficiency':_sleep_efficiency([]),
+                'sleep_efficiency':_sleep_efficiency([]),'sleep_timing_drift':_sleep_timing_drift([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -341,6 +397,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'rested':_rested_summary(recent),'weekday_weekend':_weekday_weekend(recent),
       'social_jetlag':_social_jetlag(recent),'wake_regularity':_wake_regularity(recent),
       'sleep_efficiency':_sleep_efficiency(recent),
+      'sleep_timing_drift':_sleep_timing_drift(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -413,6 +470,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b>.</p><p class="muted">${a.social_jetlag.note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
  ${a.wake_regularity&&a.wake_regularity.stdev_minutes!==null?`<p>Wake time regularity: <b>${a.wake_regularity.verdict}</b>. Typical wake up <b>${a.wake_regularity.typical_wake_time}</b>, typical swing about <b>${Math.round(a.wake_regularity.stdev_minutes)} minutes</b>, earliest ${a.wake_regularity.earliest_wake_time} to latest ${a.wake_regularity.latest_wake_time} (${a.wake_regularity.spread_minutes} minute spread over ${a.wake_regularity.timed_nights} timed nights).</p><p class="muted">${a.wake_regularity.note}</p>`:`<p class="muted">${a.wake_regularity?a.wake_regularity.note:''}</p>`}
  ${a.sleep_efficiency&&a.sleep_efficiency.efficiency_percent!==null?`<p>Sleep efficiency: <b>${a.sleep_efficiency.efficiency_percent}%</b> of time in bed asleep (${a.sleep_efficiency.avg_hours_asleep} of ${a.sleep_efficiency.avg_time_in_bed_hours} hours, about ${a.sleep_efficiency.avg_awake_in_bed_minutes} minutes awake in bed a night over ${a.sleep_efficiency.timed_nights} timed nights). ${a.sleep_efficiency.verdict}.</p><p class="muted">${a.sleep_efficiency.note}</p>`:`<p class="muted">${a.sleep_efficiency?a.sleep_efficiency.note:''}</p>`}
+ ${a.sleep_timing_drift&&a.sleep_timing_drift.drift_minutes_per_day!==null?`<p>Sleep timing drift: <b>${a.sleep_timing_drift.verdict}</b>, about <b>${Math.abs(a.sleep_timing_drift.drift_minutes_per_day)} minutes a day</b> over ${a.sleep_timing_drift.span_days} days (latest midpoint ${a.sleep_timing_drift.latest_midpoint}, trend extended a week sits near ${a.sleep_timing_drift.projected_midpoint_in_7_days}).</p><p class="muted">${a.sleep_timing_drift.note}</p>`:`<p class="muted">${a.sleep_timing_drift?a.sleep_timing_drift.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

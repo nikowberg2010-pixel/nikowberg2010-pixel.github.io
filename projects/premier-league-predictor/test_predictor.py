@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 8
+    assert VERSION == 9
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -198,3 +198,42 @@ def test_goal_timing_first_goal_split():
     zero = goal_timing(0.0, 0.0)
     assert zero['no_goal_pct'] == 100.0
     assert zero['expected_first_goal_minute'] is None
+
+
+def test_half_time_full_time_paths():
+    from app import half_time_full_time
+    # Equal rates: half time leads split evenly, paths mirror.
+    even = half_time_full_time(1.0, 1.0)
+    assert even['half_time_home_lead_pct'] == even['half_time_away_lead_pct']
+    assert round(even['half_time_home_lead_pct'] + even['half_time_draw_pct']
+                 + even['half_time_away_lead_pct'], 1) == 100.0
+    paths = even['paths_pct']
+    assert len(paths) == 9
+    assert abs(sum(paths.values()) - 100.0) <= 0.5
+    assert paths['home_home'] == paths['away_away']
+    assert paths['home_away'] == paths['away_home']
+    # Comeback wins are exactly the two trailing to winning paths,
+    # and a lead not won adds the two lead to draw paths on top.
+    assert abs(even['comeback_win_pct']
+               - (paths['home_away'] + paths['away_home'])) <= 0.1
+    assert even['half_time_lead_not_won_pct'] > even['comeback_win_pct']
+    # Half time rows of the path table rebuild the half time split.
+    assert abs(paths['home_home'] + paths['home_draw'] + paths['home_away']
+               - even['half_time_home_lead_pct']) <= 0.2
+    # Strong home side: usually ahead at half time, most likely 1-0,
+    # and home lead to home win is the single biggest path.
+    r = predict('Arsenal', 'Manchester United')['half_time_full_time']
+    assert r['half_time_home_lead_pct'] > r['half_time_away_lead_pct']
+    assert r['most_likely_half_time_score'] == '1-0'
+    assert max(r['paths_pct'], key=r['paths_pct'].get) == 'home_home'
+    assert 0 < r['comeback_win_pct'] < r['half_time_lead_not_won_pct']
+    assert 'equal independent halves' in r['label']
+    # Zero rates stay safe: 0-0 at half time and full time for sure.
+    zero = half_time_full_time(0.0, 0.0)
+    assert zero['half_time_draw_pct'] == 100.0
+    assert zero['paths_pct']['draw_draw'] == 100.0
+    assert zero['comeback_win_pct'] == 0.0
+    with pytest.raises(ValueError):
+        half_time_full_time(-1.0, 1.0)
+    with pytest.raises(ValueError):
+        half_time_full_time(float('nan'), 1.0)

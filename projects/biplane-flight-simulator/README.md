@@ -8,8 +8,9 @@ trim, and throttle.
 Outputs weight build-up, thrust to weight, wing loading, stall speed,
 liftoff speed, takeoff roll, climb rate, climb gradient and obstacle
 clearance, engine-out best glide speed, glide ratio, sink rate and range
-from a chosen start altitude, CG stability verdict, motor-out yaw
-warning, and wind warnings.
+from a chosen start altitude, banked turn load factor, turn stall speed,
+radius and rate at a chosen bank angle, CG stability verdict, motor-out
+yaw warning, and wind warnings.
 
 Run on Windows: double click run_windows.bat, open http://127.0.0.1:5012
 Tests: python -m pytest test_biplane.py
@@ -22,3 +23,5 @@ Changelog:
 Dec 23 update: climb gradient and obstacle clearance estimate. Climb rate alone does not say whether trees at the end of the field are a problem, so the analysis now also reports climb gradient over the ground at 1.3 x stall climb speed, the climb angle, an estimated distance from brake release to clear a 15 m obstacle, and a verdict with a warning under 5 percent. The default setup climbs at about 54.8 percent, roughly 28.7 degrees, and clears 15 m in about 33.0 m including the takeoff roll, which is very steep and typical of a light model with strong twin motors. Estimate only: it ignores the rotation and acceleration transition after liftoff, so real clearance will be a bit worse. Headwind steepens the ground gradient without changing climb rate, and a setup that cannot climb reports no gradient instead of a fake number.
 
 Later Dec 23 update: engine-out best glide estimate. If both motors quit, the analysis now reports best glide speed, maximum glide ratio, sink rate, time aloft, and still-air and wind-adjusted ground range from a glide start altitude input (default 100 m), derived from the fixed drag polar where parasite and induced drag are equal. The default setup glides best at about 38.3 km/h with a 7.14 to 1 ratio and 1.47 m/s sink, reaching about 714.5 m in still air in about 67.9 s, or about 578.8 m over the ground into the default 2 m/s headwind. Extra payload does not change the ratio or still-air range, it only raises glide speed and sink rate so it arrives sooner, which the verdict states. Estimate only: no stopped propeller drag, no turns, and ground range holds the current heading and wind component all the way down, going negative with a warning if the headwind beats glide horizontal speed.
+
+Later Dec 23 update: banked turn estimate. A bank angle input (default 30 degrees, capped at 75) now reports load factor, turn stall speed, turn speed keeping a 1.3 stall margin, turn radius, turn rate, and time for a 180 degree turn, with a warning at 45 degrees and steeper. In a level turn the wing must lift weight divided by cos(bank), so stall speed rises with the square root of load factor, which is the trap in a steep low turn to final flown at a comfortable straight flight speed. The default setup at 30 degrees pulls 1.15 g, stall speed rises from 31.6 to 34.0 km/h, and flying 44.2 km/h gives a 26.6 m radius turn at 26.4 degrees per second, about 6.8 s for 180 degrees. At 60 degrees it pulls 2.00 g and stall speed jumps to 44.7 km/h. Estimate only: level turn, sea level air, fixed CLmax, no power limit, so a real steep turn also needs throttle to hold height.

@@ -342,10 +342,103 @@ function cleanStreak(reps) {
     breakThreshold: 70, verdict: verdict, label: label };
 }
 
+// Fault profile across a set (v10). Per rep feedback says what went
+// wrong once, this says what keeps going wrong: every rep is checked
+// against the same fault cutoffs the feedback cues use, and the
+// faults are counted across the set so the main limiter is named
+// with a count, for example shallow depth on 4 of 6 reps. A fault
+// is only called dominant when it flags on at least 2 reps, at
+// least 30 percent of the set, and strictly more reps than any
+// other fault, so a tie reads as spread instead of a fake winner.
+// One rep can carry several faults, so fault shares can add past
+// 100 percent. Depth, back, and lean faults need the exercise,
+// taken from the argument or the first rep that records one. When
+// the exercise is unknown those three are not judged at all rather
+// than guessed, because a push-up torso lean and a squat torso
+// lean mean opposite things. The cutoffs are a plain heuristic on
+// 2D video angles, not a CFA judge and not medical advice.
+function faultProfile(reps, exercise) {
+  reps = reps || [];
+  if (exercise !== "pushup" && exercise !== "squat") {
+    exercise = null;
+    for (var i = 0; i < reps.length; i++) {
+      if (reps[i].exercise === "pushup" || reps[i].exercise === "squat") {
+        exercise = reps[i].exercise; break;
+      }
+    }
+  }
+  var defs = [];
+  if (exercise)
+    defs.push({ key: "shallow-depth", label: "shallow depth",
+      test: function (r) { return typeof r.depthAngle === "number" &&
+        r.depthAngle > THRESH[exercise].down + 8; } });
+  if (exercise === "pushup")
+    defs.push({ key: "back-deviation", label: "back not straight",
+      test: function (r) { return typeof r.backDeviation === "number" &&
+        r.backDeviation > 18; } });
+  if (exercise === "squat")
+    defs.push({ key: "torso-lean", label: "torso leaning too far forward",
+      test: function (r) { return typeof r.torsoLean === "number" &&
+        r.torsoLean > 50; } });
+  defs.push({ key: "asymmetry", label: "one side bending more",
+    test: function (r) { return typeof r.symmetry === "number" &&
+      r.symmetry > 20; } });
+  defs.push({ key: "fast-tempo", label: "tempo too fast",
+    test: function (r) { return typeof r.tempoSec === "number" &&
+      r.tempoSec > 0 && r.tempoSec < 0.9; } });
+  defs.push({ key: "dropped-descent", label: "dropping into the bottom",
+    test: function (r) { return typeof r.descentSec === "number" &&
+      r.descentSec > 0 && r.descentSec < 0.35; } });
+  if (!reps.length)
+    return { exercise: exercise, reps: 0, faults: [],
+      repsWithAnyFault: 0, faultFreeReps: 0, dominantFault: null,
+      verdict: "no-reps",
+      label: "No reps yet, so no fault profile to judge",
+      note: "One rep can carry several faults, so fault shares " +
+        "can add past 100 percent." };
+  var counts = defs.map(function () { return 0; });
+  var withFault = 0;
+  reps.forEach(function (r) {
+    var flagged = false;
+    defs.forEach(function (d, j) {
+      if (d.test(r)) { counts[j]++; flagged = true; }
+    });
+    if (flagged) withFault++;
+  });
+  var faults = defs.map(function (d, j) {
+    return { key: d.key, label: d.label, count: counts[j],
+      sharePct: Math.round(counts[j] / reps.length * 100), order: j };
+  }).sort(function (a, b) { return b.count - a.count || a.order - b.order; })
+    .map(function (f) { delete f.order; return f; });
+  var top = faults[0], second = faults[1];
+  var dominant = top && top.count >= 2 && top.sharePct >= 30 &&
+    (!second || top.count > second.count) ? top : null;
+  var verdict = withFault === 0 ? "no-faults"
+    : dominant ? "dominant-fault" : "spread";
+  var unknownNote = exercise ? "" :
+    " Exercise was not supplied, so depth, back, and lean were not judged.";
+  var label = verdict === "no-faults"
+    ? "No form fault flagged, all " + reps.length +
+      " reps clear of every checked fault." + unknownNote
+    : verdict === "dominant-fault"
+      ? "Main limiter is " + dominant.label + ", flagged on " +
+        dominant.count + " of " + reps.length + " reps (" +
+        dominant.sharePct + " percent), fix that before adding reps." +
+        unknownNote
+      : "Faults are spread across the set, " + withFault + " of " +
+        reps.length + " reps flagged and no single fault dominates, " +
+        "clean up the whole rep." + unknownNote;
+  return { exercise: exercise, reps: reps.length, faults: faults,
+    repsWithAnyFault: withFault, faultFreeReps: reps.length - withFault,
+    dominantFault: dominant, verdict: verdict, label: label,
+    note: "One rep can carry several faults, so fault shares " +
+      "can add past 100 percent." };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
-function summarizeSet(reps, partials) {
+function summarizeSet(reps, partials, exercise) {
   reps = reps || [];
   if (!reps.length) return { reps: 0, partials: partials || 0, avgScore: null,
     bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null,
@@ -354,7 +447,7 @@ function summarizeSet(reps, partials) {
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" },
     depthTrend: depthTrend([]), tempoTrend: tempoTrend([]),
-    cleanStreak: cleanStreak([]),
+    cleanStreak: cleanStreak([]), faultProfile: faultProfile([], exercise),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -413,7 +506,7 @@ function summarizeSet(reps, partials) {
     avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
     depthTrend: depthTrend(reps), tempoTrend: tempoTrend(reps),
-    cleanStreak: cleanStreak(reps),
+    cleanStreak: cleanStreak(reps), faultProfile: faultProfile(reps, exercise),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -586,10 +679,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
             tempoTrend: tempoTrend, cleanStreak: cleanStreak,
+            faultProfile: faultProfile,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 9 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 10 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);
