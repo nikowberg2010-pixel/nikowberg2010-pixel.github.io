@@ -19,3 +19,38 @@ def test_empty_track_and_no_ball_possession_do_not_crash():
     result=build_result({"fps":30,"frames":30,"duration":1,"width":960,"height":540},
                         tracks,[{"t":0,"players":[],"ball":None}])
     assert [t["possession_est_pct"] for t in result["teams"]]==[50.0,50.0]
+
+from app import library_summary, pass_metrics
+
+def _event(sender, receiver, x0=10, x1=30):
+    return {"t_start": 1.0, "t_end": 2.0, "from": sender, "to": receiver,
+            "path": [{"t": 1.0, "ball": [x0, 10]}, {"t": 2.0, "ball": [x1, 10]}]}
+
+def test_pass_completion_needs_same_team():
+    m = pass_metrics([_event(1, 2), _event(1, 3), _event(1, 9)], {1: 0, 2: 0, 3: 1})
+    assert m["attempted"] == 3 and m["completed"] == 1 and m["intercepted"] == 1
+    assert m["unknown_outcome"] == 1 and m["completion_pct"] == 50.0
+    assert m["events"][0]["length_m"] == 20.0 and m["events"][0]["forward_m"] == 20.0
+    assert m["teams"][0]["attempted"] == 3 and m["teams"][1]["received"] == 1
+    assert pass_metrics([], {})["completion_pct"] is None
+
+def test_build_result_carries_pass_metrics():
+    tracks = [{"id": 1, "team": 0, "points": [{"t": 0, "pos": [10, 10]}], "colours": []},
+              {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
+    result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
+                          tracks, _frames([1, 1, 1, None, 2, 2, 2]))
+    assert result["version"] == 13
+    assert result["pass_metrics"]["completed"] == 1
+    assert result["pass_metrics"]["completion_pct"] == 100.0
+
+def test_library_summary_trend_needs_two_games():
+    def game(created, dist, comp):
+        return {"id": str(created), "created": created, "source": "clip",
+                "players": [{"distance_m": dist, "top_speed_kmh": 20.0}],
+                "teams": [{"possession_est_pct": 55.0}],
+                "pass_metrics": {"attempted": 4, "completion_pct": comp}}
+    assert library_summary([game(1, 100, 50.0)])["trend_first_to_latest"] is None
+    lib = library_summary([game(2, 160, 75.0), game(1, 100, 50.0)])
+    assert [g["created"] for g in lib["games"]] == [1, 2]
+    assert lib["trend_first_to_latest"]["pass_completion_pct_change"] == 25.0
+    assert lib["trend_first_to_latest"]["total_distance_m_change"] == 60.0

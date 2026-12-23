@@ -38,3 +38,14 @@ Capital letters only, one word at a time, and letters still need a small gap or 
 ## Portfolio snippet
 
 `python3 build_snippet.py` regenerates `index.html` and the self contained portfolio card at `../air-writing-snippet.html` from `static/airwriting.js` and `static/ui.js`, so the local app and the portfolio demo never drift apart.
+
+## Version 3, 2026-12-23
+
+Tracking refinement: a medium one frame fingertip spike (landmark
+glitch) is now held for one frame instead of drawing a spike line out
+and back. If the next frame returns near the stroke the spike is
+discarded and counted in spikesRejected. If it confirms near the held
+point, both points are drawn, so a genuine fast flick is kept one
+frame late. Threshold is max(95 px, 11 percent of stage width), above
+the roughly 55 px per frame fast strokes in the tracking bench.
+Synthetic tests and benches only, no real webcam accuracy claim.

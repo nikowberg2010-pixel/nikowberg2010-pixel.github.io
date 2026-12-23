@@ -3,6 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
+VERSION=2
 # pos, played, W,D,L, GF, GA, points after Matchweek 15
 TEAMS={
 "Arsenal":(1,15,10,4,1,25,12,34),"Manchester City":(2,15,8,4,3,30,20,28),"Brighton":(3,15,8,3,4,28,11,27),
@@ -15,13 +16,37 @@ TEAMS={
 ALIASES={"Newcastle":"Newcastle United","Leeds":"Leeds United","Brighton and Hove Albion":"Brighton","AFC Bournemouth":"Bournemouth","Spurs":"Tottenham Hotspur","Man City":"Manchester City","Man Utd":"Manchester United","Nott'm Forest":"Nottingham Forest"}
 FIXTURES=[("2026-12-19T12:30:00Z","Brentford","Newcastle United"),("2026-12-19T15:00:00Z","Bournemouth","Coventry City"),("2026-12-19T15:00:00Z","Leeds United","Fulham"),("2026-12-19T15:00:00Z","Manchester City","Hull City"),("2026-12-19T17:30:00Z","Liverpool","Tottenham Hotspur"),("2026-12-20T14:00:00Z","Brighton","Ipswich Town"),("2026-12-20T14:00:00Z","Nottingham Forest","Everton"),("2026-12-20T14:00:00Z","Sunderland","Crystal Palace"),("2026-12-20T16:30:00Z","Arsenal","Manchester United"),("2026-12-21T20:00:00Z","Chelsea","Aston Villa")]
 LEAGUE_AVG=sum(v[5] for v in TEAMS.values())/sum(v[1] for v in TEAMS.values())
-def canon(n): return ALIASES.get(n,n)
+_LOOKUP={k.lower():k for k in TEAMS}
+_LOOKUP.update({k.lower():v for k,v in ALIASES.items()})
+def canon(n):
+ # Case and spacing tolerant lookup, so " man city " and "MAN CITY" work.
+ if not isinstance(n,str): return n
+ return _LOOKUP.get(" ".join(n.strip().lower().split()),n.strip())
 def features(name):
  pos,p,w,d,l,gf,ga,pts=TEAMS[name]
  elo=1500+(pts/p-1.35)*180+(gf-ga)/p*55
  return {"team":name,"position":pos,"played":p,"wins":w,"draws":d,"losses":l,"goals_for":gf,"goals_against":ga,"points":pts,
  "elo":round(elo),"attack":round((gf/p)/LEAGUE_AVG,3),"defence_weakness":round((ga/p)/LEAGUE_AVG,3),"form_points_per_game":round(pts/p,2)}
 def poisson(k,lam): return math.exp(-lam)*lam**k/math.factorial(k)
+def goal_markets(matrix):
+ """Derived markets from the normalized scoreline matrix.
+
+ These come straight from the Poisson matrix, before the logistic
+ blend applied to win draw loss, so they stay internally consistent
+ with the top scorelines. Expected points use the matrix win and
+ draw probabilities: 3 for a win, 1 for a draw.
+ """
+ n=len(matrix)
+ btts=sum(matrix[i][j] for i in range(1,n) for j in range(1,n))
+ over25=sum(matrix[i][j] for i in range(n) for j in range(n) if i+j>=3)
+ home_cs=sum(matrix[i][0] for i in range(n)); away_cs=sum(matrix[0][j] for j in range(n))
+ ph=sum(matrix[i][j] for i in range(n) for j in range(n) if i>j)
+ pd=sum(matrix[i][i] for i in range(n)); pa=max(0.0,1-ph-pd)
+ pct=lambda v: round(v*100,1)
+ return {"both_teams_to_score_pct":pct(btts),"over_2_5_goals_pct":pct(over25),
+  "under_2_5_goals_pct":round(100-pct(over25),1),
+  "home_clean_sheet_pct":pct(home_cs),"away_clean_sheet_pct":pct(away_cs),
+  "home_expected_points":round(3*ph+pd,2),"away_expected_points":round(3*pa+pd,2)}
 def predict(home,away):
  home,away=canon(home),canon(away)
  if home==away: raise ValueError('A team cannot play itself.')
@@ -45,7 +70,7 @@ def predict(home,away):
  conf="High" if max(ph,pd,pa)>.62 else "Medium" if max(ph,pd,pa)>.48 else "Low"
  return {"home":home,"away":away,"home_win_pct":round(ph*100,1),"draw_pct":round(pd*100,1),"away_win_pct":round(100-round(ph*100,1)-round(pd*100,1),1),
  "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
- "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"home_features":h,"away_features":a,
+ "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -86,6 +111,7 @@ def home():
   rows+=f"""<article><div class=meta>{p['kickoff_utc'][:10]} {p['kickoff_utc'][11:16]} UTC, confidence {p['confidence']}</div>
   <h2>{p['home']} <span>vs</span> {p['away']}</h2><div class=score>Predicted score {p['most_likely_score']} ({p['most_likely_score_pct']}%)</div>
   <div class=xg>xG {p['home_xg']:.2f} to {p['away_xg']:.2f}</div>
+  <div class=xg>Both teams to score {p['markets']['both_teams_to_score_pct']}%, over 2.5 goals {p['markets']['over_2_5_goals_pct']}%, expected points {p['markets']['home_expected_points']:.2f} to {p['markets']['away_expected_points']:.2f}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

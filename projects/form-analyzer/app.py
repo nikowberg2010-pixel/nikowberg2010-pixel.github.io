@@ -18,7 +18,7 @@ def home():
 
 @app.route("/health")
 def health():
-    return {"ok": True, "project": "form-analyzer", "version": 2,
+    return {"ok": True, "project": "form-analyzer", "version": 3,
             "exercises": ["pushup", "squat"], "port": 5010}
 
 

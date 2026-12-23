@@ -13,3 +13,30 @@ def test_meals_and_cut_target():
         plan({**base,'meals':0})
     cut=plan({**base,'target_lb':150})
     assert cut['surplus_calories']<0 and cut['weeks_to_target']>0
+
+def _weigh_ins(weights,start_day=1):
+    return [{'date':f'2026-12-{start_day+i*7:02d}','weight_lb':w} for i,w in enumerate(weights)]
+
+def test_trend_adjustment_too_slow_adds_calories():
+    from app import trend_adjustment
+    # Flat for 3 weeks against a planned 0.35 lb per week gain.
+    result=trend_adjustment(_weigh_ins([160.0,160.1,159.9,160.0]),0.35,current_calories=3200)
+    assert result['status']=='too_slow' and abs(result['actual_rate_lb_week'])<0.1
+    assert result['calorie_adjustment']==200  # 0.35*500=175, rounded to nearest 50
+    assert result['suggested_calories']==3400
+
+def test_trend_adjustment_on_track_fast_and_insufficient():
+    from app import trend_adjustment
+    on=trend_adjustment(_weigh_ins([160.0,160.4,160.7,161.1]),0.35,current_calories=3200)
+    assert on['status']=='on_track' and on['calorie_adjustment']==0
+    fast=trend_adjustment(_weigh_ins([160.0,161.0,162.0,163.0]),0.35,current_calories=3200)
+    assert fast['status']=='too_fast' and fast['calorie_adjustment']==-300  # capped
+    short=trend_adjustment(_weigh_ins([160.0,161.0]),0.35)
+    assert short['status']=='insufficient_data' and short['calorie_adjustment']==0
+
+def test_plan_includes_trend_from_weigh_ins():
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,
+                 'activity':'athlete','gain_rate_lb_week':0.35,'meals':4,
+                 'weigh_ins':_weigh_ins([160.0,160.1,159.9,160.0])})
+    assert result['trend']['status']=='too_slow'
+    assert result['trend']['suggested_calories']==result['calories']+200

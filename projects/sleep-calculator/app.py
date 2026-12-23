@@ -1,5 +1,5 @@
 """Sleep Calculator. Run python app.py, open http://127.0.0.1:5004"""
-import json
+import json, math
 from datetime import datetime, timedelta
 from pathlib import Path
 from flask import Flask, jsonify, request
@@ -40,6 +40,47 @@ def calculate(data):
       'wind_down':fmt(bed_dt-timedelta(minutes=60)),'screens_dim':fmt(bed_dt-timedelta(minutes=30)),
       'caffeine_cutoff':fmt(bed_dt-timedelta(hours=8)),
       'note':'90 minutes is an average cycle, real cycles run roughly 70 to 120 minutes and vary through the night. Use this as a planning guide and adjust by how rested you feel.'}
+def analyze_log(rows,target_hours=9,window=7):
+    """Summarize recent logged nights against a target.
+
+    Debt is the net shortfall over the window: target times nights minus
+    hours slept, so a long night offsets a short one. Consistency here is
+    about how steady the duration is, because the log does not store bed
+    and wake times. This is a planning summary, not a medical measure.
+    """
+    if not 4<=float(target_hours)<=12: raise ValueError('Target hours must be between 4 and 12.')
+    if int(window)<1: raise ValueError('Window must be at least 1 night.')
+    by_date={}
+    for row in rows or []:
+        datetime.strptime(row['date'],'%Y-%m-%d')  # raises on a bad date
+        hours=float(row['hours'])
+        if not 0<hours<=24: raise ValueError('Hours slept must be between 0 and 24.')
+        by_date[row['date']]={'date':row['date'],'hours':hours,'rested':row.get('rested')}
+    ordered=[by_date[d] for d in sorted(by_date)]
+    recent=ordered[-int(window):]
+    if not recent:
+        return {'nights':0,'target_hours':float(target_hours),'average_hours':0,'sleep_debt_hours':0,
+                'nights_meeting_target':0,'percent_meeting_target':0,'duration_stdev_hours':0,
+                'shortest_hours':None,'longest_hours':None,'consistency':'No nights logged yet',
+                'suggested_extra_per_night':0,'trend_vs_previous_window':None,
+                'note':'Log a few nights to see debt and consistency.'}
+    hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
+    debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
+    meeting=sum(1 for h in hours if h>=float(target_hours))
+    stdev=math.sqrt(sum((h-avg)**2 for h in hours)/n)
+    consistency=('Very steady' if stdev<0.5 else 'Fairly steady' if stdev<1 else 'Varies a lot')
+    previous=ordered[-2*int(window):-int(window)]
+    trend=round(avg-sum(r['hours'] for r in previous)/len(previous),2) if previous else None
+    # Spread a real shortfall over the next 3 nights, capped at 1 extra hour
+    # a night so the suggestion stays realistic.
+    extra=round(min(1.0,debt/3),2) if debt>0 else 0
+    return {'nights':n,'target_hours':float(target_hours),'average_hours':round(avg,2),
+      'sleep_debt_hours':debt,'nights_meeting_target':meeting,
+      'percent_meeting_target':round(100*meeting/n),'duration_stdev_hours':round(stdev,2),
+      'shortest_hours':min(hours),'longest_hours':max(hours),'consistency':consistency,
+      'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
+      'note':'Debt is a simple net shortfall against your target, not a medical measure. '
+             'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
 @app.get('/')
 def index(): return HTML
@@ -50,7 +91,10 @@ def api():
 @app.get('/api/log')
 def get_log():
     rows=load_log(); avg=round(sum(r['hours'] for r in rows[-7:])/len(rows[-7:]),2) if rows else 0
-    return jsonify(rows=rows[-14:],average_7=avg)
+    try: age=int(request.args.get('age',16))
+    except ValueError: age=16
+    target=9 if age<18 else 8
+    return jsonify(rows=rows[-14:],average_7=avg,analysis=analyze_log(rows,target_hours=target))
 @app.post('/api/log')
 def add_log():
     data=request.get_json(force=True); rows=load_log()
@@ -88,8 +132,13 @@ async function calculate(){const body={mode:$('mode').value,wake_time:$('wake').
  <p>Bedtime for ${o.sleep_hours} hours<br>${o.cycles} sleep cycles<br>Wake ${o.wake_time}<br><b>${o.label}</b></p></div>`).join('');
  $('plan').innerHTML=`<p><b>Recommended:</b> in bed by ${data.recommended.bedtime} for ${data.recommended.sleep_hours} hours.</p>
  <p>Wind down at ${data.wind_down}. Dim screens at ${data.screens_dim}. Avoid caffeine after ${data.caffeine_cutoff}.</p><p class="muted">${data.note}</p>`;}
-async function loadLog(){const data=await(await fetch('/api/log')).json();
- $('log').innerHTML=data.rows.length?`<p>Last 7 nights average: <b>${data.average_7} hours</b></p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
+async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').value)).json();
+ const a=data.analysis;
+ $('log').innerHTML=data.rows.length?`<p>Last ${a.nights} nights average: <b>${a.average_hours} hours</b> against a ${a.target_hours} hour target.</p>
+ <p>Sleep debt: <b>${a.sleep_debt_hours>0?a.sleep_debt_hours+' hours short':Math.abs(a.sleep_debt_hours)+' hours ahead'}</b>. Nights meeting target: ${a.nights_meeting_target} of ${a.nights} (${a.percent_meeting_target}%).</p>
+ <p>Duration consistency: <b>${a.consistency}</b> (typical swing ${a.duration_stdev_hours} hours, shortest ${a.shortest_hours}, longest ${a.longest_hours}).${a.trend_vs_previous_window!==null?` Trend vs the window before: ${a.trend_vs_previous_window>=0?'+':''}${a.trend_vs_previous_window} hours a night.`:''}</p>
+ ${a.suggested_extra_per_night?`<p>To catch up gently, add about <b>${a.suggested_extra_per_night} hours a night</b> for the next 3 nights.</p>`:''}
+ <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value})});loadLog();}
 calculate();loadLog();</script>'''
 if __name__=='__main__': app.run(host='127.0.0.1',port=5004)

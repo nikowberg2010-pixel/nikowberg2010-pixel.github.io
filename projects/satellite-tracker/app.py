@@ -55,6 +55,26 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
+VERSION='2026-12-23 pass compass directions'
+COMPASS_POINTS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']
+
+def azimuth_deg(pos,obs_lat,obs_lon):
+    """Initial great circle bearing from observer to the sub satellite point,
+    in degrees clockwise from north. This is the compass direction to look,
+    to the accuracy of the spherical Earth model used for elevation here."""
+    lat1,lon1,lat2,lon2=map(math.radians,[obs_lat,obs_lon,pos['lat'],pos['lon']])
+    dlon=lon2-lon1
+    y=math.sin(dlon)*math.cos(lat2)
+    x=math.cos(lat1)*math.sin(lat2)-math.sin(lat1)*math.cos(lat2)*math.cos(dlon)
+    return round(math.degrees(math.atan2(y,x))%360,1)
+
+def compass_point(azimuth):
+    return COMPASS_POINTS[int((azimuth%360)/22.5+0.5)%16]
+
+def direction(pos,obs_lat,obs_lon):
+    az=azimuth_deg(pos,obs_lat,obs_lon)
+    return {'azimuth_deg':az,'compass':compass_point(az)}
+
 def elevation(pos,obs_lat,obs_lon):
     lat1,lon1,lat2,lon2=map(math.radians,[obs_lat,obs_lon,pos['lat'],pos['lon']])
     central=math.acos(max(-1,min(1,math.sin(lat1)*math.sin(lat2)+math.cos(lat1)*math.cos(lat2)*math.cos(lon2-lon1))))
@@ -70,22 +90,29 @@ def track(name,obs_lat,obs_lon):
     line1,line2,source=fetch_tle(norad)
     sat=Satrec.twoline2rv(line1,line2); now=datetime.now(timezone.utc)
     current=position(sat,now); current['elevation_deg']=round(elevation(current,obs_lat,obs_lon),1)
+    current.update(direction(current,obs_lat,obs_lon))
+    def pass_record(p,end_dt,end_pos):
+        # Compass directions tell the observer where to look: where the pass
+        # rises above 10 degrees, where it peaks, and where it sets.
+        return {'start':p['start'].isoformat(),'end':end_dt.isoformat(),
+                'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
+                'start_direction':direction(p['start_pos'],obs_lat,obs_lon),
+                'peak_direction':direction(p['max_pos'],obs_lat,obs_lon),
+                'end_direction':direction(end_pos,obs_lat,obs_lon)}
     ground=[]; passes=[]; in_pass=None
     for minute in range(0,24*60,2):
         dt=now+timedelta(minutes=minute); pos=position(sat,dt); el=elevation(pos,obs_lat,obs_lon)
         if minute<=180: ground.append({'t':dt.isoformat(),'lat':pos['lat'],'lon':pos['lon'],'alt_km':pos['alt_km']})
-        if el>10 and in_pass is None: in_pass={'start':dt,'max_el':el,'max_time':dt}
-        elif in_pass and el>in_pass['max_el']: in_pass.update(max_el=el,max_time=dt)
+        if el>10 and in_pass is None: in_pass={'start':dt,'max_el':el,'max_time':dt,'start_pos':pos,'max_pos':pos}
+        elif in_pass and el>in_pass['max_el']: in_pass.update(max_el=el,max_time=dt,max_pos=pos)
         elif in_pass and el<=10:
-            passes.append({'start':in_pass['start'].isoformat(),'end':dt.isoformat(),
-                           'max_elevation_deg':round(in_pass['max_el'],1),'peak':in_pass['max_time'].isoformat()}); in_pass=None
+            passes.append(pass_record(in_pass,dt,pos)); in_pass=None
             if len(passes)>=5: break
     if in_pass and len(passes)<5:
         # Pass still running at the end of the 24 hour window: report it
         # with the window end rather than dropping it silently.
         end=now+timedelta(minutes=24*60)
-        passes.append({'start':in_pass['start'].isoformat(),'end':end.isoformat(),
-                       'max_elevation_deg':round(in_pass['max_el'],1),'peak':in_pass['max_time'].isoformat()})
+        passes.append(pass_record(in_pass,end,position(sat,end)))
     return {'name':name,'norad':norad,'source':source,'tle_epoch':line1[18:32].strip(),
             'observer':{'lat':obs_lat,'lon':obs_lon},'current':current,'ground_track':ground,'passes':passes}
 
@@ -123,9 +150,9 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°']]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)']]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

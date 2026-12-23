@@ -2,6 +2,20 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
+VERSION = '2026-12-23 landing safety'
+
+def landing_assessment(landing_speed_ms, parachute_area):
+    """Verdict for touchdown speed. Model rockets aim to land under about
+    5 m/s so fins and body survive; above 8 m/s damage is likely."""
+    if landing_speed_ms is None:
+        return 'no landing recorded'
+    if parachute_area <= 0:
+        return 'unsafe, no parachute area'
+    if landing_speed_ms <= 5:
+        return 'safe landing speed'
+    if landing_speed_ms <= 8:
+        return 'hard landing, damage possible'
+    return 'unsafe landing speed, use a bigger parachute'
 
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
@@ -16,7 +30,7 @@ def simulate(p):
     if not 45<=p['angle']<=90: raise ValueError('Launch angle must be between 45 and 90 degrees from horizontal, like a launch rail.')
     if p['thrust']>5000 or p['dry_mass']+p['prop_mass']>100 or p['diameter']>2: raise ValueError('That is outside model rocket scale for this simulator.')
     dt=0.02; t=x=y=vx=vy=0.0; angle=math.radians(p['angle']); mass=p['dry_mass']+p['prop_mass']
-    rows=[]; apogee=max_speed=0; phase='powered'
+    rows=[]; apogee=max_speed=0; phase='powered'; landing_speed=None
     while t < 300:
         # No propellant means no thrust, however long the burn time says.
         thrust=p['thrust'] if (t < p['burn_time'] and p['prop_mass']>0) else 0
@@ -42,10 +56,19 @@ def simulate(p):
         if len(rows)==0 or t-rows[-1]['t']>=0.1:
             rows.append({'t':round(t,2),'x':round(x,2),'y':round(y,2),'vx':round(vx,2),'vy':round(vy,2),'speed':round(speed,2),'phase':phase})
         if t>1 and y<=0 and vy<0:
-            rows.append({'t':round(t,2),'x':round(x,2),'y':0,'vx':round(vx,2),'vy':round(vy,2),'speed':round(speed,2),'phase':'landed'})
+            landing_speed=math.hypot(vx,vy)
+            rows.append({'t':round(t,2),'x':round(x,2),'y':0,'vx':round(vx,2),'vy':round(vy,2),'speed':round(landing_speed,2),'phase':'landed'})
             break
+    # Predicted parachute terminal velocity at sea level air density, so a
+    # user can size the canopy before flying: v = sqrt(2 m g / (rho Cd A)).
+    chute_terminal=None
+    if p['parachute_area']>0 and p['parachute_cd']>0:
+        chute_terminal=math.sqrt(2*p['dry_mass']*9.81/(1.225*p['parachute_cd']*p['parachute_area']))
     return {'rows':rows,'summary':{'apogee_m':round(apogee,1),'max_speed_ms':round(max_speed,1),
       'max_speed_kmh':round(max_speed*3.6),'flight_time_s':round(t,1),'range_m':round(x,1),
+      'landing_speed_ms':round(landing_speed,1) if landing_speed is not None else None,
+      'parachute_terminal_ms':round(chute_terminal,1) if chute_terminal is not None else None,
+      'landing_verdict':landing_assessment(landing_speed,p['parachute_area']),
       'thrust_to_weight':round(p['thrust']/((p['dry_mass']+p['prop_mass'])*9.81),2)}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
@@ -83,7 +106,7 @@ let result=null;document.getElementById('fields').innerHTML=Object.entries(defau
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

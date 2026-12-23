@@ -5,10 +5,54 @@ then adds a modest surplus for lean muscle gain. This is a planning
 estimate, not medical advice. Adjust from weekly weight trends.
 """
 import csv, io, json, time, uuid
+from datetime import datetime
 from pathlib import Path
 from flask import Flask, jsonify, request, send_file
 app=Flask(__name__); DATA=Path(__file__).resolve().parent/'data'; DATA.mkdir(exist_ok=True)
 ACTIVITY={'sedentary':1.35,'light':1.5,'moderate':1.65,'athlete':1.8,'very_active':1.95}
+
+def trend_adjustment(weigh_ins,planned_rate_lb_week,current_calories=None):
+    """Compare a weigh in trend with the planned rate and suggest a calorie change.
+
+    Uses a least squares slope through every weigh in, which smooths out
+    day to day water weight swings better than first minus last. Needs at
+    least 3 weigh ins spanning 14 days before it will suggest a change.
+    The suggestion is capped at 300 calories a day and rounded to the
+    nearest 50, so one odd week cannot swing the plan wildly. This is a
+    planning estimate, not medical advice.
+    """
+    planned=float(planned_rate_lb_week)
+    points={}
+    for row in weigh_ins or []:
+        day=datetime.strptime(row['date'],'%Y-%m-%d').date()  # raises on a bad date
+        weight=float(row['weight_lb'])
+        if not 80<=weight<=400: raise ValueError('Weigh in weight must be between 80 and 400 lb.')
+        points[day]=weight
+    ordered=sorted(points.items())
+    base={'planned_rate_lb_week':round(planned,2),'weigh_ins':len(ordered),
+          'note':'Planning estimate only, not medical advice. Judge the trend over weeks, not single weigh ins.'}
+    if len(ordered)<3 or (ordered[-1][0]-ordered[0][0]).days<14:
+        return {**base,'status':'insufficient_data','actual_rate_lb_week':None,
+                'span_days':(ordered[-1][0]-ordered[0][0]).days if len(ordered)>1 else 0,
+                'calorie_adjustment':0,'suggested_calories':current_calories,
+                'message':'Log at least 3 weigh ins spanning 14 days or more before adjusting calories.'}
+    xs=[(d-ordered[0][0]).days/7 for d,_ in ordered]; ys=[w for _,w in ordered]
+    mx=sum(xs)/len(xs); my=sum(ys)/len(ys)
+    slope=sum((x-mx)*(y-my) for x,y in zip(xs,ys))/sum((x-mx)**2 for x in xs)
+    gap=planned-slope  # lb per week still needed; sign works for gains and cuts
+    if abs(gap)<=0.15:
+        status,adjustment='on_track',0
+        message='Trend is close to plan. Keep calories where they are.'
+    else:
+        status='too_slow' if abs(slope)<abs(planned) or (slope>0)!=(planned>0) else 'too_fast'
+        adjustment=int(round(max(-300,min(300,gap*3500/7))/50)*50)
+        direction='Add' if adjustment>0 else 'Remove'
+        message=f'Trend is {status.replace("_"," ")}. {direction} about {abs(adjustment)} calories a day and recheck in 2 weeks.'
+    return {**base,'status':status,'actual_rate_lb_week':round(slope,2),
+            'span_days':(ordered[-1][0]-ordered[0][0]).days,
+            'calorie_adjustment':adjustment,
+            'suggested_calories':(current_calories+adjustment) if current_calories else None,
+            'message':message}
 
 def plan(data):
     sex=data.get('sex','male'); age=float(data['age']); weight_lb=float(data['weight_lb'])
@@ -33,6 +77,8 @@ def plan(data):
     carb_g=int(round(max(0,calories-protein_g*4-fat_g*9)/4))
     actual_calories=protein_g*4+fat_g*9+carb_g*4
     gain=target_lb-weight_lb; weeks=abs(gain)/(0.5 if losing else gain_rate) if gain else 0
+    planned_rate=(-0.5 if losing else gain_rate) if gain else 0
+    trend=trend_adjustment(data['weigh_ins'],planned_rate,actual_calories) if data.get('weigh_ins') else None
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals},
@@ -42,6 +88,7 @@ def plan(data):
       'months_to_target':round(weeks/4.345,1),'gain_lb':round(gain,1),
       'per_meal':{'calories':round(actual_calories/meals),'protein_g':round(protein_g/meals),
                   'fat_g':round(fat_g/meals),'carbs_g':round(carb_g/meals)},
+      'trend':trend,
       'adjustment':'Weigh yourself 3 to 4 mornings per week and compare weekly averages. '
                    'If the trend is slower than planned for 2 weeks, move 150 calories '
                    'toward your goal. If it is much faster than planned, move 150 back.',
@@ -62,7 +109,7 @@ def export():
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='muscle-macro-plan.csv')
 HTML=r'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Muscle Macro Planner</title>
 <style>body{font-family:Arial;background:#121410;color:#f2f5ee;margin:0}main{max-width:1050px;margin:auto;padding:20px}.card{background:#1b2118;border:1px solid #39462f;border-radius:14px;padding:16px;margin:14px 0}
-input,select{padding:10px;border-radius:8px;border:1px solid #5b6b4d;background:#121410;color:white;margin:4px}button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer;margin:4px}
+input,select,textarea{padding:10px;border-radius:8px;border:1px solid #5b6b4d;background:#121410;color:white;margin:4px}button{background:#f5c518;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer;margin:4px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.big{font-size:36px;font-weight:800}.muted{color:#c3cdb8}label{display:inline-block;margin:6px}</style>
 <main><h1>Muscle Macro Planner</h1><p class="muted">Estimate calories, protein, carbs and fat for gaining muscle without gaining too much fat.</p>
 <section class="card"><h2>Your numbers</h2>
@@ -77,12 +124,15 @@ input,select{padding:10px;border-radius:8px;border:1px solid #5b6b4d;background:
 <label>Gain rate <select id="rate"><option value="0.25">Slow and lean, 0.25 lb/week</option>
 <option value="0.35" selected>Balanced, 0.35 lb/week</option><option value="0.5">Faster, 0.5 lb/week</option></select></label>
 <label>Meals per day <input id="meals" type="number" min="2" max="6" value="4"></label>
+<label>Recent weigh ins, one per line as YYYY-MM-DD weight lb (optional, 3 or more over 14 days)
+<textarea id="weighIns" rows="4" cols="32" placeholder="2026-12-01 160.0"></textarea></label>
 <button onclick="calculate()">Build my plan</button></section>
 <section class="card" id="results" style="display:none"><h2>Daily targets</h2><div class="cards" id="cards"></div><div id="details"></div>
 <button onclick="exportCsv()">Export CSV</button></section></main>
 <script>let result=null;const $=id=>document.getElementById(id);
 async function calculate(){const body={sex:$('sex').value,age:+$('age').value,weight_lb:+$('weight').value,target_lb:+$('target').value,
- height_in:+$('height').value,activity:$('activity').value,gain_rate_lb_week:+$('rate').value,meals:+$('meals').value};
+ height_in:+$('height').value,activity:$('activity').value,gain_rate_lb_week:+$('rate').value,meals:+$('meals').value,
+ weigh_ins:$('weighIns').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const p=l.split(/\s+/);return{date:p[0],weight_lb:+p[1]};})};
  const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error)return alert(result.error);$('results').style.display='block';
  $('cards').innerHTML=[['Calories',result.calories],['Protein',result.protein_g+' g'],['Carbs',result.carbs_g+' g'],['Fat',result.fat_g+' g']]
@@ -91,7 +141,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  <p>Protein is ${result.protein_per_lb} g per lb of current body weight.</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
- <p>${result.adjustment}</p><p class="muted">${result.note}</p>`;}
+ <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='muscle-macro-plan.csv';a.click();}
 calculate();</script>'''

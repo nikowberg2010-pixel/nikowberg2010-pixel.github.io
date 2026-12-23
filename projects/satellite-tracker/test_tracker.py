@@ -22,3 +22,34 @@ def test_observer_coordinates_validated():
     import app, pytest
     with pytest.raises(ValueError):
         app.track('ISS (ZARYA)',999,0)
+
+def test_compass_directions_cardinal_and_dateline():
+    import app
+    obs=(38.8943,-77.4311)
+    assert app.direction({'lat':50,'lon':-77.4311},*obs)=={'azimuth_deg':0.0,'compass':'N'}
+    assert app.direction({'lat':20,'lon':-77.4311},*obs)['compass']=='S'
+    assert app.direction({'lat':38.8943,'lon':-60},*obs)['compass']=='E'
+    assert app.direction({'lat':38.8943,'lon':-95},*obs)['compass']=='W'
+    # Crossing the dateline eastward is a short hop east, not west around.
+    assert app.direction({'lat':0,'lon':-179},0,179)=={'azimuth_deg':90.0,'compass':'E'}
+    assert app.compass_point(359)=='N' and app.compass_point(45)=='NE'
+
+def test_passes_carry_rise_peak_set_directions(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        # Sweep west to east across the observer so one pass occurs.
+        return {'lat':38.8943,'lon':-95+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['compass'] in app.COMPASS_POINTS
+    assert result['passes'], 'synthetic sweep should produce a pass'
+    p=result['passes'][0]
+    for key in ('start_direction','peak_direction','end_direction'):
+        assert 0<=p[key]['azimuth_deg']<360
+        assert p[key]['compass'] in app.COMPASS_POINTS
+    # It rises in the west half of the sky and sets in the east half.
+    assert p['start_direction']['azimuth_deg']>180
+    assert p['end_direction']['azimuth_deg']<180

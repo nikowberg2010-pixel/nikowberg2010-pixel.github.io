@@ -111,6 +111,8 @@ RepCounter.prototype.update = function (m, now) {
         symmetry: Math.round(this.worstSymmetry),
         torsoLean: Math.round(this.maxLean),
         tempoSec: Math.round(tempo * 10) / 10,
+        descentSec: this.downAt ? Math.round((this.downAt - this.repStart) / 100) / 10 : null,
+        ascentSec: this.downAt ? Math.round((now - this.downAt) / 100) / 10 : null,
         at: now
       };
       rep.score = scoreRep(rep, this.exercise);
@@ -137,6 +139,7 @@ function scoreRep(rep, exercise) {
   }
   if (rep.symmetry > 14) s -= Math.min(20, (rep.symmetry - 14) * 0.8);
   if (rep.tempoSec > 0 && rep.tempoSec < 0.9) s -= 12; // bouncing reps
+  if (typeof rep.descentSec === "number" && rep.descentSec > 0 && rep.descentSec < 0.35) s -= 8; // dropped into depth
   return Math.round(clamp(s, 5, 100));
 }
 
@@ -152,8 +155,42 @@ function feedback(rep, exercise) {
   if (rep.symmetry > 20)
     tips.push(exercise === "squat" ? "Even out both legs, one side is doing more" : "Even out both arms, one side is doing more");
   if (rep.tempoSec > 0 && rep.tempoSec < 0.9) tips.push("Slow down, control the tempo");
+  if (typeof rep.descentSec === "number" && rep.descentSec > 0 && rep.descentSec < 0.35)
+    tips.push("Lower under control instead of dropping into the bottom");
   if (!tips.length) tips.push("Clean rep, keep that form");
   return tips;
+}
+
+// Set summary with fatigue trend. Compares the first half of the set
+// with the second half, so a late set form drop is visible instead of
+// being hidden inside one average. Needs at least 4 reps for a trend.
+function summarizeSet(reps, partials) {
+  reps = reps || [];
+  if (!reps.length) return { reps: 0, partials: partials || 0, avgScore: null,
+    bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null };
+  function avg(rows, key) {
+    var vals = rows.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number"; });
+    return vals.length ? Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length * 10) / 10 : null;
+  }
+  var fatigue = null;
+  if (reps.length >= 4) {
+    var half = Math.floor(reps.length / 2);
+    var first = reps.slice(0, half), last = reps.slice(reps.length - half);
+    var scoreDrop = Math.round((avg(first, "score") - avg(last, "score")) * 10) / 10;
+    var depthDrift = Math.round((avg(last, "depthAngle") - avg(first, "depthAngle")) * 10) / 10;
+    fatigue = { scoreDrop: scoreDrop, depthDriftDeg: depthDrift,
+      label: scoreDrop >= 10 || depthDrift >= 12 ? "Form fading late in the set, rest or stop the set"
+        : scoreDrop <= -5 ? "Form improving as the set goes on"
+        : "Form holding steady through the set" };
+  }
+  return { reps: reps.length, partials: partials || 0,
+    partialRatePct: Math.round((partials || 0) / (reps.length + (partials || 0)) * 100),
+    avgScore: avg(reps, "score"),
+    bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
+    avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
+    avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
+    fatigue: fatigue };
 }
 
 // Synthetic side-view skeleton for demo mode and tests.
@@ -276,7 +313,7 @@ function cameraErrorMessage(err) {
 }
 
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
-            scoreRep: scoreRep, feedback: feedback, syntheticPose: syntheticPose,
+            scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet, syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
             THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS };

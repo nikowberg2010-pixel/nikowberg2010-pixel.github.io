@@ -39,7 +39,14 @@ def split_bill(data):
     if tax<0 or discount<0: raise ValueError('Tax and discount cannot be negative.')
     if not 0<=tip_percent<=200: raise ValueError('Tip percent must be between 0 and 200.')
     tip_base=items_total-discount
-    tip=int(round(tip_base*tip_percent/100))
+    tip_before_rounding=int(round(tip_base*tip_percent/100))
+    # Round up tip option: 0 = off, 1 or 5 = round tip up to that dollar step.
+    # The older boolean round_up_tip still works and means the $1 step.
+    round_step=data.get('tip_round_up_dollars',1 if data.get('round_up_tip') else 0)
+    if round_step not in (0,1,5): raise ValueError('Tip round up must be 0, 1 or 5 dollars.')
+    step_cents=int(round_step)*100
+    tip=tip_before_rounding
+    if step_cents and tip%step_cents: tip+=step_cents-(tip%step_cents)
     # Allocate tax, discount and tip in proportion to each person's subtotal,
     # fixing rounding cents on the largest shares so the total is exact.
     def allocate(amount):
@@ -56,7 +63,10 @@ def split_bill(data):
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
                  'discount':money(discount_share[p]),'tip':money(tip_share[p]),'total':money(owed[p])} for p in people],
       'summary':{'items_total':money(items_total),'tax':money(tax),'discount':money(discount),
-                 'tip_percent':tip_percent,'tip':money(tip),'grand_total':money(total)},
+                 'tip_percent':tip_percent,'tip':money(tip),'grand_total':money(total),
+                 'tip_before_rounding':money(tip_before_rounding),
+                 'tip_round_up_dollars':int(round_step),
+                 'tip_round_up_amount':money(tip-tip_before_rounding)},
       'payments':payments}
 
 @app.get('/')
@@ -87,6 +97,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <label>Tax $ <input id="tax" type="number" step="0.01" value="4.80"></label>
 <label>Tip % <input id="tip" type="number" step="1" value="18"></label>
 <label>Discount $ <input id="discount" type="number" step="0.01" value="0"></label>
+<label>Round tip up <select id="roundUp"><option value="0">No rounding</option><option value="1">To next $1</option><option value="5">To next $5</option></select></label>
 <div class="row"><button class="secondary" onclick="setTip(15)">15%</button><button class="secondary" onclick="setTip(18)">18%</button><button class="secondary" onclick="setTip(20)">20%</button><button class="secondary" onclick="setTip(25)">25%</button></div>
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
@@ -116,10 +127,10 @@ function toggleShare(i,person){const list=items[i].shared_by;const at=list.index
  if(at>=0)list.splice(at,1);else list.push(person);renderItems();}
 function addItem(){items.push({name:'',price:0,quantity:1,shared_by:[...people]});renderItems();}
 function setTip(value){$('tip').value=value;}
-async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value};
+async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value,tip_round_up_dollars:+$('roundUp').value};
  const r=await fetch('/api/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error)return alert(result.error);$('results').style.display='block';
- $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}</p>`;
+ $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}${result.summary.tip_round_up_amount?` (tip rounded up by $${result.summary.tip_round_up_amount.toFixed(2)} from $${result.summary.tip_before_rounding.toFixed(2)})`:''}</p>`;
  $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${p.name===result.payer?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td></tr>`).join('');
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});

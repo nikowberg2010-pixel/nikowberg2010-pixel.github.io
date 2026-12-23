@@ -20,3 +20,23 @@ def test_unknown_shape_is_rejected():
     import pytest
     with pytest.raises(ValueError):
         simulate('banana',180,6)
+
+def test_mach_and_lift_drag_ratio():
+    from app import speed_of_sound_ms
+    assert 339 < speed_of_sound_ms(0) < 341
+    assert speed_of_sound_ms(10000) < speed_of_sound_ms(0)
+    low=simulate('airfoil',180,6)
+    assert low['mach']<0.2 and low['flow_regime']=='subsonic'
+    assert low['lift_drag_ratio']>10
+    # Same true airspeed at altitude is a higher Mach number in colder air.
+    sea=simulate('airfoil',900,6,1,0); high=simulate('airfoil',900,6,1,10000)
+    assert high['mach']>sea['mach']
+    assert high['flow_regime'].startswith('transonic')
+    assert simulate('sphere',180,0)['lift_drag_ratio']==0
+
+def test_non_finite_input_is_rejected():
+    import pytest
+    with pytest.raises(ValueError):
+        simulate('airfoil',float('nan'),6)
+    with pytest.raises(ValueError):
+        simulate('airfoil',180,float('inf'))

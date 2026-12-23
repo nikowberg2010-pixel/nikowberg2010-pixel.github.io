@@ -19,7 +19,7 @@ def home():
 
 @app.route("/health")
 def health():
-    return {"ok": True, "project": "air-writing", "version": 2}
+    return {"ok": True, "project": "air-writing", "version": 3}
 
 
 if __name__ == "__main__":

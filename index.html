@@ -331,6 +331,7 @@
         <ul class="feat">
           <li><b>Outputs</b> apogee, max speed, range, flight time, and thrust to weight ratio.</li>
           <li><b>Flight path chart</b> drawn from the simulated trajectory, plus CSV export of the flight data.</li>
+          <li><b>Landing safety check (Dec 23).</b> The full version reports landing speed, predicted parachute terminal speed, and a safe, hard, or unsafe verdict. The default parachute lands at 6.6 m/s, a hard landing, so try a bigger canopy.</li>
           <li><b>Tested default rocket</b> reached <b>215.5 m apogee</b> and <b>250 km/h max speed</b> in the Python version.</li>
         </ul>
         <div class="tags">
@@ -377,6 +378,7 @@
         <ul class="feat">
           <li><b>Real tradeoffs.</b> More fuel means more mass, bigger fins mean more stability and more drag, and a weak engine never leaves the pad.</li>
           <li><b>Physics flight.</b> Gravity, air that thins with altitude, fuel burn-off, wind, and wobble, with steering and throttle control during ascent.</li>
+          <li><b>Landing prediction (Dec 23).</b> The flight computer now estimates parachute landing speed before launch and warns when the build is too heavy for a soft landing.</li>
           <li><b>Goal.</b> Cross the 100 km Karman line and land softly. The starter build reaches about 32 km, so space has to be earned with a better design.</li>
         </ul>
         <div class="tags">
@@ -419,7 +421,7 @@
           <p class="vcap">Illustrative ground track. Positions on this page are a drawing, not live data.</p>
         </div>
         <ul class="feat">
-          <li><b>Pass predictions</b> for passes rising above 10 degrees elevation over Chantilly.</li>
+          <li><b>Pass predictions</b> for passes rising above 10 degrees elevation over Chantilly, now with compass directions: look one way as it rises, another at peak, another as it sets (Dec 23).</li>
           <li><b>Real orbital math.</b> The Python app fetches current TLE data from CelesTrak and propagates it with SGP4. Live data was verified during testing.</li>
         </ul>
         <div class="honest"><b>Why no live positions here?</b> This page shows an illustrative drawing, not live data. The downloadable Python version fetches current orbital elements, and if the feed is down it reports an error instead of showing a stale position.</div>
@@ -629,7 +631,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million &nbsp; Mach '+(ar.v/343).toFixed(3)+' &nbsp; Lift to drag '+(cd>0?(cl/cd).toFixed(1):'0')+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }
@@ -701,14 +703,14 @@ draw();
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration. Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>predicted goals 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>predicted goals 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>predicted goals 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>predicted goals 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>predicted goals 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>predicted goals 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>predicted goals 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>predicted goals 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>predicted goals 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>predicted goals 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
-<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a></p></section>
+<p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a> Dec 23 update: both teams to score, over or under 2.5 goals, clean sheet chances, and expected points, all from the same Poisson scoreline matrix.</p></section>
 
 
 
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
-<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v12</strong>.</p>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v13</strong>.</p>
 <ol>
 <li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
 <li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
@@ -721,6 +723,8 @@ draw();
 <li><strong>v9, smooth labels:</strong> interpolated player boxes onto every original frame so labels glide, 2D render hidden as experimental. Failed: download still relied on a browser blob and failed on a real run.</li>
 <li><strong>v10, reliable download:</strong> annotated MP4 saved to the output folder first, playable preview inside the page, direct download link, clear errors. Tested end to end. Real footage limits remain: boxes miss some players, pass lines are unreliable, and camera pans move screen space lines.</li>
 <li><strong>v11, camera motion and ball tracking:</strong> sequential homography camera motion compensation, tracking the camera frame to frame with ORB feature matching on pitch lines, so trails, pass paths, and label anchors stick to the field and players during pans and zooms instead of sliding across the screen. Boxes drawn on every kept detection, with better recall for small and distant players and an on screen box count. Ball tracking with velocity prediction, and a pass arrow only when one player owns the ball, it travels at least 4 m, and a different player receives it, following the real ball path warped through camera motion, with no fake line when the ball is lost. Tested on a synthetic panning camera clip, 8 seconds, 960 by 540, 30 fps, 14 players: average 9.9 players per sampled frame, 11.5 boxes per annotated frame, ball found in 97 percent of annotated frames, camera compensation on 100 percent of frames, exactly 1 correct pass event. Real footage is harder, so long shadows, white kits, and a hidden ball will still cause misses.</li><li><strong>v12, 2D render identity fix, current:</strong> dots matched by track ID and interpolated between frames, median plus exponential smoothing, 10 m/s speed cap, short fragments removed, gaps fade instead of teleporting, visible area zoom for partial pitch clips. Synthetic panning test max dot jump fell from 8.09 m to 2.01 m per sampled frame. Real footage still needs a fresh test.</li>
+<li><strong>v12, track identity 2D render:</strong> dots matched by track ID, median filtered and smoothed, short fragments removed, visible area view for partial pitch clips. Synthetic panning test found 11.7 players per sampled frame.</li>
+<li><strong>v13, pass metrics and game library:</strong> detected ball transfers classified by team as completed, intercepted, or unknown (never guessed), with pass length, forward metres, completion percent, and a cross game library trend from saved analyses. Tested on synthetic data only so far, real footage pass accuracy is not yet verified.</li>
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
@@ -895,6 +899,8 @@ RepCounter.prototype.update = function (m, now) {
         symmetry: Math.round(this.worstSymmetry),
         torsoLean: Math.round(this.maxLean),
         tempoSec: Math.round(tempo * 10) / 10,
+        descentSec: this.downAt ? Math.round((this.downAt - this.repStart) / 100) / 10 : null,
+        ascentSec: this.downAt ? Math.round((now - this.downAt) / 100) / 10 : null,
         at: now
       };
       rep.score = scoreRep(rep, this.exercise);
@@ -921,6 +927,7 @@ function scoreRep(rep, exercise) {
   }
   if (rep.symmetry > 14) s -= Math.min(20, (rep.symmetry - 14) * 0.8);
   if (rep.tempoSec > 0 && rep.tempoSec < 0.9) s -= 12; // bouncing reps
+  if (typeof rep.descentSec === "number" && rep.descentSec > 0 && rep.descentSec < 0.35) s -= 8; // dropped into depth
   return Math.round(clamp(s, 5, 100));
 }
 
@@ -936,8 +943,42 @@ function feedback(rep, exercise) {
   if (rep.symmetry > 20)
     tips.push(exercise === "squat" ? "Even out both legs, one side is doing more" : "Even out both arms, one side is doing more");
   if (rep.tempoSec > 0 && rep.tempoSec < 0.9) tips.push("Slow down, control the tempo");
+  if (typeof rep.descentSec === "number" && rep.descentSec > 0 && rep.descentSec < 0.35)
+    tips.push("Lower under control instead of dropping into the bottom");
   if (!tips.length) tips.push("Clean rep, keep that form");
   return tips;
+}
+
+// Set summary with fatigue trend. Compares the first half of the set
+// with the second half, so a late set form drop is visible instead of
+// being hidden inside one average. Needs at least 4 reps for a trend.
+function summarizeSet(reps, partials) {
+  reps = reps || [];
+  if (!reps.length) return { reps: 0, partials: partials || 0, avgScore: null,
+    bestScore: null, avgDepthAngle: null, avgTempoSec: null, fatigue: null };
+  function avg(rows, key) {
+    var vals = rows.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number"; });
+    return vals.length ? Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length * 10) / 10 : null;
+  }
+  var fatigue = null;
+  if (reps.length >= 4) {
+    var half = Math.floor(reps.length / 2);
+    var first = reps.slice(0, half), last = reps.slice(reps.length - half);
+    var scoreDrop = Math.round((avg(first, "score") - avg(last, "score")) * 10) / 10;
+    var depthDrift = Math.round((avg(last, "depthAngle") - avg(first, "depthAngle")) * 10) / 10;
+    fatigue = { scoreDrop: scoreDrop, depthDriftDeg: depthDrift,
+      label: scoreDrop >= 10 || depthDrift >= 12 ? "Form fading late in the set, rest or stop the set"
+        : scoreDrop <= -5 ? "Form improving as the set goes on"
+        : "Form holding steady through the set" };
+  }
+  return { reps: reps.length, partials: partials || 0,
+    partialRatePct: Math.round((partials || 0) / (reps.length + (partials || 0)) * 100),
+    avgScore: avg(reps, "score"),
+    bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
+    avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
+    avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
+    fatigue: fatigue };
 }
 
 // Synthetic side-view skeleton for demo mode and tests.
@@ -1060,7 +1101,7 @@ function cameraErrorMessage(err) {
 }
 
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
-            scoreRep: scoreRep, feedback: feedback, syntheticPose: syntheticPose,
+            scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet, syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
             THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS };
@@ -1473,7 +1514,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script>
 // Air Writing recognizer and pen tracking, version 2.
-// Standalone: no sign code. Input strokes are arrays of strokes,
+// Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
 //
@@ -2079,6 +2120,8 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     this.droppedFrames = 0;    // total lost hand frames this session
     this.bridgedGaps = 0;      // dropouts interpolated across
     this.jumpHold = null;      // unconfirmed jump candidate
+    this.spikeHold = null;     // unconfirmed one frame spike candidate
+    this.spikesRejected = 0;   // single frame spikes kept out of strokes
     this.pendingBuffer = [];   // points seen while pen state is unconfirmed
     this.lastSpeed = 0;        // px per second, for dropout plausibility
     this.manualPen = null;     // "down", "up", or null for auto
@@ -2093,7 +2136,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
   };
   Session.prototype._finalize = function () {
     if (this.current && this.current.length > 1) this.strokes.push(this.current);
-    this.current = null; this.lastPoint = null;
+    this.current = null; this.lastPoint = null; this.spikeHold = null;
     this.smoother.reset(null);
   };
   Session.prototype.setManualPen = function (mode) {
@@ -2178,6 +2221,29 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: false };
     }
 
+    // Spike guard: a medium one frame jump (landmark glitch) used to
+    // draw a spike line out and back, because only huge jumps were
+    // held. Hold a point that is implausibly far for one frame
+    // (fast real strokes in the bench move about 55 px per frame).
+    // If the next frame returns near the stroke, the spike is
+    // discarded. If it confirms near the held point, both points are
+    // drawn, so a genuine fast flick is kept, one frame late.
+    var spikeDist = (this.current && this.lastPoint)
+      ? Math.hypot(point.x - this.lastPoint.x, point.y - this.lastPoint.y) : 0;
+    var spikeThreshold = Math.max(95, this.width * 0.11);
+    if (spikeDist > spikeThreshold && spikeDist <= this.width * 0.34) {
+      if (this.spikeHold && Math.hypot(point.x - this.spikeHold.x, point.y - this.spikeHold.y) < 95) {
+        var heldPoint = this.spikeHold; this.spikeHold = null;
+        this._addPoint(heldPoint);
+        this.smoother.reset(point, t);
+        this._addPoint(point);
+        return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: false, spikeConfirmed: true };
+      }
+      this.spikeHold = { x: point.x, y: point.y };
+      return { pen: "down", tip: this.lastPoint, lost: false, lostMs: 0, bridged: false, held: true, spike: true };
+    }
+    if (this.spikeHold) { this.spikeHold = null; this.spikesRejected++; }
+
     // Jump guard: one wild frame is held, not drawn. If the next frame
     // confirms the new spot, start a fresh stroke there. Version 1
     // discarded the frame and kept the stale reference point, so every
@@ -2218,7 +2284,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     return true;
   };
   Session.prototype.clear = function () {
-    this.strokes = []; this.current = null; this.lastPoint = null;
+    this.strokes = []; this.current = null; this.lastPoint = null; this.spikeHold = null;
     this.controller.lost(); this.pen = "up"; this.smoother.reset(null);
   };
   Session.prototype.recognize = function (options) {
@@ -2232,11 +2298,10 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 2
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 3
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);
-
 </script>
 <script>
 // Air Writing demo UI. Works in two homes with the same element ids:
@@ -2640,7 +2705,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="spCalc">Split the check</button>
             <div id="splitResults"></div>
-            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly.</p>
+            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5 (Dec 23).</p>
           </div>
         </div>
       </article>
@@ -2672,7 +2737,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
             <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
-            <p class="demo-note" id="sleepPlan"></p>
+            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure.</p>
           </div>
         </div>
       </article>
@@ -2719,7 +2784,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
             <div class="out-grid" id="macroResults"></div>
-            <p class="demo-note" id="macroNote"></p>
+            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day.</p>
           </div>
         </div>
       </article>

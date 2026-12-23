@@ -605,6 +605,8 @@
     this.droppedFrames = 0;    // total lost hand frames this session
     this.bridgedGaps = 0;      // dropouts interpolated across
     this.jumpHold = null;      // unconfirmed jump candidate
+    this.spikeHold = null;     // unconfirmed one frame spike candidate
+    this.spikesRejected = 0;   // single frame spikes kept out of strokes
     this.pendingBuffer = [];   // points seen while pen state is unconfirmed
     this.lastSpeed = 0;        // px per second, for dropout plausibility
     this.manualPen = null;     // "down", "up", or null for auto
@@ -619,7 +621,7 @@
   };
   Session.prototype._finalize = function () {
     if (this.current && this.current.length > 1) this.strokes.push(this.current);
-    this.current = null; this.lastPoint = null;
+    this.current = null; this.lastPoint = null; this.spikeHold = null;
     this.smoother.reset(null);
   };
   Session.prototype.setManualPen = function (mode) {
@@ -704,6 +706,29 @@
       return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: false };
     }
 
+    // Spike guard: a medium one frame jump (landmark glitch) used to
+    // draw a spike line out and back, because only huge jumps were
+    // held. Hold a point that is implausibly far for one frame
+    // (fast real strokes in the bench move about 55 px per frame).
+    // If the next frame returns near the stroke, the spike is
+    // discarded. If it confirms near the held point, both points are
+    // drawn, so a genuine fast flick is kept, one frame late.
+    var spikeDist = (this.current && this.lastPoint)
+      ? Math.hypot(point.x - this.lastPoint.x, point.y - this.lastPoint.y) : 0;
+    var spikeThreshold = Math.max(95, this.width * 0.11);
+    if (spikeDist > spikeThreshold && spikeDist <= this.width * 0.34) {
+      if (this.spikeHold && Math.hypot(point.x - this.spikeHold.x, point.y - this.spikeHold.y) < 95) {
+        var heldPoint = this.spikeHold; this.spikeHold = null;
+        this._addPoint(heldPoint);
+        this.smoother.reset(point, t);
+        this._addPoint(point);
+        return { pen: "down", tip: point, lost: false, lostMs: 0, bridged: false, spikeConfirmed: true };
+      }
+      this.spikeHold = { x: point.x, y: point.y };
+      return { pen: "down", tip: this.lastPoint, lost: false, lostMs: 0, bridged: false, held: true, spike: true };
+    }
+    if (this.spikeHold) { this.spikeHold = null; this.spikesRejected++; }
+
     // Jump guard: one wild frame is held, not drawn. If the next frame
     // confirms the new spot, start a fresh stroke there. Version 1
     // discarded the frame and kept the stale reference point, so every
@@ -744,7 +769,7 @@
     return true;
   };
   Session.prototype.clear = function () {
-    this.strokes = []; this.current = null; this.lastPoint = null;
+    this.strokes = []; this.current = null; this.lastPoint = null; this.spikeHold = null;
     this.controller.lost(); this.pen = "up"; this.smoother.reset(null);
   };
   Session.prototype.recognize = function (options) {
@@ -758,7 +783,7 @@
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 2
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 3
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

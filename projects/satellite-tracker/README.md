@@ -11,9 +11,16 @@ http://127.0.0.1:5002 if the browser does not open. Live data needs internet.
 Experiments to make it yours:
 1. Add a satellite you care about by NORAD catalogue number.
 2. Go outside for a predicted ISS pass and compare the prediction with reality.
-3. Add a compass direction for each pass.
+3. Use the pass compass directions to find it in the sky, then check them.
 4. Explain why old TLE data becomes inaccurate.
 
 Resume bullet after you run and change it: Built a Python satellite tracker
 using live CelesTrak orbital data and SGP4 propagation to plot ground tracks
 and predict visible passes.
+
+Changelog:
+- 2026-12-23 pass compass directions: current position and each predicted
+  pass now include azimuth in degrees and a 16 point compass direction for
+  where it rises above 10 degrees, where it peaks, and where it sets, so you
+  know where to look. Bearing uses the same spherical Earth model as the
+  elevation calculation.

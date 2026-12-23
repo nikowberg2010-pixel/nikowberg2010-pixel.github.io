@@ -169,5 +169,36 @@ check('gesture open not point', AW.gesture(pose({ index: 1, middle: 1, ring: 1, 
   check('smoother jitter damped', Math.abs(last.x - 100) < 5, 'x=' + last.x.toFixed(1));
 })();
 check('interpolate', AW.interpolate({ x: 0, y: 0 }, { x: 70, y: 0 }, 7).length === 10);
+
+// Session: one frame medium spike is discarded, genuine fast move is kept.
+(function () {
+  const s = new AW.Session({ width: 960 });
+  let t = 0;
+  const frame = (p, g) => { t += 33; return s.frame(p, g, t); };
+  frame({ x: 100, y: 100 }, 'point'); frame({ x: 100, y: 100 }, 'point');
+  for (let i = 1; i <= 5; i++) frame({ x: 100 + i * 15, y: 100 }, 'point');
+  const held = frame({ x: 330, y: 220 }, 'point');   // glitch spike
+  frame({ x: 190, y: 100 }, 'point');                 // back to normal
+  for (let i = 1; i <= 4; i++) frame({ x: 190 + i * 15, y: 100 }, 'point');
+  frame({ x: 250, y: 100 }, 'fist'); frame({ x: 250, y: 100 }, 'fist');
+  check('spike held then rejected', held.spike === true && s.spikesRejected === 1);
+  check('spike not drawn', s.strokes.length === 1 &&
+    Math.max(...s.strokes[0].map(p => p.x)) < 280 &&
+    Math.max(...s.strokes[0].map(p => p.y)) < 140);
+})();
+(function () {
+  const s = new AW.Session({ width: 960 });
+  let t = 0;
+  const frame = (p, g) => { t += 33; return s.frame(p, g, t); };
+  frame({ x: 100, y: 100 }, 'point'); frame({ x: 100, y: 100 }, 'point');
+  for (let i = 1; i <= 4; i++) frame({ x: 100 + i * 15, y: 100 }, 'point');
+  frame({ x: 300, y: 100 }, 'point');                 // fast flick starts
+  const confirmed = frame({ x: 360, y: 100 }, 'point'); // and continues there
+  frame({ x: 420, y: 100 }, 'point');
+  frame({ x: 420, y: 100 }, 'fist'); frame({ x: 420, y: 100 }, 'fist');
+  check('confirmed fast move kept', confirmed.spikeConfirmed === true &&
+    s.spikesRejected === 0 && Math.max(...s.strokes[0].map(p => p.x)) > 400);
+})();
+check('version bumped', AW.version === 3);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

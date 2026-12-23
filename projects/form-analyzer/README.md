@@ -25,3 +25,13 @@ Side view works best. Front view hides depth, loose clothing and occlusion degra
 ## Tests
 
 `node test_form.js` checks angle math, synthetic push-up and squat rep counting, partial rep rejection, form scoring, depth progress, angle smoothing, and camera error messages for mocked permission, missing camera, busy camera, insecure page, and CDN failure cases.
+
+## Version 3, 2026-12-23
+
+Webcam mode verified present in the page (Start webcam, getUserMedia,
+demo fallback on failure). Each rep now records descent and ascent
+time separately, dropping into depth in under 0.35 seconds loses
+points with a specific cue, and summarizeSet reports average and best
+score, partial rate, and a fatigue trend comparing the first half of
+a set with the second half when at least 4 reps exist. Synthetic
+skeleton tests only, no real webcam accuracy claim.

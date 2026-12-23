@@ -83,5 +83,22 @@ errCases.forEach(function (pair) {
 });
 check("camera error null safe", F.cameraErrorMessage(null).code === "unknown");
 check("connections exported", Array.isArray(F.CONNECTIONS) && F.CONNECTIONS.length === 12);
+
+// Tempo split and set summary with fatigue trend.
+check("rep tempo split recorded", typeof pu.reps[0].descentSec === "number" && typeof pu.reps[0].ascentSec === "number",
+      pu.reps[0].descentSec + "s down, " + pu.reps[0].ascentSec + "s up");
+const fading = F.summarizeSet([
+  {score:95, depthAngle:80, tempoSec:2, descentSec:1, ascentSec:1},
+  {score:93, depthAngle:82, tempoSec:2, descentSec:1, ascentSec:1},
+  {score:70, depthAngle:100, tempoSec:1.4, descentSec:0.6, ascentSec:0.8},
+  {score:66, depthAngle:104, tempoSec:1.3, descentSec:0.5, ascentSec:0.8}], 2);
+check("set summary counts", fading.reps === 4 && fading.partials === 2 && fading.partialRatePct === 33);
+check("fatigue trend flags fading form", fading.fatigue.scoreDrop > 20 && fading.fatigue.depthDriftDeg > 15 &&
+      /fading/.test(fading.fatigue.label), fading.fatigue.label);
+check("short set has no fake trend", F.summarizeSet([{score:90, depthAngle:80, tempoSec:2}], 0).fatigue === null);
+check("empty set summary safe", F.summarizeSet([], 0).avgScore === null);
+check("dropped descent penalized",
+  F.scoreRep({depthAngle:80, backDeviation:5, symmetry:4, torsoLean:10, tempoSec:1.2, descentSec:0.2}, "pushup") <
+  F.scoreRep({depthAngle:80, backDeviation:5, symmetry:4, torsoLean:10, tempoSec:1.2, descentSec:0.8}, "pushup"));
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

@@ -5,6 +5,15 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
+VERSION = "2026-12-23 Mach and lift to drag"
+
+def speed_of_sound_ms(altitude_m):
+    """ISA temperature lapse rate approximation: temperature falls about
+    6.5 K per km up to 11 km, then stays near 216.7 K. Speed of sound is
+    sqrt(gamma R T), so colder air at altitude means a lower sound speed
+    and a higher Mach number at the same true airspeed."""
+    temp_k = max(216.65, 288.15 - 0.0065 * max(0.0, altitude_m))
+    return math.sqrt(1.4 * 287.05 * temp_k)
 SHAPES = {
     "airfoil": {"name": "Airfoil wing", "cd0": 0.012, "area": 0.60, "length": 1.0},
     "sphere": {"name": "Sphere / ball", "cd0": 0.47, "area": 0.20, "length": 0.5},
@@ -17,6 +26,12 @@ SHAPES = {
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
+    # Reject nan and infinity instead of letting them slip through the clamps
+    # below and produce nan forces.
+    for name, value in (("speed_kmh", speed_kmh), ("angle", angle),
+                        ("scale", scale), ("altitude_m", altitude_m)):
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be a finite number.")
     speed = max(1.0, min(1200.0, float(speed_kmh))) / 3.6
     angle = max(-20.0, min(30.0, float(angle)))
     scale = max(0.2, min(3.0, float(scale)))
@@ -45,6 +60,14 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     drag = q * area * cd
     lift = q * area * cl
     reynolds = rho * speed * length / 1.81e-5
+    sound = speed_of_sound_ms(altitude_m)
+    mach = speed / sound
+    # The coefficients here are incompressible estimates. Near Mach 1 real
+    # drag rises sharply from shock waves, which this model does not capture,
+    # so flag the regime instead of presenting the number as exact.
+    flow_regime = ("transonic, coefficients unreliable" if mach >= 0.8
+                   else "high subsonic, compressibility starting" if mach >= 0.6
+                   else "subsonic")
     return {
         "shape": shape, "name": cfg["name"], "speed_kmh": round(speed * 3.6, 1),
         "speed_ms": round(speed, 2), "angle_deg": angle, "scale": scale,
@@ -54,6 +77,12 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         "drag_n": round(drag, 1), "lift_n": round(lift, 1),
         "drag_kgf": round(drag / 9.81, 1), "lift_kgf": round(lift / 9.81, 1),
         "reynolds": int(reynolds),
+        "mach": round(mach, 3), "speed_of_sound_ms": round(sound, 1),
+        "flow_regime": flow_regime,
+        # Lift to drag ratio is the efficiency number pilots and designers
+        # compare. Shapes with no lift report 0 rather than dividing by drag
+        # and implying they glide.
+        "lift_drag_ratio": round(cl / cd, 2) if cd > 0 and cl != 0 else 0,
         "stall_warning": bool((shape == "airfoil" and abs(angle) > 15) or (shape == "jet" and abs(angle) > 18)),
         "note": "Educational estimate using standard coefficients, not CFD.",
     }
@@ -86,8 +115,8 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
-warning.textContent=result.stall_warning?'Stall warning: angle is high, lift stops growing cleanly and drag rises fast.':result.note;draw();}
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+warning.textContent=result.stall_warning?'Stall warning: angle is high, lift stops growing cleanly and drag rises fast.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 function drawShape(ctx){const s=shapeEl.value,a=+angleEl.value*Math.PI/180;ctx.save();ctx.translate(410,215);ctx.rotate(-a);ctx.fillStyle='#d7e6ff';ctx.strokeStyle='#f5c518';ctx.lineWidth=3;
 if(s==='sphere'){ctx.beginPath();ctx.arc(0,0,70,0,7);ctx.fill()}

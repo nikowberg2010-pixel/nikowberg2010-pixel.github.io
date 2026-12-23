@@ -15,3 +15,9 @@ Experiments to make it yours:
 Resume bullet after you run and change it: Built a Python rocket flight
 simulator modelling thrust, drag, gravity and parachute descent, with flight
 path graphing and CSV export.
+
+Changelog:
+- 2026-12-23 landing safety: summary now reports actual landing speed,
+  predicted parachute terminal velocity at sea level density, and a landing
+  verdict (safe at or under 5 m/s, hard up to 8 m/s, unsafe above that).
+  Note the default parachute lands at about 6.6 m/s, so try a bigger canopy.

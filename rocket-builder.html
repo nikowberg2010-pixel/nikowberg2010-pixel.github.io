@@ -6,6 +6,10 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
+<!-- Changelog 2026-12-23: flight computer now predicts parachute landing
+     speed from dry mass and the same canopy drag area the flight model
+     uses, and warns before launch if even a parachute landing will be
+     hard or a crash. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -357,9 +361,10 @@
             <div class="note">Total speed change your fuel can buy.</div>
           </div>
         </div>
-        <div class="bigNums">
+        <div class="bigNums" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">
           <div class="bigNum"><small>TOTAL MASS</small><b id="stMass">0 kg</b></div>
           <div class="bigNum"><small>BURN TIME</small><b id="stBurn">0 s</b></div>
+          <div class="bigNum"><small>EST. LANDING</small><b id="stLanding">0 m/s</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -430,6 +435,20 @@ var PRESETS = [
 /* ================= State ================= */
 var cfg = {nose:"pointed",body:"standard",material:"aluminum",engine:"kestrel",fins:"small",control:"gimbal",fuel:70,color:0,chute:true};
 var G = 9.81;
+/* Parachute canopy drag area (Cd times area, m2). One shared constant so the
+   pre launch landing prediction and the flight model can never drift apart. */
+var CHUTE_CDA = 260;
+function chuteLandingSpeed(dryKg){
+  /* Terminal velocity under canopy at sea level density: sqrt(2 m g / (rho CdA)). */
+  return Math.sqrt(2 * dryKg * G / (1.225 * CHUTE_CDA));
+}
+function recoveryVerdict(landingMs, hasChute){
+  /* Thresholds match the touchdown scoring in stepFlight. */
+  if (!hasChute) return "no parachute";
+  if (landingMs < 13.5) return "soft";
+  if (landingMs < 22) return "hard";
+  return "crash";
+}
 var bestAlt = 0;
 var soundOn = true;
 
@@ -451,8 +470,10 @@ function derive(c){
   var dv = eng.isp * G * Math.log(wet / dry);
   var burnRate = eng.thrust / (eng.isp * G);
   var burnTime = fuelKg / burnRate;
+  var landingMs = chuteLandingSpeed(dry);
   return {nose:nose,body:body,mat:mat,eng:eng,fins:fins,ctl:ctl,dry:dry,fuelKg:fuelKg,wet:wet,
-          cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime};
+          cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime,
+          landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
 function estimateApogee(c){
   var d = derive(c);
@@ -543,6 +564,7 @@ function refreshStats(){
   meter("mDv", d.dv/4200*100, d.dv<1400 ? "warn" : "good");
   document.getElementById("stMass").textContent = fmtNum(d.wet) + " kg";
   document.getElementById("stBurn").textContent = d.burnTime.toFixed(0) + " s";
+  document.getElementById("stLanding").textContent = cfg.chute ? d.landingMs.toFixed(1) + " m/s" : "no chute";
   document.getElementById("stApogee").textContent = fmtAlt(est);
 
   var w = [];
@@ -550,6 +572,8 @@ function refreshStats(){
   if (d.stab < 38) w.push({cls:"bad", txt:"<b>Flip risk:</b> stability is very low. Bigger fins or a gimbal will save this flight."});
   else if (d.stab < 55) w.push({cls:"", txt:"<b>Wobbly:</b> steer gently with A and D, or the on-screen arrows, to keep the nose up."});
   if (!cfg.chute) w.push({cls:"", txt:"<b>No parachute:</b> whatever goes up will come down fast. Landing bonus is off the table."});
+  else if (d.recovery === "crash") w.push({cls:"bad", txt:"<b>Too heavy for the parachute:</b> predicted landing speed is " + d.landingMs.toFixed(1) + " m/s, a crash even under canopy. Lighten the build, carbon fiber or titanium help most."});
+  else if (d.recovery === "hard") w.push({cls:"", txt:"<b>Hard landing predicted:</b> parachute touchdown near " + d.landingMs.toFixed(1) + " m/s. She should survive, but a lighter build lands soft under 13.5 m/s."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
   if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});
@@ -820,7 +844,7 @@ function stepFlight(dt){
   var tumble = Math.abs(Math.sin(f.angle));
   var cdEff = d.cd * (1 + tumble*tumble*2.6);
   var dragMag = q * cdEff * d.area;
-  if (f.chuteOut){ f.chuteT = (f.chuteT||0) + dt; dragMag += q * 260 * Math.min(1, f.chuteT/2.2); } /* canopy, inflates over ~2s */
+  if (f.chuteOut){ f.chuteT = (f.chuteT||0) + dt; dragMag += q * CHUTE_CDA * Math.min(1, f.chuteT/2.2); } /* canopy, inflates over ~2s */
   var ax = 0, ay = -G;
   if (speed > 0.01){ ax += -dragMag * (f.vx/speed) / mass; ay += -dragMag * (f.vy/speed) / mass; }
   ax += thrust * Math.sin(f.angle) / mass;

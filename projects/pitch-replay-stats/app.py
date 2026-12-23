@@ -25,6 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
+VERSION = 13
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -227,6 +228,93 @@ def detect_pass_events(frames):
                        "from": owner, "to": owners[received], "path": path})
         i = received
     return events
+
+
+def pass_metrics(events, team_of=None):
+    """Classify detected ball transfers and aggregate pass metrics (v13).
+
+    detect_pass_events finds owned, released, travelled, received
+    transfers. A transfer is only a completed pass when sender and
+    receiver are on the same team. A receiver on the other team is an
+    interception, not a completed pass. When team is unknown for either
+    player the outcome stays unknown instead of being guessed.
+    Length uses the first and last ball positions in the event path.
+    Forward progress is the signed x change on the 105 m pitch. Team
+    attacking direction is not known, so it is not labelled attacking.
+    """
+    team_of = team_of or {}
+    enriched, players, teams = [], {}, {0: {"attempted": 0, "completed": 0, "intercepted": 0, "received": 0}, 1: {"attempted": 0, "completed": 0, "intercepted": 0, "received": 0}}
+    lengths = []
+    for ev in events or []:
+        sender, receiver = ev.get("from"), ev.get("to")
+        st, rt = team_of.get(sender), team_of.get(receiver)
+        outcome = "unknown" if st not in (0, 1) or rt not in (0, 1) else ("completed" if st == rt else "intercepted")
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        length = math.dist(balls[0], balls[-1]) if len(balls) >= 2 else None
+        forward = (balls[-1][0] - balls[0][0]) if len(balls) >= 2 else None
+        if length is not None:
+            lengths.append(length)
+        row = dict(ev)
+        row.update({"outcome": outcome, "from_team": st, "to_team": rt,
+                    "length_m": round(length, 1) if length is not None else None,
+                    "forward_m": round(forward, 1) if forward is not None else None,
+                    "duration_s": round(ev["t_end"] - ev["t_start"], 2) if ev.get("t_end") is not None and ev.get("t_start") is not None else None})
+        enriched.append(row)
+        for track, key in ((sender, "attempted"), (receiver, "received")):
+            if track is not None:
+                players.setdefault(track, {"track": track, "attempted": 0, "completed": 0, "intercepted": 0, "received": 0})[key] += 1
+        if sender is not None and outcome in ("completed", "intercepted"):
+            players[sender][outcome] += 1
+        if st in teams:
+            teams[st]["attempted"] += 1
+            if outcome in ("completed", "intercepted"):
+                teams[st][outcome] += 1
+        if rt in teams:
+            teams[rt]["received"] += 1
+    known = sum(1 for e in enriched if e["outcome"] != "unknown")
+    completed = sum(1 for e in enriched if e["outcome"] == "completed")
+    for row in list(players.values()) + list(teams.values()):
+        denom = row["completed"] + row["intercepted"]
+        row["completion_pct"] = round(row["completed"] / denom * 100, 1) if denom else None
+    return {"events": enriched, "attempted": len(enriched), "completed": completed,
+            "intercepted": sum(1 for e in enriched if e["outcome"] == "intercepted"),
+            "unknown_outcome": len(enriched) - known,
+            "completion_pct": round(completed / known * 100, 1) if known else None,
+            "avg_length_m": round(sum(lengths) / len(lengths), 1) if lengths else None,
+            "players": sorted(players.values(), key=lambda r: (-r["attempted"], r["track"])),
+            "teams": [dict(team=t, **teams[t]) for t in (0, 1)]}
+
+
+def library_summary(results):
+    """Cross game summary over saved analyses, oldest first (v13).
+
+    Compares only values stored in each result. A trend needs at least
+    two analyses. Track ids are per clip, so this never claims the same
+    track id is the same person across games.
+    """
+    rows = []
+    for r in sorted(results or [], key=lambda x: x.get("created", 0)):
+        players = r.get("players", [])
+        metrics = r.get("pass_metrics") or {}
+        teams = r.get("teams", [])
+        rows.append({"id": r.get("id"), "created": r.get("created"), "source": r.get("source"),
+                     "tracks": len(players),
+                     "total_distance_m": round(sum(p.get("distance_m", 0) for p in players), 1),
+                     "avg_top_speed_kmh": round(sum(p.get("top_speed_kmh", 0) for p in players) / len(players), 1) if players else None,
+                     "possession_team0_pct": teams[0].get("possession_est_pct") if teams else None,
+                     "pass_completion_pct": metrics.get("completion_pct"),
+                     "passes_attempted": metrics.get("attempted")})
+    trend = None
+    if len(rows) >= 2:
+        first, last = rows[0], rows[-1]
+        def delta(key):
+            a, b = first.get(key), last.get(key)
+            return round(b - a, 1) if isinstance(a, (int, float)) and isinstance(b, (int, float)) else None
+        trend = {"games": len(rows), "total_distance_m_change": delta("total_distance_m"),
+                 "avg_top_speed_kmh_change": delta("avg_top_speed_kmh"),
+                 "possession_team0_pct_change": delta("possession_team0_pct"),
+                 "pass_completion_pct_change": delta("pass_completion_pct")}
+    return {"games": rows, "trend_first_to_latest": trend}
 
 def box_iou(a, b):
     ax, ay, aw, ah = a; bx, by, bw, bh = b
@@ -1112,11 +1200,13 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                           # rather than 0 percent for both teams.
                           "possession_est_pct": round(possession[team] / sum(possession) * 100, 1) if sum(possession) else 50.0})
     frames_2d = build_2d_frames(tracks, frames_out)
-    return {"id": uuid.uuid4().hex[:10], "created": int(time.time()), "source": source,
+    passes = pass_metrics(detect_pass_events(frames_out), team_of)
+    return {"id": uuid.uuid4().hex[:10], "created": int(time.time()), "source": source, "version": VERSION,
             "video": info, "players": sorted(players, key=lambda p: -p["distance_m"]),
             "teams": teams_out, "frames": frames_out, "frames_2d": frames_2d,
             "visible_bounds": visible_pitch_bounds(tracks, landmarks_norm),
-            "jump_metrics_2d": _track_jump_metrics(frames_2d), "events": []}
+            "jump_metrics_2d": _track_jump_metrics(frames_2d), "events": [],
+            "passes": passes["events"], "pass_metrics": {k: v for k, v in passes.items() if k != "events"}}
 
 
 def demo_result() -> dict:
@@ -1323,10 +1413,24 @@ def history():
     for path in sorted(DATA.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
         try:
             r = json.loads(path.read_text())
-            rows.append({"id": r["id"], "source": r["source"], "created": r["created"], "players": len(r["players"])})
+            pm = r.get("pass_metrics") or {}
+            rows.append({"id": r["id"], "source": r["source"], "created": r["created"], "players": len(r["players"]),
+                         "version": r.get("version"), "passes_attempted": pm.get("attempted"),
+                         "pass_completion_pct": pm.get("completion_pct")})
         except Exception:
             pass
     return jsonify(rows)
+
+
+@app.get("/api/library")
+def library():
+    results = []
+    for path in DATA.glob("*.json"):
+        try:
+            results.append(json.loads(path.read_text()))
+        except Exception:
+            pass
+    return jsonify(library_summary(results))
 
 
 @app.get("/api/history/<result_id>")
@@ -1349,6 +1453,9 @@ def export():
     writer.writerow([]); writer.writerow(["event", "team", "player", "time_s"])
     for e in result.get("events", []):
         writer.writerow([e.get("type", ""), e.get("team", ""), e.get("player", ""), e.get("t", "")])
+    writer.writerow([]); writer.writerow(["pass", "from_track", "to_track", "outcome", "length_m_est", "forward_m_est", "t_start_s", "t_end_s"])
+    for e in result.get("passes", []):
+        writer.writerow(["pass", e.get("from", ""), e.get("to", ""), e.get("outcome", ""), e.get("length_m", ""), e.get("forward_m", ""), e.get("t_start", ""), e.get("t_end", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
