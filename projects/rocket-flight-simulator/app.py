@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 burnout readout'
+VERSION = '2026-12-23 descent duration'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -85,6 +85,25 @@ def burnout_summary(burn_time_s, burnout_altitude_m, burnout_speed_ms,
             'coast_share_of_apogee_pct': round(100 * gain / apogee_m, 1),
             'coast_time_to_apogee_s': round(apogee_time_s - burn_time_s, 1)
             if apogee_time_s is not None else None}
+
+def flight_time_budget(apogee_time_s, flight_time_s, landed):
+    """Split total flight time into ascent and descent.
+
+    The climb to apogee takes seconds, while a parachute descent can
+    take most of the flight. That split matters for recovery, because
+    every extra second under canopy is another second for wind to push
+    the rocket away from the pad. A bigger parachute lands softer but
+    stays up longer, so descent duration is the cost side of that trade.
+    Descent here runs from apogee to touchdown, whether or not the
+    parachute deployed on time.
+    """
+    if not landed or apogee_time_s is None or flight_time_s <= 0:
+        return {'ascent_time_s': None, 'descent_duration_s': None,
+                'descent_share_of_flight_pct': None}
+    descent = max(0.0, flight_time_s - apogee_time_s)
+    return {'ascent_time_s': round(apogee_time_s, 1),
+            'descent_duration_s': round(descent, 1),
+            'descent_share_of_flight_pct': round(100 * descent / flight_time_s, 1)}
 
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
@@ -183,6 +202,7 @@ def simulate(p):
       'ejection_verdict':ejection_assessment(deploy_speed,
           (deploy_time-apogee_time) if deploy_time is not None and apogee_time is not None else 0),
       **burnout_summary(p['burn_time'],burnout_altitude,burnout_speed,apogee,apogee_time),
+      **flight_time_budget(apogee_time,t,landing_speed is not None),
       **rail_exit(p,p['rail_length_m'])}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
@@ -221,7 +241,7 @@ let result=null;document.getElementById('fields').innerHTML=Object.entries(defau
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Descent duration',(s.descent_duration_s===null?'n/a':s.descent_duration_s+' s ('+s.descent_share_of_flight_pct+'% of flight, ascent '+s.ascent_time_s+' s)')],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

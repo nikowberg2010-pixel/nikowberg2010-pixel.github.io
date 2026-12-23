@@ -9,7 +9,9 @@ app = Flask(__name__)
 PAGE = """<!doctype html><title>Biplane Flight Simulator</title>
 <h1>Biplane Flight Simulator</h1>
 <p>Educational RC biplane model. Set payload bottles, motor thrust, electronics
-weight and position, wind, gusts, elevator trim and throttle, then analyse.</p>
+weight and position, wind, gusts, elevator trim and throttle, then analyse.
+Climb gradient and the distance to clear a 15 m obstacle are estimates at
+1.3 x stall climb speed, ignoring the rotation transition after liftoff.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

@@ -3,7 +3,10 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=6
+VERSION=7
+HOME_EDGE_ELO=65
+HOME_GOAL_BASE=1.48
+AWAY_GOAL_BASE=1.12
 # pos, played, W,D,L, GF, GA, points after Matchweek 15
 TEAMS={
 "Arsenal":(1,15,10,4,1,25,12,34),"Manchester City":(2,15,8,4,3,30,20,28),"Brighton":(3,15,8,3,4,28,11,27),
@@ -90,14 +93,10 @@ def goal_markets(matrix):
   "under_2_5_goals_pct":round(100-pct(over25),1),
   "home_clean_sheet_pct":pct(home_cs),"away_clean_sheet_pct":pct(away_cs),
   "home_expected_points":round(3*ph+pd,2),"away_expected_points":round(3*pa+pd,2)}
-def predict(home,away):
- home,away=canon(home),canon(away)
- if home==away: raise ValueError('A team cannot play itself.')
- h,a=features(home),features(away)
- elo_diff=(h["elo"]+65)-a["elo"]  # home advantage
- # Expected goals: league base, attack vs defence, Elo tilt, form tilt. This is the feature model.
- xg_h=1.48*(h["attack"]**.75)*(a["defence_weakness"]**.75)*math.exp(elo_diff/2200)
- xg_a=1.12*(a["attack"]**.75)*(h["defence_weakness"]**.75)*math.exp(-elo_diff/2200)
+def _outcome(h,a,elo_diff,base_h,base_a):
+ # Expected goals: league base, attack vs defence, Elo tilt. This is the feature model.
+ xg_h=base_h*(h["attack"]**.75)*(a["defence_weakness"]**.75)*math.exp(elo_diff/2200)
+ xg_a=base_a*(a["attack"]**.75)*(h["defence_weakness"]**.75)*math.exp(-elo_diff/2200)
  xg_h=max(.3,min(3.5,xg_h)); xg_a=max(.3,min(3.5,xg_a))
  matrix=[[poisson(i,xg_h)*poisson(j,xg_a) for j in range(8)] for i in range(8)]
  total=sum(sum(r) for r in matrix); matrix=[[v/total for v in r] for r in matrix]
@@ -109,12 +108,43 @@ def predict(home,away):
  lh=1/(1+math.exp(-elo_diff/180)); la=1-lh
  ph,pd,pa=.75*ph+.20*lh+.05*(pd),pd,.75*pa+.20*la+.05*(pd)
  s=ph+pd+pa; ph,pd,pa=ph/s,pd/s,pa/s
+ return ph,pd,pa,xg_h,xg_a,matrix
+def home_advantage_sensitivity(home,away):
+ """What the home edge is worth in this model, as a neutral venue rerun.
+
+ The same fixture is run again with the 65 point Elo home edge removed
+ and both goal bases set to their geometric mean, so neither side gets
+ the home scoring base. The gap between the two home win percentages
+ is the size of the home advantage assumption for this pairing. It is
+ a sensitivity readout on a hand picked assumption, not a measured
+ home advantage and not an accuracy claim.
+ """
+ home,away=canon(home),canon(away)
+ if home==away: raise ValueError('A team cannot play itself.')
+ h,a=features(home),features(away)
+ ph,pd,pa,xg_h,xg_a,_=_outcome(h,a,(h["elo"]+HOME_EDGE_ELO)-a["elo"],HOME_GOAL_BASE,AWAY_GOAL_BASE)
+ neutral_base=math.sqrt(HOME_GOAL_BASE*AWAY_GOAL_BASE)
+ nph,npd,npa,nxg_h,nxg_a,_=_outcome(h,a,h["elo"]-a["elo"],neutral_base,neutral_base)
+ pct=lambda v: round(v*100,1)
+ return {"home_edge_elo":HOME_EDGE_ELO,
+  "neutral_home_win_pct":pct(nph),"neutral_draw_pct":pct(npd),
+  "neutral_away_win_pct":round(100-pct(nph)-pct(npd),1),
+  "neutral_home_xg":round(nxg_h,2),"neutral_away_xg":round(nxg_a,2),
+  "home_win_pct_gain_from_home_edge":round(pct(ph)-pct(nph),1),
+  "label":f"Home edge is worth {round(pct(ph)-pct(nph),1)} percentage points of home win chance in this model. At a neutral venue the same model reads {pct(nph)} percent home, {pct(npd)} percent draw, {round(100-pct(nph)-pct(npd),1)} percent away."}
+def predict(home,away):
+ home,away=canon(home),canon(away)
+ if home==away: raise ValueError('A team cannot play itself.')
+ h,a=features(home),features(away)
+ elo_diff=(h["elo"]+HOME_EDGE_ELO)-a["elo"]  # home advantage
+ ph,pd,pa,xg_h,xg_a,matrix=_outcome(h,a,elo_diff,HOME_GOAL_BASE,AWAY_GOAL_BASE)
  best=max(((matrix[i][j],i,j) for i in range(8) for j in range(8)))
  top=sorted(((matrix[i][j],f"{i}-{j}") for i in range(8) for j in range(8)),reverse=True)[:3]
  conf="High" if max(ph,pd,pa)>.62 else "Medium" if max(ph,pd,pa)>.48 else "Low"
  return {"home":home,"away":away,"home_win_pct":round(ph*100,1),"draw_pct":round(pd*100,1),"away_win_pct":round(100-round(ph*100,1)-round(pd*100,1),1),
  "home_xg":round(xg_h,2),"away_xg":round(xg_a,2),"most_likely_score":f"{best[1]}-{best[2]}","most_likely_score_pct":round(best[0]*100,1),
- "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),"home_features":h,"away_features":a,
+ "top_scores":[{"score":s,"pct":round(v*100,1)} for v,s in top],"confidence":conf,"markets":goal_markets(matrix),
+ "home_advantage":home_advantage_sensitivity(home,away),"home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
  # Fantasy Premier League public API, no key. Falls back to bundled Matchweek 16.
@@ -158,6 +188,7 @@ def home():
   <div class=xg>Both teams to score {p['markets']['both_teams_to_score_pct']}%, over 2.5 goals {p['markets']['over_2_5_goals_pct']}%, expected points {p['markets']['home_expected_points']:.2f} to {p['markets']['away_expected_points']:.2f}</div>
   <div class=xg>Draw no bet {p['markets']['draw_no_bet_home_pct']}% to {p['markets']['draw_no_bet_away_pct']}%, scoreline spread {p['markets']['effective_scorelines']} effective scorelines, {p['markets']['spread_label'].lower()}</div>
   <div class=xg>Double chance: home or draw {p['markets']['double_chance_home_or_draw_pct']}%, away or draw {p['markets']['double_chance_away_or_draw_pct']}%, home or away {p['markets']['double_chance_home_or_away_pct']}% (scoreline matrix)</div>
+  <div class=xg>Home advantage check: {p['home_advantage']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

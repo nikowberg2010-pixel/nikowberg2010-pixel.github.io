@@ -190,6 +190,33 @@ var noRange = F.depthTrend([
 check("depth trend falls back to depth drift without range",
       noRange.rangeDropPct === null && noRange.verdict === "shallowing" &&
       /drifted 16 degrees/.test(noRange.label), noRange.label);
-check("form version bumped", F.version === 7);
+// Tempo trend: first half vs second half rep time and ascent time.
+var slowingSet = F.summarizeSet([
+  {score:92,tempoSec:2,ascentSec:0.9,depthAngle:85},
+  {score:90,tempoSec:2,ascentSec:0.9,depthAngle:85},
+  {score:86,tempoSec:2.6,ascentSec:1.4,depthAngle:88},
+  {score:84,tempoSec:2.8,ascentSec:1.6,depthAngle:90}], 0);
+check("tempo trend flags slowing set", slowingSet.tempoTrend.verdict === "slowing" &&
+      slowingSet.tempoTrend.firstHalfTempoSec === 2 &&
+      slowingSet.tempoTrend.secondHalfTempoSec === 2.7 &&
+      slowingSet.tempoTrend.tempoChangePct === 35 &&
+      slowingSet.tempoTrend.ascentChangePct === 66.7 &&
+      /Reps slowing/.test(slowingSet.tempoTrend.label), slowingSet.tempoTrend.label);
+var steadyTempo = F.tempoTrend([1,2,3,4,5].map(function(){ return {tempoSec:2}; }));
+check("tempo trend holding set", steadyTempo.verdict === "holding" &&
+      steadyTempo.tempoChangePct === 0 && steadyTempo.ascentChangePct === null);
+var speeding = F.tempoTrend([
+  {tempoSec:2.4},{tempoSec:2.4},{tempoSec:1.9},{tempoSec:1.9}]);
+check("tempo trend speeding up set", speeding.verdict === "speeding-up" &&
+      speeding.tempoChangePct === -20.8 &&
+      /check depth/.test(speeding.label), speeding.label);
+// Exactly 15 percent slower is the slowing boundary.
+check("tempo trend boundary", F.tempoTrend([
+  {tempoSec:2},{tempoSec:2},{tempoSec:2.3},{tempoSec:2.3}]).verdict === "slowing" &&
+  F.tempoTrend([{tempoSec:2},{tempoSec:2},{tempoSec:2.2},{tempoSec:2.2}]).verdict === "holding");
+check("tempo trend too few reps", F.tempoTrend([{tempoSec:2},{tempoSec:3}]).verdict === "too-few-reps" &&
+      F.summarizeSet([],0).tempoTrend.tempoChangePct === null &&
+      F.tempoTrend([{score:90},{score:90},{score:90},{score:90}]).verdict === "too-few-reps");
+check("form version bumped", F.version === 8);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

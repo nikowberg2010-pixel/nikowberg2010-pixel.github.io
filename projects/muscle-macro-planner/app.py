@@ -146,6 +146,39 @@ def plan(data):
                 'amount varies with age, training, total calories and '
                 'health, so treat the range as a comparison point, not a '
                 'prescription.')}
+    # Calorie split percent by macro, with a reconciliation sanity check.
+    # Grams are converted with the general 4, 4 and 9 kcal per gram
+    # factors for protein, carbs and fat. Those factors are rounded
+    # averages, so the split is approximate, but the arithmetic should
+    # still reconcile: the three macro calorie amounts must add up to the
+    # reported daily calories exactly, and the percents must add to 100
+    # within rounding. The check also shows how far the reported total
+    # sits from the pre rounding calorie target, so a rounding gap is
+    # visible instead of hidden. Planning summary only, not medical
+    # advice.
+    macro_kcal={'protein':protein_g*4,'carbs':carb_g*4,'fat':fat_g*9}
+    macro_percent={k:round(100*v/actual_calories,1) if actual_calories else 0.0
+                   for k,v in macro_kcal.items()}
+    percent_sum=round(sum(macro_percent.values()),1)
+    calorie_split={
+        'protein_kcal':macro_kcal['protein'],'carbs_kcal':macro_kcal['carbs'],
+        'fat_kcal':macro_kcal['fat'],
+        'protein_percent':macro_percent['protein'],
+        'carbs_percent':macro_percent['carbs'],
+        'fat_percent':macro_percent['fat'],
+        'percent_sum':percent_sum,
+        'macro_kcal_total':sum(macro_kcal.values()),
+        'reported_calories':actual_calories,
+        'planned_calories_before_rounding':calories,
+        'rounding_difference_kcal':actual_calories-calories,
+        'reconciles':(sum(macro_kcal.values())==actual_calories
+                      and abs(percent_sum-100)<=0.2),
+        'note':('Planning summary only, not medical advice. Percents use '
+                'the general 4, 4 and 9 kcal per gram factors for protein, '
+                'carbs and fat, which are rounded averages, so the split '
+                'is approximate. The sanity check confirms the macro '
+                'calories add up to the reported daily total and the '
+                'percents add to 100 within rounding.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -173,6 +206,7 @@ def plan(data):
                 'Fewer, bigger protein meals or a protein snack would '
                 'spread the same daily total better.')},
       'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
+      'calorie_split':calorie_split,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -203,6 +237,15 @@ def export():
         w.writerow(['carbs_g_per_kg',r['macros_per_kg']['carbs_g_per_kg']])
         w.writerow(['fat_g_per_kg',r['macros_per_kg']['fat_g_per_kg']])
         w.writerow(['protein_position_vs_1.6_to_2.2_g_per_kg',r['macros_per_kg']['protein_position']])
+    if r.get('calorie_split'):
+        cs=r['calorie_split']
+        w.writerow(['protein_kcal',cs['protein_kcal']])
+        w.writerow(['carbs_kcal',cs['carbs_kcal']])
+        w.writerow(['fat_kcal',cs['fat_kcal']])
+        w.writerow(['protein_percent_of_calories',cs['protein_percent']])
+        w.writerow(['carbs_percent_of_calories',cs['carbs_percent']])
+        w.writerow(['fat_percent_of_calories',cs['fat_percent']])
+        w.writerow(['calorie_split_reconciles',cs['reconciles']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -244,6 +287,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  .map(([k,v])=>`<div class="card"><div class="big">${v}</div>${k} per day</div>`).join('');
  $('details').innerHTML=`<p>Estimated maintenance: <b>${result.maintenance_calories} calories</b>. Adjustment from maintenance: <b>${result.surplus_calories>=0?'+':''}${result.surplus_calories} calories</b>.</p>
  <p>Protein is ${result.protein_per_lb} g per lb of current body weight.</p>
+ <p>Calorie split: protein <b>${result.calorie_split.protein_percent}%</b> (${result.calorie_split.protein_kcal} kcal), carbs <b>${result.calorie_split.carbs_percent}%</b> (${result.calorie_split.carbs_kcal} kcal), fat <b>${result.calorie_split.fat_percent}%</b> (${result.calorie_split.fat_kcal} kcal). Sanity check: macro calories add to ${result.calorie_split.macro_kcal_total} of ${result.calorie_split.reported_calories} reported calories, percents add to ${result.calorie_split.percent_sum}%, so the split ${result.calorie_split.reconciles?'reconciles':'does not reconcile, check the numbers'}.</p><p class="muted">${result.calorie_split.note}</p>
  <p>Per kg of body weight (${result.macros_per_kg.body_weight_kg} kg): protein <b>${result.macros_per_kg.protein_g_per_kg} g/kg</b>, carbs <b>${result.macros_per_kg.carbs_g_per_kg} g/kg</b>, fat <b>${result.macros_per_kg.fat_g_per_kg} g/kg</b>. Protein sits <b>${result.macros_per_kg.protein_position}</b> the general 1.6 to 2.2 g/kg guidance range.</p><p class="muted">${result.macros_per_kg.note}</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>

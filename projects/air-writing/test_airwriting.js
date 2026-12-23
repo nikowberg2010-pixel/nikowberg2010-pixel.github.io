@@ -282,6 +282,30 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.writingPace(['x', NaN, undefined], 1000).perMinute === null &&
         AW.writingPace([], 1000).letters === 0);
 })();
-check('version bumped', AW.version === 7);
+// Stroke count fit: drawn strokes against the usual template forms.
+(function () {
+  const h = AW.strokeFit(synth('H'));
+  check('stroke fit H usual', h.letter === 'H' && h.drawnStrokes === 3 &&
+        h.usualMin === 1 && h.usualMax === 3 &&
+        h.verdict === 'usual stroke count', JSON.stringify(h));
+  const o = AW.strokeFit(synth('O'));
+  check('stroke fit O one stroke', o.letter === 'O' && o.drawnStrokes === 1 &&
+        o.usualMin === 1 && o.usualMax === 1 &&
+        /usually drawn in 1 stroke/.test(o.label), JSON.stringify(o));
+  // Split the first H stem into two strokes, as a pen lift mid stem
+  // would. Four drawn strokes is more than any usual H form.
+  const split = synth('H');
+  const stem = split[0], mid = Math.floor(stem.length / 2);
+  const fourStrokes = [stem.slice(0, mid + 1), stem.slice(mid)].concat(split.slice(1));
+  const extra = AW.strokeFit(fourStrokes);
+  check('stroke fit extra strokes flagged', extra.letter === 'H' &&
+        extra.drawnStrokes === 4 && extra.verdict === 'extra strokes' &&
+        /pen lift may have split/.test(extra.label) &&
+        /Heuristic/.test(extra.label), JSON.stringify(extra));
+  check('stroke fit empty safe', AW.strokeFit([]).letter === null &&
+        AW.strokeFit(null).drawnStrokes === 0 &&
+        AW.strokeFit(undefined).verdict === 'no letter read');
+})();
+check('version bumped', AW.version === 8);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

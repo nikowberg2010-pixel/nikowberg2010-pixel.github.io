@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 6
+    assert VERSION == 7
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -138,3 +138,29 @@ def test_double_chance_markets():
     assert all(0<=v<=100 for v in vals)
     assert vals[0]>vals[1]
     assert abs(sum(vals)-200.0)<=0.2
+
+
+def test_home_advantage_sensitivity_neutral_venue():
+    from app import home_advantage_sensitivity
+    r = predict('Arsenal', 'Manchester United')
+    s = r['home_advantage']
+    # Neutral percentages are a full outcome split.
+    assert round(s['neutral_home_win_pct'] + s['neutral_draw_pct']
+                 + s['neutral_away_win_pct'], 1) == 100.0
+    # Removing the home edge must lower the home win chance and the
+    # home expected goals, and raise the away expected goals.
+    assert s['neutral_home_win_pct'] < r['home_win_pct']
+    assert s['neutral_home_xg'] < r['home_xg']
+    assert s['neutral_away_xg'] > r['away_xg']
+    # The gain readout is exactly that home win gap, in points.
+    assert s['home_win_pct_gain_from_home_edge'] == round(
+        r['home_win_pct'] - s['neutral_home_win_pct'], 1)
+    assert s['home_edge_elo'] == 65 and 'neutral venue' in s['label']
+    # Even a weak home side gains something from the home edge, and
+    # aliases resolve the same way predict does.
+    weak = home_advantage_sensitivity('Crystal Palace', 'Arsenal')
+    assert weak['home_win_pct_gain_from_home_edge'] > 0
+    assert home_advantage_sensitivity(' man city ', 'ARSENAL') == \
+        home_advantage_sensitivity('Manchester City', 'Arsenal')
+    with pytest.raises(ValueError):
+        home_advantage_sensitivity('Arsenal', ' arsenal ')

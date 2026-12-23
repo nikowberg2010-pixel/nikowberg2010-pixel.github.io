@@ -160,3 +160,65 @@ def test_track_carries_horizon_footprint(monkeypatch):
     result=app.track('ISS (ZARYA)',38.8943,-77.4311)
     assert result['current']['horizon_footprint_radius_km']==app.horizon_footprint(420)['horizon_footprint_radius_km']
     assert result['current']['visible_earth_fraction_pct']>0
+
+def _lat_lon_from_eci(vec,dt):
+    import app, math
+    lat=math.degrees(math.asin(vec[2]/math.sqrt(sum(c*c for c in vec))))
+    lon=math.degrees(math.atan2(vec[1],vec[0])-app.gmst(dt))
+    return {'lat':lat,'lon':(lon+180)%360-180,'alt_km':420}
+
+def test_eclipse_status_sunlit_and_shadow():
+    import app, math, pytest
+    from datetime import datetime, timezone
+    # Solstice check on the Sun model itself, independent of the shadow.
+    june=app.sun_direction_eci(datetime(2026,6,21,12,tzinfo=timezone.utc))
+    dec=app.sun_direction_eci(datetime(2026,12,21,12,tzinfo=timezone.utc))
+    assert math.degrees(math.asin(june[2]))>22
+    assert math.degrees(math.asin(dec[2]))<-22
+    dt=datetime(2026,12,23,0,0,tzinfo=timezone.utc)
+    sun=app.sun_direction_eci(dt)
+    noon=_lat_lon_from_eci(sun,dt)
+    midnight=_lat_lon_from_eci(tuple(-c for c in sun),dt)
+    lit=app.eclipse_status(noon,dt)
+    assert lit['sunlit'] and lit['eclipse_status']=='sunlit'
+    assert lit['shadow_margin_km']<0
+    dark=app.eclipse_status(midnight,dt)
+    assert not dark['sunlit'] and dark['eclipse_status']=='in earth shadow'
+    # Dead centre of the shadow at ISS altitude is a full Earth radius in.
+    assert dark['shadow_margin_km']>6000
+    assert 'not visible' in dark['eclipse_verdict']
+    with pytest.raises(ValueError):
+        app.eclipse_status({'lat':0,'lon':0,'alt_km':-5},dt)
+
+def test_eclipse_status_near_shadow_edge_is_not_called():
+    import app, math
+    from datetime import datetime, timezone
+    dt=datetime(2026,12,23,0,0,tzinfo=timezone.utc)
+    sun=app.sun_direction_eci(dt)
+    anti=tuple(-c for c in sun)
+    # Any unit vector perpendicular to the Sun line.
+    seed=(0,0,1) if abs(sun[2])<0.9 else (0,1,0)
+    cross=(anti[1]*seed[2]-anti[2]*seed[1],anti[2]*seed[0]-anti[0]*seed[2],
+           anti[0]*seed[1]-anti[1]*seed[0])
+    norm=math.sqrt(sum(c*c for c in cross)); perp=tuple(c/norm for c in cross)
+    # Angle from the antisolar axis where perpendicular distance equals
+    # one Earth radius at 420 km altitude: right on the shadow edge.
+    angle=math.asin(6371/6791)
+    vec=tuple(anti[i]*math.cos(angle)+perp[i]*math.sin(angle) for i in range(3))
+    edge=app.eclipse_status(_lat_lon_from_eci(vec,dt),dt)
+    assert edge['eclipse_status']=='near shadow edge'
+    assert abs(edge['shadow_margin_km'])<=50
+
+def test_track_carries_eclipse_status(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-95+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['eclipse_status'] in ('sunlit','in earth shadow','near shadow edge')
+    assert result['passes']
+    assert 'peak_eclipse' in result['passes'][0]
+    assert isinstance(result['passes'][0]['peak_eclipse']['sunlit'],bool)

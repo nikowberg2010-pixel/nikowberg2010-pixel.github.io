@@ -126,3 +126,42 @@ assert(peakGLoadVerdict(7).startsWith("crushing"));
 console.log("rocket-builder peak g at burnout tests passed",
   { balancedG: Number(dBalanced.peakG.toFixed(1)),
     solidG: Number(derive(preset("Solid chaos")).peakG.toFixed(1)) });
+
+// Burnout state estimate: speed and altitude when fuel runs out, plus
+// how much of apogee is coast after that. Straight line estimate.
+for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+  const est = estimateFlight(preset(name));
+  assert(est.burnoutSpeed > 0, name + " burnout speed positive");
+  assert(est.burnoutAlt > 0 && est.burnoutAlt < est.apogee,
+    name + " burnout below apogee");
+  assert(Math.abs(est.burnoutAlt + est.coastGain - est.apogee) < 1,
+    name + " burnout altitude plus coast gain equals apogee");
+  assert(Math.abs(est.burnoutTime - est.burnTime) < 1,
+    name + " burnout time matches burn time, got " + est.burnoutTime +
+    " vs " + est.burnTime);
+}
+assert(balanced.burnoutSpeed > 500 && balanced.burnoutSpeed < 750,
+  "balanced burnout speed sane, got " + balanced.burnoutSpeed);
+assert(speed.burnoutSpeed > balanced.burnoutSpeed,
+  "speed demon burns out faster than balanced");
+assert(heavy.burnoutSpeed < balanced.burnoutSpeed &&
+  heavy.burnoutAlt > balanced.burnoutAlt,
+  "gentle heavy lifter burns long and slow, so burnout is higher but slower");
+assert(speed.coastGain > balanced.coastGain,
+  "speed demon coasts further after burnout");
+// Less fuel burns out sooner, lower and slower.
+const lowFuelEst = estimateFlight(lowFuel);
+assert(lowFuelEst.burnoutSpeed < balanced.burnoutSpeed &&
+  lowFuelEst.burnoutAlt < balanced.burnoutAlt &&
+  lowFuelEst.burnoutTime < balanced.burnoutTime,
+  "less fuel means an earlier, lower, slower burnout");
+// A rocket that cannot lift off has no burnout state, not fake numbers.
+assert.strictEqual(ionEst.burnoutSpeed, null);
+assert.strictEqual(ionEst.burnoutAlt, null);
+assert.strictEqual(ionEst.coastGain, null);
+
+console.log("rocket-builder burnout state tests passed",
+  { balancedBurnoutMs: Math.round(balanced.burnoutSpeed),
+    balancedBurnoutKm: Number((balanced.burnoutAlt / 1000).toFixed(1)),
+    balancedCoastKm: Number((balanced.coastGain / 1000).toFixed(1)),
+    speedBurnoutMs: Math.round(speed.burnoutSpeed) });

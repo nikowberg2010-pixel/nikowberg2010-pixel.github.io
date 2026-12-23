@@ -137,6 +137,33 @@ def split_bill(data):
             'warnings':warnings}
     sanity['ok']=all(c is None or c['matches'] for c in
                      (sanity['receipt_subtotal'],sanity['receipt_total'])) and not warnings
+    # Tip fairness check. Tip here is split in proportion to what each
+    # person ordered, but at the table people often just split the tip
+    # evenly, which quietly makes the person who ordered least cover part
+    # of everyone else's tip when orders are uneven. This compares each
+    # person's proportional tip share with an even tip share in exact
+    # cents, and names who carries the largest share of the tip. It is a
+    # readout only, it never changes what anyone owes.
+    even_tip={p:tip//len(people)+(1 if i<tip%len(people) else 0)
+              for i,p in enumerate(people)}
+    largest_tip_payer=max(people,key=lambda p:tip_share[p])
+    tip_fairness={
+      'per_person':[{'name':p,'tip':money(tip_share[p]),
+                     'even_tip_share':money(even_tip[p]),
+                     'tip_minus_even_tip':money(tip_share[p]-even_tip[p]),
+                     'share_of_tip_percent':(round(100*tip_share[p]/tip,1)
+                                             if tip>0 else 0.0),
+                     'effective_tip_percent_of_subtotal':(
+                         round(100*tip_share[p]/subtotal[p],1)
+                         if subtotal[p]>0 else None)}
+                    for p in people],
+      'largest_tip_payer':largest_tip_payer,
+      'largest_tip_share_percent':(round(100*tip_share[largest_tip_payer]/tip,1)
+                                   if tip>0 else 0.0),
+      'note':('Tip is split in proportion to what each person ordered. '
+              'Splitting the tip evenly instead would move the amounts '
+              'shown as tip minus even tip from the bigger orders to the '
+              'smaller ones.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -157,7 +184,7 @@ def split_bill(data):
         {'name':p,'even_share':money(total//len(people)+(1 if i<total%len(people) else 0)),
          'itemized_minus_even':money(owed[p]-(total//len(people)+(1 if i<total%len(people) else 0)))}
         for i,p in enumerate(people)],
-      'receipt_sanity_check':sanity,
+      'receipt_sanity_check':sanity,'tip_fairness':tip_fairness,
       'payments':payments}
 
 @app.get('/')
@@ -172,6 +199,10 @@ def export():
     result=request.get_json(force=True); out=io.StringIO(); w=csv.writer(out)
     w.writerow(['person','subtotal','tax','discount','tip','card_surcharge','total'])
     for p in result['people']: w.writerow([p['name'],p['subtotal'],p['tax'],p['discount'],p['tip'],p.get('card_surcharge',0),p['total']])
+    if result.get('tip_fairness'):
+        w.writerow([]); w.writerow(['tip_fairness_person','tip','even_tip_share','tip_minus_even_tip','share_of_tip_percent'])
+        for p in result['tip_fairness']['per_person']:
+            w.writerow([p['name'],p['tip'],p['even_tip_share'],p['tip_minus_even_tip'],p['share_of_tip_percent']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -198,7 +229,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -235,6 +266,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${result.payers.includes(p.name)?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td>$${(p.card_surcharge||0).toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td><td>$${p.paid.toFixed(2)}</td></tr>`).join('');
  const sc=result.receipt_sanity_check;
  $('sanity').innerHTML=(sc&&!sc.ok)?'<h3>Receipt check</h3>'+[sc.receipt_subtotal,sc.receipt_total].filter(c=>c&&!c.matches).map(c=>`<p>${c.note}</p>`).join('')+sc.warnings.map(w=>`<p>${w}</p>`).join(''):(sc&&(sc.receipt_subtotal||sc.receipt_total)?'<p>Receipt check: the printed totals match the entered items.</p>':'');
+ const tf=result.tip_fairness;
+ $('tipFairness').innerHTML=tf&&result.summary.tip>0?`<h3>Tip fairness</h3><p>Largest share of the tip: <b>${tf.largest_tip_payer}</b> at ${tf.largest_tip_share_percent}% of the $${result.summary.tip.toFixed(2)} tip.</p>`+tf.per_person.map(p=>`<p>${p.name}: tip $${p.tip.toFixed(2)} (${p.share_of_tip_percent}% of the tip), versus $${p.even_tip_share.toFixed(2)} if the tip were split evenly (${p.tip_minus_even_tip>=0?'+':''}$${p.tip_minus_even_tip.toFixed(2)}).</p>`).join('')+`<p class="muted">${tf.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

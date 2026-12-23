@@ -143,3 +143,45 @@ def test_card_surcharge_base_and_odd_cents_reconcile():
         with pytest.raises(ValueError):
             split_bill({'people':['A','B'],'card_surcharge_percent':bad,
                         'items':[{'name':'x','price':10,'shared_by':['A','B']}]})
+
+def test_tip_fairness_uneven_orders():
+    # Default style check: tip is 18 percent of 67.00, which is 12.06.
+    # Proportional tips are 4.14, 4.41 and 3.51. An even tip split would
+    # be 4.02 each, so the smallest order would cover 0.51 of the
+    # others' tip if the tip were split evenly.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko','tax':4.80,
+      'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries','price':9,'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    tf=result['tip_fairness']
+    assert [p['tip'] for p in tf['per_person']]==[4.14,4.41,3.51]
+    assert [p['even_tip_share'] for p in tf['per_person']]==[4.02,4.02,4.02]
+    assert [p['tip_minus_even_tip'] for p in tf['per_person']]==[0.12,0.39,-0.51]
+    assert round(sum(p['tip_minus_even_tip'] for p in tf['per_person']),2)==0
+    assert tf['largest_tip_payer']=='Alex'
+    assert tf['largest_tip_share_percent']==36.6
+    assert [p['effective_tip_percent_of_subtotal'] for p in tf['per_person']]==[18.0,18.0,18.0]
+
+def test_tip_fairness_equal_orders_and_no_tip():
+    # Equal orders: proportional and even tip shares agree, so nobody
+    # subsidizes anyone. Odd tip cents still reconcile exactly.
+    result=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':20,
+      'items':[{'name':'x','price':30,'shared_by':['A','B','C']}]})
+    tf=result['tip_fairness']
+    assert [p['tip_minus_even_tip'] for p in tf['per_person']]==[0,0,0]
+    # Three equal shares round to 33.3 percent each, summing to 99.9.
+    assert abs(sum(p['share_of_tip_percent'] for p in tf['per_person'])-100)<=0.2
+    no_tip=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10,'shared_by':['A']},
+               {'name':'y','price':30,'shared_by':['B']}]})
+    tf=no_tip['tip_fairness']
+    assert [p['share_of_tip_percent'] for p in tf['per_person']]==[0.0,0.0]
+    assert tf['largest_tip_share_percent']==0.0
+    # A person sharing nothing has no subtotal to rate the tip against.
+    ghost=split_bill({'people':['A','B'],'tax':0,'tip_percent':20,
+      'items':[{'name':'x','price':10,'shared_by':['A']}]})
+    assert ghost['tip_fairness']['per_person'][1]['effective_tip_percent_of_subtotal'] is None

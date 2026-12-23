@@ -143,3 +143,32 @@ def test_wake_regularity_midnight_wrap_and_too_few():
     assert few['timed_nights']==2 and few['nights_without_times']==1
     assert few['stdev_minutes'] is None and few['verdict'] is None
     assert analyze_log([],target_hours=9)['wake_regularity']['timed_nights']==0
+
+def test_nap_window_from_wake_time():
+    # Default teen plan: wake 6:30 AM, recommended bedtime 9:15 PM.
+    # The nap window opens 6 hours after waking (12:30 PM) and a nap
+    # should end at least 6 hours before bedtime (3:15 PM), so a short
+    # nap can start by 2:55 PM and a full cycle nap by 1:45 PM.
+    result=calculate({'mode':'wake','wake_time':'06:30','age':16,'latency':15})
+    nap=result['nap_window']
+    assert nap['suggested_start']=='12:30 PM'
+    assert nap['latest_end']=='3:15 PM'
+    assert [(o['minutes'],o['start_by'],o['fits_window']) for o in nap['options']]==[
+        (20,'2:55 PM',True),(90,'1:45 PM',True)]
+    assert 'not medical advice' in nap['note']
+
+def test_nap_window_bedtime_mode_and_adult():
+    # Bedtime mode anchors to the recommended wake time instead.
+    # Bed 10:30 PM, teen recommendation wakes 7:45 AM, so the window
+    # opens 1:45 PM and ends by 4:30 PM.
+    result=calculate({'mode':'bed','bedtime':'22:30','age':16,'latency':15})
+    assert result['recommended']['wake_time']=='7:45 AM'
+    assert result['nap_window']['suggested_start']=='1:45 PM'
+    assert result['nap_window']['latest_end']=='4:30 PM'
+    # Adult recommendation is one cycle shorter, so the awake stretch is
+    # longer and the window closes later relative to bedtime.
+    adult=calculate({'mode':'wake','wake_time':'07:00','age':30,'latency':15})
+    assert adult['recommended']['bedtime']=='11:15 PM'
+    assert adult['nap_window']['suggested_start']=='1:00 PM'
+    assert adult['nap_window']['latest_end']=='5:15 PM'
+    assert all(o['fits_window'] for o in adult['nap_window']['options'])

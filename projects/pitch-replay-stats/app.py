@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 17
+VERSION = 18
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -503,6 +503,54 @@ def switch_of_play_passes(events, min_lateral_shift_m=20.0):
                     "Which touchline is left or right depends on "
                     "clip orientation, so direction is reported "
                     "only as toward low y or high y."}
+
+def pass_length_distribution(events):
+    """How long completed passes are, in length buckets (v18).
+
+    Average pass length hides the shape of a team's passing. A side
+    playing short combinations and a side mixing short passes with
+    long diagonals can share the same average. Completed passes are
+    bucketed by straight line length from release to reception:
+    short under 10 m, medium 10 to under 20 m, long 20 to under
+    35 m, and very long 35 m or more, with count, share of completed
+    passes with positions, and per team counts. Only completed
+    passes count, so an interception that travels a long way does
+    not inflate a team's long passing numbers. Length is the
+    straight line between the first and last ball positions in the
+    event path, the same length pass_metrics reports, not the
+    distance the ball actually rolled or flew.
+    """
+    bounds = [("short", 0.0, 10.0), ("medium", 10.0, 20.0),
+              ("long", 20.0, 35.0), ("very_long", 35.0, None)]
+    buckets = [{"label": label, "min_m": low, "max_m": high, "count": 0,
+                "teams": [0, 0]} for label, low, high in bounds]
+    completed = 0
+    longest = None
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2:
+            continue
+        length = math.dist(balls[0], balls[-1])
+        completed += 1
+        longest = length if longest is None else max(longest, length)
+        for bucket in buckets:
+            if length >= bucket["min_m"] and (bucket["max_m"] is None
+                                              or length < bucket["max_m"]):
+                bucket["count"] += 1
+                if ev.get("from_team") in (0, 1):
+                    bucket["teams"][ev["from_team"]] += 1
+                break
+    for bucket in buckets:
+        bucket["share_pct"] = (round(100 * bucket["count"] / completed, 1)
+                               if completed else None)
+    return {"completed_with_positions": completed,
+            "buckets": buckets,
+            "longest_m": round(longest, 1) if longest is not None else None,
+            "note": "Length is the straight line from release to "
+                    "reception, the same length pass_metrics "
+                    "reports. Only completed passes count."}
 
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
@@ -1429,7 +1477,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "possession_sequences": possession_sequences(passes["events"]),
             "pass_thirds": pass_thirds(passes["events"]),
             "progressive_passes": progressive_passes(passes["events"]),
-            "switch_of_play_passes": switch_of_play_passes(passes["events"])}
+            "switch_of_play_passes": switch_of_play_passes(passes["events"]),
+            "pass_length_distribution": pass_length_distribution(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -1701,6 +1750,17 @@ def export():
                              q.get("switches", ""), q.get("switch_share_pct", ""),
                              q.get("avg_lateral_shift_m", ""), q.get("switches_to_low_y", ""),
                              q.get("switches_to_high_y", ""), sw.get("min_lateral_shift_m", "")])
+    dist = result.get("pass_length_distribution") or {}
+    if dist:
+        writer.writerow([]); writer.writerow(["pass_length_distribution", "bucket", "min_m", "max_m", "count", "share_pct", "team0_count", "team1_count", "longest_m_est"])
+        for q in dist.get("buckets", []):
+            teams = q.get("teams") or [0, 0]
+            writer.writerow(["pass_length_distribution", q.get("label", ""),
+                             q.get("min_m", ""), q.get("max_m", ""),
+                             q.get("count", ""), q.get("share_pct", ""),
+                             teams[0] if len(teams) > 0 else "",
+                             teams[1] if len(teams) > 1 else "",
+                             dist.get("longest_m", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

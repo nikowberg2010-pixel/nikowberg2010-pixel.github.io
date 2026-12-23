@@ -234,6 +234,64 @@ function depthTrend(reps) {
     verdict: verdict, label: label };
 }
 
+// Rep tempo trend across a set (v8). Consistency (v5) says how much
+// rep times vary, this says which way they drift: first half tempo
+// against second half tempo, plus the ascent (pushing up) time when
+// recorded, since the ascent usually slows first as a set gets hard.
+// A second half at least 15 percent slower reads as slowing, at
+// least 10 percent faster reads as speeding up. Needs at least 4
+// reps with tempo data, middle rep of an odd set sits out both
+// halves. The thresholds are a plain heuristic, not coaching or
+// medical advice, and 2D video timing is an estimate.
+function tempoTrend(reps) {
+  reps = reps || [];
+  function avg(rows, key) {
+    var vals = rows.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number" && v > 0; });
+    return vals.length ? Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length * 100) / 100 : null;
+  }
+  var timed = reps.filter(function (r) {
+    return typeof r.tempoSec === "number" && r.tempoSec > 0; });
+  if (timed.length < 4)
+    return { firstHalfTempoSec: null, secondHalfTempoSec: null,
+      tempoChangePct: null, firstHalfAscentSec: null,
+      secondHalfAscentSec: null, ascentChangePct: null,
+      verdict: "too-few-reps",
+      label: "Too few timed reps to judge tempo trend, need at least 4 reps" };
+  var half = Math.floor(timed.length / 2);
+  var first = timed.slice(0, half), last = timed.slice(timed.length - half);
+  var firstTempo = avg(first, "tempoSec"), lastTempo = avg(last, "tempoSec");
+  var firstAscent = avg(first, "ascentSec"), lastAscent = avg(last, "ascentSec");
+  function pctChange(before, after) {
+    return before !== null && after !== null && before > 0
+      ? Math.round((after - before) / before * 1000) / 10 : null;
+  }
+  var tempoChangePct = pctChange(firstTempo, lastTempo);
+  var ascentChangePct = pctChange(firstAscent, lastAscent);
+  var verdict = tempoChangePct >= 15 ? "slowing"
+    : tempoChangePct <= -10 ? "speeding-up" : "holding";
+  var detail = "second half reps average " + lastTempo + " seconds against " +
+    firstTempo + " seconds in the first half (" +
+    (tempoChangePct >= 0 ? tempoChangePct + " percent slower"
+                         : Math.abs(tempoChangePct) + " percent faster") + ")" +
+    (ascentChangePct !== null
+      ? ", ascent time " + (ascentChangePct >= 0
+          ? "up " + ascentChangePct + " percent"
+          : "down " + Math.abs(ascentChangePct) + " percent")
+      : "");
+  var label = verdict === "slowing"
+    ? "Reps slowing as the set goes on, " + detail +
+      ", that is the set getting hard, rest before the next set"
+    : verdict === "speeding-up"
+      ? "Reps getting faster as the set goes on, " + detail +
+        ", check depth is not shrinking to buy speed"
+      : "Rep tempo holding through the set, " + detail;
+  return { firstHalfTempoSec: firstTempo, secondHalfTempoSec: lastTempo,
+    tempoChangePct: tempoChangePct, firstHalfAscentSec: firstAscent,
+    secondHalfAscentSec: lastAscent, ascentChangePct: ascentChangePct,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -245,7 +303,7 @@ function summarizeSet(reps, partials) {
       label: "Too few reps to judge consistency" },
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" },
-    depthTrend: depthTrend([]),
+    depthTrend: depthTrend([]), tempoTrend: tempoTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -303,7 +361,7 @@ function summarizeSet(reps, partials) {
     bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
     avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
-    depthTrend: depthTrend(reps),
+    depthTrend: depthTrend(reps), tempoTrend: tempoTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -475,10 +533,11 @@ function cameraErrorMessage(err) {
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
             recommendNextSet: recommendNextSet, depthTrend: depthTrend,
+            tempoTrend: tempoTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 7 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 8 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

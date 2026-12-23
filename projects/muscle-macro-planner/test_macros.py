@@ -129,3 +129,37 @@ def test_macros_per_kg_above_range_and_scales_with_weight():
     assert heavy['macros_per_kg']['body_weight_kg']==round(320*0.453592,1)
     assert heavy['macros_per_kg']['protein_g_per_kg']==round(
         heavy['protein_g']/(320*0.453592),2)
+
+def test_calorie_split_percent_reconciles():
+    # Default plan: 158 g protein, 470 g carbs, 93 g fat. With the
+    # general 4, 4 and 9 kcal per gram factors that is 632, 1880 and
+    # 837 kcal, adding to the reported 3349 calories.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete',
+                 'gain_rate_lb_week':0.35,'meals':4})
+    cs=result['calorie_split']
+    assert cs['protein_kcal']==result['protein_g']*4
+    assert cs['carbs_kcal']==result['carbs_g']*4
+    assert cs['fat_kcal']==result['fat_g']*9
+    assert cs['macro_kcal_total']==result['calories']==cs['reported_calories']
+    assert (cs['protein_percent'],cs['carbs_percent'],cs['fat_percent'])==(
+        18.9,56.1,25.0)
+    assert cs['percent_sum']==100.0
+    assert cs['reconciles'] is True
+    assert cs['rounding_difference_kcal']==(
+        cs['reported_calories']-cs['planned_calories_before_rounding'])
+    assert 'not medical advice' in cs['note']
+
+def test_calorie_split_reconciles_for_cut_and_maintenance():
+    # The sanity check must hold for other plan shapes too, not just the
+    # default gain plan, and percents stay inside 0 to 100.
+    base={'sex':'female','age':20,'weight_lb':140,'height_in':66,
+          'activity':'moderate','meals':3}
+    for target in (130,140,155):
+        result=plan({**base,'target_lb':target})
+        cs=result['calorie_split']
+        assert cs['macro_kcal_total']==result['calories']
+        assert abs(cs['percent_sum']-100)<=0.2
+        assert cs['reconciles'] is True
+        for key in ('protein_percent','carbs_percent','fat_percent'):
+            assert 0<cs[key]<100

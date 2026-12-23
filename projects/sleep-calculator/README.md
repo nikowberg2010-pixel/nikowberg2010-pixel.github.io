@@ -10,7 +10,10 @@ it also estimates social jetlag from the sleep midpoint shift between
 weekday and weekend nights. It also reports wake time regularity:
 typical wake up time, typical swing in minutes, and the earliest to
 latest spread, using circular clock handling so times either side of
-midnight compare correctly.
+midnight compare correctly. The plan also suggests a nap window from
+the recommended wake and bed times, with latest start times for a
+short 20 minute nap and a full 90 minute cycle nap. Planning summary
+only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -18,9 +21,15 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.4.0
+Version: 1.5.0
 
 Changelog:
+- 2026-12-23 (1.5.0): Added a nap timing suggestion to the plan. The
+  window opens about 6 hours after the recommended wake time and a nap
+  should end at least 6 hours before the recommended bedtime, with
+  latest start times for a 20 minute nap and a 90 minute cycle nap.
+  Planning summary only, not medical advice, and a nap does not replace
+  a full night of sleep.
 - 2026-12-23 (1.4.0): Sleep log now reports wake time regularity from
   the logged wake times: circular mean wake up time, standard deviation
   in minutes, shortest arc spread from earliest to latest, and a plain
@@ -41,3 +50,4 @@ Changelog:
 Dec 23 update: weekday against weekend night comparison in the sleep log. Planning summary only, not a medical measure.
 Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure.
 Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure.
+Dec 23 update: nap timing suggestion with a window from the recommended wake and bed times and latest start times for short and full cycle naps. Planning summary only, not medical advice.

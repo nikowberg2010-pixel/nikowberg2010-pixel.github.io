@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 horizon footprint'
+VERSION='2026-12-23 earth shadow check'
 # ISS amateur voice downlink. Used as the reference frequency for every
 # satellite unless the caller picks another, so the shift stays comparable.
 DEFAULT_DOWNLINK_MHZ=145.8
@@ -147,6 +147,77 @@ def horizon_footprint(alt_km):
             'horizon_footprint_radius_km': round(re * central),
             'visible_earth_fraction_pct': round(100 * (1 - math.cos(central)) / 2, 2)}
 
+def sun_direction_eci(dt):
+    """Unit vector toward the Sun in Earth centred inertial coordinates.
+
+    Low precision solar position (mean longitude plus the two largest
+    equation of centre terms, fixed obliquity). That is accurate to
+    roughly a hundredth of a degree, far finer than the shadow edge
+    uncertainty from the spherical Earth model used here, and it needs
+    no ephemeris file or network call.
+    """
+    n=dt.timestamp()/86400-10957.5  # days since J2000.0
+    mean_lon=(280.460+0.9856474*n)%360
+    anomaly=math.radians((357.528+0.9856003*n)%360)
+    ecliptic_lon=math.radians(mean_lon+1.915*math.sin(anomaly)+0.020*math.sin(2*anomaly))
+    obliquity=math.radians(23.439-0.0000004*n)
+    return (math.cos(ecliptic_lon),
+            math.cos(obliquity)*math.sin(ecliptic_lon),
+            math.sin(obliquity)*math.sin(ecliptic_lon))
+
+def eclipse_status(pos,dt):
+    """Is the satellite inside Earth shadow at time dt?
+
+    A satellite is only visible to the naked eye when sunlight hits it
+    while the observer is in darkness, so a pass can be overhead and
+    still invisible because the satellite is eclipsed. The check uses
+    a cylindrical shadow on the same spherical Earth (radius 6371 km)
+    as elevation and slant range: behind Earth relative to the Sun,
+    with perpendicular distance from the Sun line under one Earth
+    radius. The real shadow tapers slightly and has a penumbra, so
+    results within 50 km of the edge are reported as near the edge
+    instead of a confident yes or no. Position is rebuilt from the
+    latitude, longitude and altitude already computed, rotated by
+    GMST into inertial coordinates to compare with the Sun direction.
+    """
+    if not all(math.isfinite(pos[k]) for k in ('lat','lon','alt_km')) or pos['alt_km']<0:
+        raise ValueError('Position latitude, longitude and altitude must be finite, altitude at or above zero.')
+    re=6371; radius=re+pos['alt_km']
+    lat,lon=math.radians(pos['lat']),math.radians(pos['lon'])
+    ecef=(radius*math.cos(lat)*math.cos(lon),
+          radius*math.cos(lat)*math.sin(lon),
+          radius*math.sin(lat))
+    theta=gmst(dt)
+    eci=(math.cos(theta)*ecef[0]-math.sin(theta)*ecef[1],
+         math.sin(theta)*ecef[0]+math.cos(theta)*ecef[1],
+         ecef[2])
+    sun=sun_direction_eci(dt)
+    along=sum(a*b for a,b in zip(eci,sun))  # positive toward the Sun
+    perp=math.sqrt(max(0.0,radius*radius-along*along))
+    # Signed margin in km: positive is depth inside the shadow
+    # cylinder, negative is clearance from it, so a satellite over
+    # the noon point never reports a positive margin.
+    if along<0:
+        margin=round(re-perp)
+    elif perp<=re:
+        margin=round(-along)
+    else:
+        margin=round(-math.hypot(along,perp-re))
+    if along>=0:
+        status='sunlit'
+        verdict='sunlit, on the day side of Earth'
+    elif abs(margin)<=50:
+        status='near shadow edge'
+        verdict='near the shadow edge, too close to call with this model'
+    elif margin>0:
+        status='in earth shadow'
+        verdict='in Earth shadow, sunlight blocked, not visible even overhead'
+    else:
+        status='sunlit'
+        verdict='sunlit, past the edge of Earth shadow'
+    return {'eclipse_status':status,'sunlit':status=='sunlit',
+            'shadow_margin_km':margin,'eclipse_verdict':verdict}
+
 def pass_quality(max_elevation_deg, duration_minutes):
     """Rate how good a pass is to watch, from peak height and duration.
 
@@ -179,6 +250,7 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     current.update(direction(current,obs_lat,obs_lon))
     current.update(doppler_estimate(downlink_mhz,range_rate_km_s(sat,now,obs_lat,obs_lon)))
     current.update(horizon_footprint(current['alt_km']))
+    current.update(eclipse_status(current,now))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
         # rises above 10 degrees, where it peaks, and where it sets.
@@ -189,6 +261,8 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                 'peak_direction':direction(p['max_pos'],obs_lat,obs_lon),
                 'duration_minutes':round((end_dt-p['start']).total_seconds()/60,1),
                 'quality':pass_quality(p['max_el'],(end_dt-p['start']).total_seconds()/60),
+                # Sunlit at peak is what makes a pass actually visible.
+                'peak_eclipse':eclipse_status(p['max_pos'],p['max_time']),
                 # Doppler swings from positive while approaching, through
                 # near zero at closest approach, to negative while receding.
                 'doppler_start':doppler_estimate(downlink_mhz,range_rate_km_s(sat,p['start'],obs_lat,obs_lon)),
@@ -246,9 +320,9 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)']]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

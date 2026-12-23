@@ -36,7 +36,35 @@ def calculate(data):
                             'label':_label(age,cycles)})
         recommended=next((o for o in options if o['cycles']==(6 if age<18 else 5)),options[-1])
     bed_dt=parse_time(datetime.strptime(recommended['bedtime'],'%I:%M %p').strftime('%H:%M'))
+    wake_dt=parse_time(datetime.strptime(recommended['wake_time'],'%I:%M %p').strftime('%H:%M'))
+    # Nap timing suggestion, anchored to the recommended wake and bed
+    # times. The window opens about 6 hours after waking, which lands in
+    # the early afternoon for a normal school or work wake up, and it
+    # closes so a nap ends at least 6 hours before bedtime, because a
+    # late nap can make falling asleep at night harder. Two lengths are
+    # offered: a short 20 minute nap, and a full 90 minute cycle to match
+    # the cycle length used above. Each gets the latest start time that
+    # still ends inside the window. This is a planning summary from
+    # simple timing rules, not medical advice, and a nap is not a
+    # substitute for a full night of sleep.
+    awake_minutes=(bed_dt-wake_dt).seconds//60
+    nap_start_offset=360  # minutes after waking
+    nap_latest_end_offset=awake_minutes-360  # ends 6 hours before bed
+    def nap_option(minutes,label):
+        latest_start=nap_latest_end_offset-minutes
+        return {'minutes':minutes,'label':label,
+                'start_by':fmt(wake_dt+timedelta(minutes=latest_start)),
+                'fits_window':latest_start>=nap_start_offset}
+    nap_window={'suggested_start':fmt(wake_dt+timedelta(minutes=nap_start_offset)),
+      'latest_end':fmt(wake_dt+timedelta(minutes=nap_latest_end_offset)),
+      'options':[nap_option(20,'Short nap'),nap_option(90,'Full cycle nap')],
+      'note':('Planning summary only, not medical advice. The window '
+              'starts about 6 hours after waking and ends at least 6 '
+              'hours before bedtime, so a nap is less likely to push '
+              'bedtime later. A nap does not replace a full night of '
+              'sleep.')}
     return {'options':options,'recommended':recommended,'target_hours':target,
+      'nap_window':nap_window,
       'wind_down':fmt(bed_dt-timedelta(minutes=60)),'screens_dim':fmt(bed_dt-timedelta(minutes=30)),
       'caffeine_cutoff':fmt(bed_dt-timedelta(hours=8)),
       'note':'90 minutes is an average cycle, real cycles run roughly 70 to 120 minutes and vary through the night. Use this as a planning guide and adjust by how rested you feel.'}
@@ -316,7 +344,9 @@ async function calculate(){const body={mode:$('mode').value,wake_time:$('wake').
  $('options').innerHTML=data.options.map(o=>`<div class="card ${o.cycles===data.recommended.cycles?'best':''}"><div class="big">${o.bedtime}</div>
  <p>Bedtime for ${o.sleep_hours} hours<br>${o.cycles} sleep cycles<br>Wake ${o.wake_time}<br><b>${o.label}</b></p></div>`).join('');
  $('plan').innerHTML=`<p><b>Recommended:</b> in bed by ${data.recommended.bedtime} for ${data.recommended.sleep_hours} hours.</p>
- <p>Wind down at ${data.wind_down}. Dim screens at ${data.screens_dim}. Avoid caffeine after ${data.caffeine_cutoff}.</p><p class="muted">${data.note}</p>`;}
+ <p>Wind down at ${data.wind_down}. Dim screens at ${data.screens_dim}. Avoid caffeine after ${data.caffeine_cutoff}.</p>
+ ${data.nap_window?`<p>If you nap, the suggested window starts at <b>${data.nap_window.suggested_start}</b> and a nap should end by <b>${data.nap_window.latest_end}</b>. ${data.nap_window.options.map(o=>`${o.label} (${o.minutes} minutes): start by ${o.start_by}${o.fits_window?'':' (does not fit this window)'}.`).join(' ')}</p><p class="muted">${data.nap_window.note}</p>`:''}
+ <p class="muted">${data.note}</p>`;}
 async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').value)).json();
  const a=data.analysis;
  $('log').innerHTML=data.rows.length?`<p>Last ${a.nights} nights average: <b>${a.average_hours} hours</b> against a ${a.target_hours} hour target.</p>

@@ -348,6 +348,52 @@
             results[1].letter + ", redraw it bigger and slower" };
   }
 
+  // Stroke count fit for one drawn letter (v8). The recognizer
+  // already adds a small stroke count penalty internally, but the
+  // user never saw it. This readout compares how many strokes the
+  // letter was actually drawn in (after the same cleanup the
+  // recognizer uses, so tiny specks do not count) against the
+  // stroke counts of the built in template forms for the top
+  // letter guess. Drawing in more strokes than any usual form
+  // often means a stroke got split by a pen lift, and fewer can
+  // mean two parts ran together. That reading is a heuristic from
+  // the template set, not a measured accuracy score, and plenty
+  // of people write a letter in an unusual stroke count on purpose.
+  function strokeFit(strokes) {
+    var clean = cleanStrokes(strokes);
+    if (!clean.length)
+      return { letter: null, drawnStrokes: 0, usualMin: null,
+        usualMax: null, usualCounts: [], verdict: "no letter read",
+        label: "No letter read yet, so stroke count cannot be judged." };
+    var top = recognizeLetter(clean);
+    var letter = top.length ? top[0].letter : null;
+    var counts = letter ? templateData[letter].map(function (tpl) {
+      return tpl.strokeCount; }) : [];
+    var usual = counts.filter(function (c, i) {
+      return counts.indexOf(c) === i; }).sort(function (a, b) { return a - b; });
+    var min = usual.length ? usual[0] : null;
+    var max = usual.length ? usual[usual.length - 1] : null;
+    var drawn = clean.length;
+    var verdict = drawn > max ? "extra strokes"
+      : drawn < min ? "fewer strokes than usual" : "usual stroke count";
+    var range = min === max ? "usually drawn in " + min +
+        (min === 1 ? " stroke" : " strokes")
+      : "usually drawn in " + min + " to " + max + " strokes";
+    var label = verdict === "extra strokes"
+      ? "Drawn in " + drawn + " strokes, but " + letter + " is " + range +
+        ". A pen lift may have split a stroke, keep the pen down through " +
+        "each part. Heuristic, not an accuracy score."
+      : verdict === "fewer strokes than usual"
+        ? "Drawn in " + drawn + (drawn === 1 ? " stroke" : " strokes") +
+          ", but " + letter + " is " + range +
+          ". Parts may have run together, lift the pen between parts. " +
+          "Heuristic, not an accuracy score."
+        : "Drawn in " + drawn + (drawn === 1 ? " stroke" : " strokes") +
+          ", and " + letter + " is " + range + ", so the stroke count fits.";
+    return { letter: letter, drawnStrokes: drawn, usualMin: min,
+      usualMax: max, usualCounts: usual, verdict: verdict, label: label };
+  }
+
   // ---- Segmentation: strokes in drawing order into letters ----
   // Options: guideHeight (px), slotWidth (px), guideX (px) from the guide
   // box. Slots only lower the split threshold when a stroke lands in a new
@@ -923,7 +969,7 @@
 
   global.AirWriting = {
     recognizeLetter: recognizeLetter, recognizeWord: recognizeWord,
-    letterAmbiguity: letterAmbiguity,
+    letterAmbiguity: letterAmbiguity, strokeFit: strokeFit,
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters,
     suggestCompletions: suggestCompletions, writingPace: writingPace,
@@ -931,7 +977,7 @@
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 7
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 8
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

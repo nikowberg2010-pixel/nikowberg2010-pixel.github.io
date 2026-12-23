@@ -39,8 +39,13 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 17
+    assert result["version"] == 18
     assert result["switch_of_play_passes"]["switches"] == 0
+    # The one synthetic completed pass travels 20 m, so it lands in
+    # the long bucket at 100 percent of the distribution.
+    dist = result["pass_length_distribution"]
+    assert dist["completed_with_positions"] == 1 and dist["longest_m"] == 20.0
+    assert [b["count"] for b in dist["buckets"]] == [0, 0, 1, 0]
     assert result["pass_metrics"]["completed"] == 1
     assert result["pass_metrics"]["completion_pct"] == 100.0
     assert result["progressive_passes"]["progressive"] == 1
@@ -160,3 +165,37 @@ def test_switch_of_play_threshold_is_inclusive_and_configurable():
     assert switch_of_play_passes([ev(10, 29.9)], min_lateral_shift_m=15.0)["switches"] == 1
     # A completed pass with no ball path is skipped, not crashed on.
     assert switch_of_play_passes([{"outcome": "completed", "from_team": 0, "path": []}])["completed_with_positions"] == 0
+
+def test_pass_length_distribution_buckets_completed_only():
+    from app import pass_length_distribution
+    def ev(length, team=0, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [10, 34]}, {"ball": [10 + length, 34]}]}
+    out = pass_length_distribution([
+        ev(5), ev(9.9, team=1), ev(10), ev(19.9), ev(20, team=1),
+        ev(34.9), ev(35), ev(60, team=1),
+        ev(50, outcome="intercepted"), ev(3, outcome="unknown")])
+    # Boundaries belong to the higher bucket. The intercepted 50 m
+    # ball and the unknown outcome never count.
+    assert out["completed_with_positions"] == 8
+    assert [b["label"] for b in out["buckets"]] == ["short", "medium", "long", "very_long"]
+    assert [b["count"] for b in out["buckets"]] == [2, 2, 2, 2]
+    assert [b["share_pct"] for b in out["buckets"]] == [25.0, 25.0, 25.0, 25.0]
+    assert out["buckets"][0]["teams"] == [1, 1]
+    assert out["buckets"][3]["teams"] == [1, 1]
+    assert out["buckets"][3]["max_m"] is None
+    assert out["longest_m"] == 60.0
+    assert "straight line" in out["note"]
+
+def test_pass_length_distribution_empty_and_missing_path():
+    from app import pass_length_distribution
+    out = pass_length_distribution([])
+    assert out["completed_with_positions"] == 0 and out["longest_m"] is None
+    assert [b["share_pct"] for b in out["buckets"]] == [None, None, None, None]
+    # A completed pass with no ball path is skipped, not crashed on,
+    # and a diagonal pass measures the straight line distance.
+    diag = {"outcome": "completed", "from_team": 0,
+            "path": [{"ball": [0, 0]}, {"ball": [3, 4]}]}
+    out = pass_length_distribution([diag, {"outcome": "completed", "path": []}])
+    assert out["completed_with_positions"] == 1 and out["longest_m"] == 5.0
+    assert out["buckets"][0]["count"] == 1

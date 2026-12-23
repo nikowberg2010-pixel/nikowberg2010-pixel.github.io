@@ -118,3 +118,27 @@ def test_burnout_readout_and_coast_share():
     assert h['coast_altitude_gain_m']==150
     assert h['coast_share_of_apogee_pct']==75
     assert h['coast_time_to_apogee_s']==5
+
+def test_descent_duration_and_share():
+    from app import flight_time_budget
+    s=simulate(DEFAULTS)['summary']
+    # Default flight is mostly parachute descent, not ascent.
+    assert s['ascent_time_s']==s['apogee_time_s']
+    assert s['descent_duration_s']>s['ascent_time_s']*3
+    assert 50 < s['descent_share_of_flight_pct'] < 100
+    assert abs(s['ascent_time_s']+s['descent_duration_s']-s['flight_time_s'])<0.2
+    # A bigger canopy lands softer but stays up much longer, which is
+    # the wind drift trade this readout exists to show.
+    big=simulate({**DEFAULTS,'parachute_area':0.30})['summary']
+    assert big['descent_duration_s']>s['descent_duration_s']+10
+    # No parachute means a fast fall and a short descent.
+    none=simulate({**DEFAULTS,'parachute_area':0})['summary']
+    assert none['descent_duration_s']<s['descent_duration_s']/2
+    # No liftoff means no descent to report, not fake zeros.
+    grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert grounded['descent_duration_s'] is None
+    assert grounded['descent_share_of_flight_pct'] is None
+    # Helper math on round numbers.
+    h=flight_time_budget(10,40,True)
+    assert h['descent_duration_s']==30 and h['descent_share_of_flight_pct']==75
+    assert flight_time_budget(10,40,False)['descent_duration_s'] is None

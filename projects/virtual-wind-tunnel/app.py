@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 drag power"
+VERSION = "2026-12-23 induced drag share"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -70,6 +70,44 @@ def stall_margin(shape, angle):
     return {"stall_angle_deg": stall_angle, "stall_margin_deg": margin,
             "stall_verdict": verdict}
 
+# Induced drag factor k in cd = cd0 + k * cl^2, in one place so the
+# induced drag readout can never disagree with the coefficients in
+# simulate. Shapes not listed have no induced term in this model.
+INDUCED_K = {"airfoil": 0.045, "jet": 0.08}
+
+def induced_drag(shape, cl, cd, dynamic_pressure_pa, area_m2):
+    """Split out the induced drag, the price of making lift.
+
+    A wing makes lift by deflecting air downward, and the reaction
+    tilts the lift vector backward. That backward part is induced
+    drag, and it grows with lift coefficient squared, so it dominates
+    at high angle of attack and low speed, exactly where a pilot
+    feels the controls go mushy. Profile drag is the rest: skin
+    friction, form drag, and past stall the separation term, which
+    is why the share can fall again once stalled even though total
+    drag is much worse. Shapes with no induced term in this model
+    report None instead of a fake zero share.
+    """
+    k = INDUCED_K.get(shape)
+    if k is None:
+        return {"induced_drag_coefficient": None, "induced_drag_n": None,
+                "induced_drag_share_pct": None,
+                "induced_drag_verdict": "no induced drag readout, this shape makes no lift in this model"}
+    induced_cd = k * cl * cl
+    share = round(100 * induced_cd / cd, 1) if cd > 0 else None
+    if share is None:
+        verdict = "no drag to split at these settings"
+    elif share >= 50:
+        verdict = "induced drag dominates, lift is expensive at this angle"
+    elif share >= 25:
+        verdict = "induced drag is a large share, easing the angle cuts it fast"
+    else:
+        verdict = "profile drag dominates, induced drag is a small share here"
+    return {"induced_drag_coefficient": round(induced_cd, 4),
+            "induced_drag_n": round(dynamic_pressure_pa * area_m2 * induced_cd, 1),
+            "induced_drag_share_pct": share,
+            "induced_drag_verdict": verdict}
+
 def drag_power(drag_n, speed_ms):
     """Power needed just to overcome drag, P = drag times speed.
 
@@ -109,10 +147,10 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape == "airfoil":
         # Stall is symmetric: past 15 degrees either way, lift falls.
         cl = 2 * math.pi * alpha if abs(angle) <= 15 else math.copysign(max(0.2, 1.65 - 0.06 * (abs(angle) - 15)), angle)
-        cd = cfg["cd0"] + 0.045 * cl * cl + (0.02 * max(0, abs(angle) - 15) ** 1.5)
+        cd = cfg["cd0"] + INDUCED_K["airfoil"] * cl * cl + (0.02 * max(0, abs(angle) - 15) ** 1.5)
     elif shape == "jet":
         cl = 0.08 * angle if abs(angle) <= 18 else math.copysign(max(0.3, 1.44 - 0.05 * (abs(angle) - 18)), angle)
-        cd = cfg["cd0"] + 0.08 * cl * cl + 0.012 * max(0, abs(angle) - 18) ** 1.5
+        cd = cfg["cd0"] + INDUCED_K["jet"] * cl * cl + 0.012 * max(0, abs(angle) - 18) ** 1.5
     elif shape == "car":
         cl = -0.02 * angle
         cd = cfg["cd0"] * (1 + 0.01 * abs(angle))
@@ -151,8 +189,9 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         "lift_drag_ratio": round(cl / cd, 2) if cd > 0 and cl != 0 else 0,
         "stall_warning": bool(shape in STALL_ANGLES and abs(angle) > STALL_ANGLES[shape]),
         **drag_power(drag, speed),
+        **induced_drag(shape, cl, cd, q, area),
         **stall_margin(shape, angle),
-        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses.",
+        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift.",
     }
 
 def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
@@ -210,7 +249,7 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();

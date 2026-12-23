@@ -63,6 +63,45 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     drag_n = 0.5 * RHO * v_climb ** 2 * WING_AREA * cd
     thrust_at_climb = thrust_n * max(0.0, 1.0 - v_climb / 45.0)
     climb_ms = (thrust_at_climb - drag_n) * v_climb / weight_n
+    # Climb gradient: height gained per distance travelled over the
+    # ground, which is what decides whether trees at the end of the
+    # field are a problem. Climb rate alone does not answer that,
+    # because a fast climb at high ground speed can still be shallow.
+    # Headwind steepens the gradient over the ground without changing
+    # climb rate at all. Estimate only: it holds the 1.3 x stall climb
+    # speed and ignores the rotation and acceleration transition after
+    # liftoff, so real obstacle clearance will be a bit worse.
+    climb_ground_ms = v_climb - headwind
+    if climb_ms <= 0:
+        climb_gradient_pct = None
+        climb_angle_deg = None
+        clear_15m_m = None
+        climb_gradient_verdict = ("cannot climb at this weight and thrust, "
+                                  "obstacle clearance is not available")
+    elif climb_ground_ms <= 0.5:
+        climb_gradient_pct = None
+        climb_angle_deg = None
+        clear_15m_m = None
+        climb_gradient_verdict = ("headwind nearly matches climb airspeed, so it "
+                                  "climbs almost straight up over the ground and "
+                                  "a ground gradient is not meaningful")
+    else:
+        gradient = climb_ms / climb_ground_ms
+        climb_gradient_pct = round(100 * gradient, 1)
+        climb_angle_deg = round(math.degrees(math.atan(gradient)), 1)
+        clear_15m_m = (None if roll_m is None
+                       else round(roll_m + 15.0 / gradient, 1))
+        if climb_gradient_pct < 5:
+            climb_gradient_verdict = ("shallow climb gradient, obstacle risk at "
+                                      "the end of the field, lighten the payload "
+                                      "or use more throttle")
+        elif climb_gradient_pct < 10:
+            climb_gradient_verdict = "modest climb gradient, plan obstacle clearance"
+        elif climb_gradient_pct < 25:
+            climb_gradient_verdict = "steep climb gradient, obstacles clear quickly"
+        else:
+            climb_gradient_verdict = ("very steep climb gradient for a model, "
+                                      "typical of a light airframe with strong thrust")
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -86,6 +125,10 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append("Both motors off. This is a glider with a short future.")
     if tw < 0.35:
         warnings.append("Thrust to weight under 0.35. Takeoff will be long and climb weak.")
+    if climb_ms <= 0 and thrust_n > 0:
+        warnings.append("Climb rate is zero or negative at 1.3 x stall. It may lift off in ground effect and settle back.")
+    elif climb_gradient_pct is not None and climb_gradient_pct < 5:
+        warnings.append(f"Shallow climb gradient {climb_gradient_pct:.1f} percent. Obstacles at the end of the field are a real risk.")
     if crosswind > 4:
         warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
     if headwind < -2:
@@ -104,6 +147,11 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "liftoff_kmh": round(liftoff_ms * 3.6, 1),
         "takeoff_roll_m": None if roll_m is None else round(roll_m, 1),
         "climb_ms": round(climb_ms, 2),
+        "climb_ground_speed_ms": round(climb_ground_ms, 1),
+        "climb_gradient_pct": climb_gradient_pct,
+        "climb_angle_deg": climb_angle_deg,
+        "distance_to_clear_15m_m": clear_15m_m,
+        "climb_gradient_verdict": climb_gradient_verdict,
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

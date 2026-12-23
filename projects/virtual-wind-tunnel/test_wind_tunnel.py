@@ -125,3 +125,33 @@ def test_drag_power_required():
     c=app.test_client()
     api=c.post('/api/simulate',json={'shape':'car','speed_kmh':100,'angle':0}).get_json()
     assert api['drag_power_kw']>0 and 'drag power' in api['note'].lower()
+
+def test_induced_drag_share():
+    from app import induced_drag, simulate
+    # Airfoil at 180 km/h, 6 degrees: cl about 0.66, so induced cd is
+    # 0.045 * cl^2, well over half of total cd. Lift is expensive here.
+    r=simulate('airfoil',180,6)
+    assert abs(r['induced_drag_coefficient']-0.045*r['cl']**2)<0.001
+    assert 55 < r['induced_drag_share_pct'] < 70
+    assert 'dominates' in r['induced_drag_verdict']
+    assert abs(r['induced_drag_n']-r['drag_n']*r['induced_drag_share_pct']/100)<1
+    # Near zero lift there is almost no induced drag.
+    flat=simulate('airfoil',180,0.5)
+    assert flat['induced_drag_share_pct']<10
+    assert 'profile drag dominates' in flat['induced_drag_verdict']
+    # Share grows with angle before stall, since it follows cl squared.
+    assert simulate('airfoil',180,10)['induced_drag_share_pct']>r['induced_drag_share_pct']
+    # Jet uses its own larger k, matching its coefficient model.
+    jet=simulate('jet',500,8)
+    assert abs(jet['induced_drag_coefficient']-0.08*jet['cl']**2)<0.001
+    assert jet['induced_drag_share_pct']>50
+    # Non lifting shapes honestly report no readout.
+    for shape in ('sphere','box','cylinder','car'):
+        out=simulate(shape,180,10)
+        assert out['induced_drag_share_pct'] is None
+        assert out['induced_drag_n'] is None
+    assert induced_drag('airfoil',0,0,100,1)['induced_drag_share_pct'] is None
+    # API carries it too.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['induced_drag_share_pct']==r['induced_drag_share_pct']
