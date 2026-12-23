@@ -1,0 +1,111 @@
+"""Educational RC biplane model. Original code, simplified physics.
+
+Assumptions stated plainly: sea level air, fixed wing area and CLmax,
+static thrust scaled by throttle with a simple speed falloff, rolling
+friction on grass, no ground effect model, no propeller slipstream model.
+Good for learning tradeoffs, not for certifying a real aircraft.
+"""
+import math
+
+RHO = 1.225          # kg/m3 sea level
+G = 9.81
+WING_AREA = 0.55     # m2, both wings combined, typical RC biplane
+CL_MAX = 1.15
+CD0 = 0.055          # draggy biplane with struts and fixed gear
+OSWALD_E = 0.65
+ASPECT_RATIO = 5.5
+AIRFRAME_KG = 1.6
+MU_ROLL = 0.06       # grass
+
+
+def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
+            electronics_kg=0.45, electronics_pos_cm=0.0,
+            left_running=True, right_running=True,
+            wind_ms=2.0, wind_dir_deg=0.0, gust_ms=1.0,
+            elevator_trim_deg=0.0, throttle=0.85):
+    """wind_dir_deg: 0 = headwind, 180 = tailwind, 90 = crosswind.
+    electronics_pos_cm: offset from ideal CG, positive = aft."""
+    for name, v in [("bottles", bottles), ("bottle_kg", bottle_kg),
+                    ("thrust_left_n", thrust_left_n), ("thrust_right_n", thrust_right_n),
+                    ("electronics_kg", electronics_kg), ("wind_ms", wind_ms),
+                    ("gust_ms", gust_ms), ("throttle", throttle)]:
+        if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) or v < 0:
+            raise ValueError(f"{name} must be a finite number >= 0")
+    throttle = min(throttle, 1.0)
+    payload_kg = bottles * bottle_kg
+    mass = AIRFRAME_KG + payload_kg + electronics_kg
+    weight_n = mass * G
+    thrust_n = throttle * ((thrust_left_n if left_running else 0.0) +
+                           (thrust_right_n if right_running else 0.0))
+    tw = thrust_n / weight_n
+    wing_loading = weight_n / WING_AREA           # N/m2
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    # Elevator trim shifts usable CL at rotation a little, capped.
+    trim_factor = max(0.85, min(1.10, 1.0 + 0.012 * elevator_trim_deg))
+    liftoff_ms = 1.15 * stall_ms / math.sqrt(trim_factor)
+    headwind = wind_ms * math.cos(math.radians(wind_dir_deg))
+    crosswind = abs(wind_ms * math.sin(math.radians(wind_dir_deg)))
+    ground_liftoff = max(0.0, liftoff_ms - headwind)
+    # Takeoff roll: average acceleration with thrust falloff and rolling friction.
+    warnings = []
+    if thrust_n <= MU_ROLL * weight_n:
+        roll_m = None
+        warnings.append("Thrust cannot overcome rolling friction. It will not move.")
+    else:
+        a_avg = (0.82 * thrust_n - MU_ROLL * weight_n) / mass
+        roll_m = ground_liftoff ** 2 / (2 * a_avg) if a_avg > 0 else None
+        if roll_m is None:
+            warnings.append("Acceleration too low for takeoff.")
+    # Climb at 1.3 x stall, excess power method.
+    v_climb = 1.3 * stall_ms
+    cl = 2 * weight_n / (RHO * v_climb ** 2 * WING_AREA)
+    cd = CD0 + cl ** 2 / (math.pi * ASPECT_RATIO * OSWALD_E)
+    drag_n = 0.5 * RHO * v_climb ** 2 * WING_AREA * cd
+    thrust_at_climb = thrust_n * max(0.0, 1.0 - v_climb / 45.0)
+    climb_ms = (thrust_at_climb - drag_n) * v_climb / weight_n
+    # CG stability: electronics offset moves CG, aft is worse.
+    cg_shift_cm = electronics_kg * electronics_pos_cm / mass
+    if cg_shift_cm > 2.5:
+        stability = "unstable, CG too far aft"
+        warnings.append("CG too far aft. Pitch stability is poor, move electronics forward.")
+    elif cg_shift_cm > 1.2:
+        stability = "touchy, aft CG"
+        warnings.append("Aft CG. Elevator will feel sensitive.")
+    elif cg_shift_cm < -2.5:
+        stability = "nose heavy"
+        warnings.append("Nose heavy. Needs lots of up trim and lands fast.")
+    else:
+        stability = "stable"
+    motor_out = left_running != right_running
+    yaw = None
+    if motor_out:
+        live = thrust_left_n if left_running else thrust_right_n
+        yaw = f"Motor out: {throttle * live:.1f} N off center, expect yaw toward the dead motor. Rudder into the live motor."
+        warnings.append(yaw)
+    if not left_running and not right_running:
+        warnings.append("Both motors off. This is a glider with a short future.")
+    if tw < 0.35:
+        warnings.append("Thrust to weight under 0.35. Takeoff will be long and climb weak.")
+    if crosswind > 4:
+        warnings.append(f"Crosswind {crosswind:.1f} m/s. Biplanes weathervane, use rudder on the roll.")
+    if headwind < -2:
+        warnings.append("Tailwind takeoff. Ground roll grows fast, turn around if you can.")
+    gust_margin = stall_ms - gust_ms
+    if gust_ms > 0.35 * stall_ms:
+        warnings.append("Gusts are a large fraction of stall speed. Keep speed up on approach.")
+    if abs(elevator_trim_deg) > 8:
+        warnings.append("Large elevator trim usually means the CG is off. Fix balance, not trim.")
+    return {
+        "mass_kg": round(mass, 2), "payload_kg": round(payload_kg, 2),
+        "weight_n": round(weight_n, 1), "thrust_n": round(thrust_n, 1),
+        "thrust_to_weight": round(tw, 2),
+        "wing_loading_n_m2": round(wing_loading, 1),
+        "stall_kmh": round(stall_ms * 3.6, 1),
+        "liftoff_kmh": round(liftoff_ms * 3.6, 1),
+        "takeoff_roll_m": None if roll_m is None else round(roll_m, 1),
+        "climb_ms": round(climb_ms, 2),
+        "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
+        "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
+        "gust_margin_ms": round(gust_margin, 1),
+        "warnings": warnings,
+    }

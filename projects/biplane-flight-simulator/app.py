@@ -1,0 +1,51 @@
+"""Biplane Flight Simulator, Flask front end for physics.py.
+Run: python app.py then open http://127.0.0.1:5012
+Educational model only. See physics.py for assumptions.
+"""
+from flask import Flask, jsonify, request
+from physics import analyse
+
+app = Flask(__name__)
+PAGE = """<!doctype html><title>Biplane Flight Simulator</title>
+<h1>Biplane Flight Simulator</h1>
+<p>Educational RC biplane model. Set payload bottles, motor thrust, electronics
+weight and position, wind, gusts, elevator trim and throttle, then analyse.</p>
+<form id=f>
+<label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
+<label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>
+<label>Left thrust N <input name=thrust_left_n type=number step=0.5 value=14></label>
+<label>Right thrust N <input name=thrust_right_n type=number step=0.5 value=14></label>
+<label>Electronics kg <input name=electronics_kg type=number step=0.05 value=0.45></label>
+<label>Electronics position cm, positive aft <input name=electronics_pos_cm type=number step=0.5 value=0></label>
+<label>Wind m/s <input name=wind_ms type=number step=0.5 value=2></label>
+<label>Wind direction deg, 0 headwind <input name=wind_dir_deg type=number step=5 value=0></label>
+<label>Gusts m/s <input name=gust_ms type=number step=0.5 value=1></label>
+<label>Elevator trim deg <input name=elevator_trim_deg type=number step=1 value=0></label>
+<label>Throttle 0 to 1 <input name=throttle type=number step=0.05 value=0.85></label>
+<label>Left motor running <input name=left_running type=checkbox checked></label>
+<label>Right motor running <input name=right_running type=checkbox checked></label>
+<button>Analyse</button></form><pre id=out></pre>
+<script>
+f.onsubmit=async e=>{e.preventDefault();const d={};
+for(const el of f.elements){if(!el.name)continue;
+d[el.name]=el.type==='checkbox'?el.checked:parseFloat(el.value);}
+const r=await fetch('/api/analyse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+out.textContent=JSON.stringify(await r.json(),null,2);};
+</script>"""
+
+
+@app.route("/")
+def home():
+    return PAGE
+
+
+@app.route("/api/analyse", methods=["POST"])
+def api():
+    try:
+        return jsonify(analyse(**(request.get_json(force=True) or {})))
+    except (ValueError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+
+
+if __name__ == "__main__":
+    app.run(port=5012)

@@ -305,7 +305,7 @@
       <div>
         <div class="sec-index">PROJECTS</div>
         <h2 class="sec-title">Projects</h2>
-        <p class="sec-sub">Eleven projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
+        <p class="sec-sub">Twelve projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -432,6 +432,125 @@
           <span class="tag">Python</span><span class="tag">Flask</span><span class="tag">SGP4</span><span class="tag">CelesTrak TLE data</span><span class="tag">HTML</span>
         </div>
       </article>
+
+      <article class="card" data-group="aero">
+        <div class="card-top"><div><div class="cat">Flight Simulation</div><h3>Biplane Flight Simulator</h3></div><span class="badge">Playable</span></div>
+        <p>An RC biplane setup simulator. Load payload bottles, set each motor static thrust, move the electronics to shift the CG, kill a motor, add wind and gusts, trim the elevator, then run the takeoff roll and watch it climb or refuse to.</p>
+        <ul class="feat">
+          <li><b>Weight build-up</b> from airframe, bottles, and electronics, with thrust to weight and wing loading.</li>
+          <li><b>Stall and liftoff speed</b> from wing area and CLmax, takeoff roll with rolling friction and headwind.</li>
+          <li><b>Warnings that matter:</b> aft CG instability, motor-out yaw, tailwind roll, gusts near stall speed.</li>
+        </ul>
+        <div class="tags"><span class="tag">Python</span><span class="tag">Flask</span><span class="tag">JavaScript</span><span class="tag">Aerodynamics</span></div>
+        <div class="demo">
+          <button type="button" class="btn small demo-toggle" data-target="biplaneDemo" aria-expanded="false">Fly the biplane</button>
+          <div class="demo-panel" id="biplaneDemo" hidden>
+            <h4>Biplane takeoff simulator</h4>
+            <p class="dsub">Educational model: fixed wing area 0.55 m2, CLmax 1.15, simple thrust falloff, grass rolling friction. Learning tradeoffs, not a flight manual.</p>
+            <div class="field-grid">
+              <div class="field"><label>Bottles <span id="bpBottlesV">2</span></label><input id="bpBottles" type="range" min="0" max="8" step="1" value="2"></div>
+              <div class="field"><label>Bottle kg <span id="bpBottleKgV">0.5</span></label><input id="bpBottleKg" type="range" min="0.1" max="1" step="0.1" value="0.5"></div>
+              <div class="field"><label>Left thrust N <span id="bpTLV">14</span></label><input id="bpTL" type="range" min="0" max="25" step="0.5" value="14"></div>
+              <div class="field"><label>Right thrust N <span id="bpTRV">14</span></label><input id="bpTR" type="range" min="0" max="25" step="0.5" value="14"></div>
+              <div class="field"><label>Electronics kg <span id="bpElecV">0.45</span></label><input id="bpElec" type="range" min="0.1" max="1" step="0.05" value="0.45"></div>
+              <div class="field"><label>Electronics pos cm, + aft <span id="bpPosV">0</span></label><input id="bpPos" type="range" min="-15" max="15" step="0.5" value="0"></div>
+              <div class="field"><label>Wind m/s <span id="bpWindV">2</span></label><input id="bpWind" type="range" min="0" max="12" step="0.5" value="2"></div>
+              <div class="field"><label>Wind dir deg, 0 head <span id="bpDirV">0</span></label><input id="bpDir" type="range" min="0" max="180" step="5" value="0"></div>
+              <div class="field"><label>Gusts m/s <span id="bpGustV">1</span></label><input id="bpGust" type="range" min="0" max="8" step="0.5" value="1"></div>
+              <div class="field"><label>Elevator trim deg <span id="bpTrimV">0</span></label><input id="bpTrim" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="field"><label>Throttle % <span id="bpThrV">85</span></label><input id="bpThr" type="range" min="0" max="100" step="5" value="85"></div>
+              <div class="field"><label>Motors</label><label><input id="bpLeftOn" type="checkbox" checked> Left running</label> <label><input id="bpRightOn" type="checkbox" checked> Right running</label></div>
+            </div>
+            <button type="button" class="btn primary small" id="bpFly">Take off</button>
+            <div class="visual" style="margin-top:14px"><canvas id="bpCanvas" width="640" height="300" aria-label="Biplane runway view" style="width:100%;height:auto;background:#0a1424;border-radius:12px"></canvas></div>
+            <div class="out-grid">
+              <div class="out"><div class="v" id="bpMass">...</div><div class="k">All-up mass</div></div>
+              <div class="out"><div class="v" id="bpTW">...</div><div class="k">Thrust to weight</div></div>
+              <div class="out"><div class="v" id="bpStall">...</div><div class="k">Stall speed</div></div>
+              <div class="out"><div class="v" id="bpRoll">...</div><div class="k">Takeoff roll</div></div>
+              <div class="out teal"><div class="v" id="bpClimb">...</div><div class="k">Climb rate</div></div>
+              <div class="out"><div class="v" id="bpStab">...</div><div class="k">Stability</div></div>
+            </div>
+            <p class="demo-note" id="bpWarn"></p>
+            <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/biplane-flight-simulator">Download Biplane Flight Simulator source code</a></p>
+          </div>
+        </div>
+      </article>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const ids=['bpBottles','bpBottleKg','bpTL','bpTR','bpElec','bpPos','bpWind','bpDir','bpGust','bpTrim','bpThr'];
+function calc(){
+ const bottles=+$('bpBottles').value,bkg=+$('bpBottleKg').value,elec=+$('bpElec').value,pos=+$('bpPos').value;
+ const thr=+$('bpThr').value/100,wind=+$('bpWind').value,dir=+$('bpDir').value*Math.PI/180,gust=+$('bpGust').value,trim=+$('bpTrim').value;
+ const mass=1.6+bottles*bkg+elec,W=mass*9.81;
+ const thrust=thr*(($('bpLeftOn').checked?+$('bpTL').value:0)+($('bpRightOn').checked?+$('bpTR').value:0));
+ const stall=Math.sqrt(2*W/(1.225*0.55*1.15));
+ const trimF=Math.max(0.85,Math.min(1.10,1+0.012*trim));
+ const liftoff=1.15*stall/Math.sqrt(trimF),head=wind*Math.cos(dir),cross=Math.abs(wind*Math.sin(dir));
+ const ground=Math.max(0,liftoff-head);
+ let roll=null;const a=(0.82*thrust-0.06*W)/mass;
+ if(thrust>0.06*W&&a>0)roll=ground*ground/(2*a);
+ const vc=1.3*stall,cl=2*W/(1.225*vc*vc*0.55),cd=0.055+cl*cl/(Math.PI*5.5*0.65);
+ const drag=0.5*1.225*vc*vc*0.55*cd,climb=(thrust*Math.max(0,1-vc/45)-drag)*vc/W;
+ const cg=elec*pos/mass;
+ let stab='stable';const warn=[];
+ if(cg>2.5){stab='unstable aft CG';warn.push('CG too far aft, move electronics forward.');}
+ else if(cg>1.2){stab='touchy aft CG';warn.push('Aft CG, elevator will feel sensitive.');}
+ else if(cg<-2.5){stab='nose heavy';warn.push('Nose heavy, lands fast.');}
+ if($('bpLeftOn').checked!==$('bpRightOn').checked)warn.push('Motor out: expect yaw toward the dead motor, rudder into the live motor.');
+ if(!$('bpLeftOn').checked&&!$('bpRightOn').checked)warn.push('Both motors off.');
+ if(thrust/W<0.35)warn.push('Thrust to weight under 0.35, long roll and weak climb.');
+ if(cross>4)warn.push('Strong crosswind '+cross.toFixed(1)+' m/s.');
+ if(head<-2)warn.push('Tailwind takeoff, roll grows fast.');
+ if(gust>0.35*stall)warn.push('Gusts are a large fraction of stall speed.');
+ if(Math.abs(trim)>8)warn.push('Large trim usually means CG is off.');
+ ids.forEach(id=>{const v=$(id+'V');if(v)v.textContent=$(id).value;});
+ $('bpMass').textContent=mass.toFixed(2)+' kg';
+ $('bpTW').textContent=(thrust/W).toFixed(2);
+ $('bpStall').textContent=(stall*3.6).toFixed(0)+' km/h';
+ $('bpRoll').textContent=roll===null?'no takeoff':roll.toFixed(1)+' m';
+ $('bpClimb').textContent=climb.toFixed(1)+' m/s';
+ $('bpStab').textContent=stab;
+ $('bpWarn').textContent=warn.join(' ')||'Setup looks flyable in this educational model.';
+ return{roll,climb,stall,liftoff,a,ground,motorOut:$('bpLeftOn').checked!==$('bpRightOn').checked,cg};
+}
+function draw(t,r){
+ const c=$('bpCanvas'),x=c.getContext('2d'),W=c.width,H=c.height;
+ x.fillStyle='#0a1424';x.fillRect(0,0,W,H);
+ x.fillStyle='#12351f';x.fillRect(0,H-70,W,70);
+ x.fillStyle='#2b2f36';x.beginPath();x.moveTo(60,H-70);x.lineTo(W-60,H-70);x.lineTo(W-20,H);x.lineTo(20,H);x.closePath();x.fill();
+ x.strokeStyle='#f5c518';x.setLineDash([18,14]);x.lineWidth=4;x.beginPath();x.moveTo(70,H-52);x.lineTo(W-70,H-52);x.stroke();x.setLineDash([]);
+ x.fillStyle='#9fb4cc';x.font='13px monospace';x.fillText('runway, wind and setup from sliders',16,22);
+ let px=90,py=H-78,pitch=0,yaw=0;
+ if(r.roll!==null){
+   const frac=Math.min(1,t/4);
+   px=90+frac*(W-220);
+   if(frac>0.55){const up=(frac-0.55)/0.45;py-=(r.climb>0?up*130:up*25);pitch=-up*0.22;}
+   if(r.motorOut)yaw=Math.sin(t*3)*0.08;
+ }else{px=90+Math.min(30,t*6);}
+ x.save();x.translate(px,py);x.rotate(pitch+yaw);
+ x.fillStyle='#c0392b';x.fillRect(-34,-8,68,13);
+ x.fillStyle='#e67e22';x.fillRect(-30,-30,60,7);x.fillRect(-30,-2,60,7);
+ x.strokeStyle='#f5c518';x.lineWidth=2;
+ [-22,-6,10,24].forEach(dx=>{x.beginPath();x.moveTo(dx,-23);x.lineTo(dx,-2);x.stroke();});
+ x.fillStyle='#c0392b';x.beginPath();x.moveTo(-34,-8);x.lineTo(-50,-24);x.lineTo(-44,-4);x.closePath();x.fill();
+ x.fillStyle='#7fd4ff';x.beginPath();x.ellipse(8,-12,12,6,0,0,7);x.fill();
+ x.strokeStyle='#ddd';x.beginPath();x.moveTo(38,-20);x.lineTo(38,8);x.stroke();
+ x.fillStyle='#111';x.beginPath();x.arc(-12,10,7,0,7);x.arc(18,10,7,0,7);x.fill();
+ x.restore();
+ x.fillStyle='#f3d67a';x.font='13px monospace';
+ x.fillText(r.roll===null?'not enough thrust to take off':'roll '+r.roll.toFixed(1)+' m, climb '+r.climb.toFixed(1)+' m/s',16,H-12);
+}
+let anim=null;
+function fly(){const r=calc();if(anim)cancelAnimationFrame(anim);const t0=performance.now();
+ const step=now=>{const t=(now-t0)/1000;draw(Math.min(t,4.5),r);if(t<4.5)anim=requestAnimationFrame(step);};
+ anim=requestAnimationFrame(step);}
+ids.concat(['bpLeftOn','bpRightOn']).forEach(id=>$(id).addEventListener('input',()=>{calc();draw(0,calc());}));
+$('bpFly').addEventListener('click',fly);
+calc();draw(0,calc());
+})();
+</script>
 
         </div>
   </section>
@@ -3162,6 +3281,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/sleep-calculator">Sleep Calculator source code</a></li>
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/muscle-macro-planner">Muscle Macro Planner source code</a></li>
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/virtual-wind-tunnel">Virtual Wind Tunnel source code</a></li>
+<li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/biplane-flight-simulator">Biplane Flight Simulator source code</a></li>
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Premier League Match Predictor source code</a></li>
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/air-writing">Air Writing source code</a></li>
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/form-analyzer">Push-Up and Squat Form Analyzer source code</a></li>
