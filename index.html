@@ -328,7 +328,7 @@
           </div>
         </div>
         <p>Set a rocket's dry mass, propellant, thrust, burn time, diameter, drag, and launch angle, then fly it. The simulator models thrust, propellant mass loss, gravity, air density that thins with altitude, aerodynamic drag, the coast phase, and parachute descent.</p>
-<p class="demo-note">Dec 23 update: the full version takes a steady wind speed and reports how far the parachute descent drifts downwind before touchdown, for recovery planning. Dec 23 update: it also reports rail exit speed, because fins only steer once air flows over them and a slow exit risks weathercocking. Dec 23 update: ejection timing check with a motor delay input, reporting deploy speed and timing versus apogee with a warning when the parachute would open violently.</p>
+<p class="demo-note">Dec 23 update: the full version takes a steady wind speed and reports how far the parachute descent drifts downwind before touchdown, for recovery planning. Dec 23 update: it also reports rail exit speed, because fins only steer once air flows over them and a slow exit risks weathercocking. Dec 23 update: ejection timing check with a motor delay input, reporting deploy speed and timing versus apogee with a warning when the parachute would open violently. Dec 23 update: burnout readout reports burnout time, altitude and speed, plus coast share of apogee. For the default rocket the motor stops at 56.9 m and coasting adds 73.6 percent of the apogee.</p>
         <ul class="feat">
           <li><b>Outputs</b> apogee, max speed, range, flight time, and thrust to weight ratio.</li>
           <li><b>Flight path chart</b> drawn from the simulated trajectory, plus CSV export of the flight data.</li>
@@ -376,7 +376,7 @@
           <span class="badge">Playable</span>
         </div>
         <p>Design a rocket from the nose cone down, then fly it. Choose the body shape and material for aerodynamics, pick an engine and fuel type (solid, kerosene, methane, hydrogen, or ion), set the fuel load, and add fins, steering systems, and a parachute. A live flight computer estimates thrust to weight, stability, drag, delta-v, and apogee before you commit to launch.</p>
-<p class="demo-note">Dec 23 update: the flight computer now predicts max-Q, the peak air pressure on ascent, and warns when a build would be crushed by its own speed. Dec 23 update: it also tracks gravity loss and drag loss, the delta-v your engine paid for that never became speed. Dec 23 update: the flight computer shows propellant mass fraction and mass ratio with a fuel light, balanced, or fuel heavy verdict.</p>
+<p class="demo-note">Dec 23 update: the flight computer now predicts max-Q, the peak air pressure on ascent, and warns when a build would be crushed by its own speed. Dec 23 update: it also tracks gravity loss and drag loss, the delta-v your engine paid for that never became speed. Dec 23 update: the flight computer shows propellant mass fraction and mass ratio with a fuel light, balanced, or fuel heavy verdict. Dec 23 update: the flight computer shows peak g at burnout, the hardest push of the flight, because the same thrust shoves only the dry rocket once fuel is gone. Balanced peaks near 3.4 g, Solid chaos near 8.7 g.</p>
         <ul class="feat">
           <li><b>Real tradeoffs.</b> More fuel means more mass, bigger fins mean more stability and more drag, and a weak engine never leaves the pad.</li>
           <li><b>Physics flight.</b> Gravity, air that thins with altitude, fuel burn-off, wind, and wobble, with steering and throttle control during ascent.</li>
@@ -398,7 +398,7 @@
           </div>
         </div>
         <p>Tracks five satellites, the <strong>ISS, NOAA 19, Terra, Aqua, and Suomi NPP</strong>, using live orbital data from CelesTrak propagated with the SGP4 model. It plots each satellite's ground track and shows latitude, longitude, altitude, speed, and elevation as seen from Chantilly, Virginia.</p>
-<p class="demo-note">Dec 23 update: the tracker now shows slant range, the straight line distance from you to the satellite, live and at each pass peak. Dec 23 update: each predicted pass also gets a quality rating from its peak height and duration, so a low pass behind the trees is flagged before you go outside. Dec 23 update: Doppler shift estimate at 145.8 MHz for the current position and each pass, positive while approaching and negative while receding.</p>
+<p class="demo-note">Dec 23 update: the tracker now shows slant range, the straight line distance from you to the satellite, live and at each pass peak. Dec 23 update: each predicted pass also gets a quality rating from its peak height and duration, so a low pass behind the trees is flagged before you go outside. Dec 23 update: Doppler shift estimate at 145.8 MHz for the current position and each pass, positive while approaching and negative while receding. Dec 23 update: horizon footprint radius and Earth surface in view from the satellite altitude, on a spherical Earth model. From ISS altitude the footprint radius is about 2252 km, yet that is only about 3.09 percent of the surface.</p>
         <div class="visual">
           <svg viewBox="0 0 520 250" role="img" aria-label="Illustrative world map with a satellite ground track">
             <rect x="1" y="1" width="518" height="248" rx="8" fill="#0a1424"/>
@@ -440,7 +440,7 @@
 <section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
 <p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
-<p class="demo-note">Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder. Dec 23 update: it also names the Reynolds regime, including the drag crisis range where a fixed coefficient for round shapes is least trustworthy. Dec 23 update: stall margin readout showing degrees remaining to the stall angle with a near stall warning, in both the app and the standalone demo.</p>
+<p class="demo-note">Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder. Dec 23 update: it also names the Reynolds regime, including the drag crisis range where a fixed coefficient for round shapes is least trustworthy. Dec 23 update: stall margin readout showing degrees remaining to the stall angle with a near stall warning, in both the app and the standalone demo. Dec 23 update: drag power required in kilowatts and horsepower, drag times speed, in both the app and the standalone demo. It grows with speed cubed, so doubling speed takes about eight times the power.</p>
 <label>Object <select id="wtObject"><option value="airfoil">Airfoil wing</option><option value="jet">F/A-18 style jet</option><option value="car">Car</option><option value="sphere">Sphere</option><option value="cylinder">Cylinder</option><option value="box">Box</option><option value="teardrop">Teardrop</option></select></label>
 <label>Wind speed km/h <input id="wtSpeed" type="range" min="20" max="400" value="180"></label>
 <label>Angle <span id="wtAngleVal">6 degrees</span> <input id="wtAngle" type="range" min="-90" max="90" value="6"></label> <button id="wtReset" type="button">Reset orientation</button> <button id="wtFlip" type="button">Flip angle</button> <span>Drag on the tunnel to rotate the object however you like. Mouse wheel and arrow keys work too.</span>
@@ -635,7 +635,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million &nbsp; Mach '+(ar.v/343).toFixed(3)+' &nbsp; Lift to drag '+(cd>0?(cl/cd).toFixed(1):'0')+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million &nbsp; Mach '+(ar.v/343).toFixed(3)+' &nbsp; Lift to drag '+(cd>0?(cl/cd).toFixed(1):'0')+' &nbsp; Drag power '+fmtN(drag*ar.v/1000)+' kW ('+(drag*ar.v/745.7).toFixed(1)+' hp)'+(Math.abs(ang)>=15&&(obj==='airfoil'||obj==='jet')?'<br><strong>Stall region:</strong> lift coefficient falling, drag rising from separation.':'')+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }
@@ -706,7 +706,7 @@ draw();
 <section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration.
-<p class="demo-note">blended with logistic calibration. Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim. Dec 23 update: v4 adds win margin chances, home or away by two or more and one goal game, from the same scoreline matrix. Dec 23 update: v5 draw no bet chances and scoreline spread, entropy and effective scorelines from the same matrix so open matches read wider than tight ones, with no accuracy claim.</p> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
+<p class="demo-note">blended with logistic calibration. Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim. Dec 23 update: v4 adds win margin chances, home or away by two or more and one goal game, from the same scoreline matrix. Dec 23 update: v5 draw no bet chances and scoreline spread, entropy and effective scorelines from the same matrix so open matches read wider than tight ones, with no accuracy claim. Dec 23 update: v6 double chance chances, home or draw, away or draw, and home or away from the scoreline matrix, with no accuracy claim.</p> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tbody><tr><td>2026-12-19<br><b>Brentford vs Newcastle United</b><br><small>predicted goals 1.90 to 0.73, score 1-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:62.4%;background:#37d67a'></i><i style='width:20.7%;background:#f5c518'></i><i style='width:16.9%;background:#4da3ff'></i></div><small>62.4% home, 20.7% draw, 16.9% away</small></td></tr><tr><td>2026-12-19<br><b>Bournemouth vs Coventry City</b><br><small>predicted goals 2.29 to 0.83, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:68.0%;background:#37d67a'></i><i style='width:17.6%;background:#f5c518'></i><i style='width:14.4%;background:#4da3ff'></i></div><small>68.0% home, 17.6% draw, 14.4% away</small></td></tr><tr><td>2026-12-19<br><b>Leeds United vs Fulham</b><br><small>predicted goals 1.48 to 0.51, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:60.5%;background:#37d67a'></i><i style='width:25.0%;background:#f5c518'></i><i style='width:14.5%;background:#4da3ff'></i></div><small>60.5% home, 25.0% draw, 14.5% away</small></td></tr><tr><td>2026-12-19<br><b>Manchester City vs Hull City</b><br><small>predicted goals 1.51 to 1.02, score 1-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.1%;background:#37d67a'></i><i style='width:24.8%;background:#f5c518'></i><i style='width:26.1%;background:#4da3ff'></i></div><small>49.1% home, 24.8% draw, 26.1% away</small></td></tr><tr><td>2026-12-19<br><b>Liverpool vs Tottenham Hotspur</b><br><small>predicted goals 1.24 to 0.66, score 1-0, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:50.4%;background:#37d67a'></i><i style='width:28.4%;background:#f5c518'></i><i style='width:21.2%;background:#4da3ff'></i></div><small>50.4% home, 28.4% draw, 21.2% away</small></td></tr><tr><td>2026-12-20<br><b>Brighton vs Ipswich Town</b><br><small>predicted goals 2.90 to 0.52, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:83.1%;background:#37d67a'></i><i style='width:10.7%;background:#f5c518'></i><i style='width:6.2%;background:#4da3ff'></i></div><small>83.1% home, 10.7% draw, 6.2% away</small></td></tr><tr><td>2026-12-20<br><b>Nottingham Forest vs Everton</b><br><small>predicted goals 1.17 to 0.91, score 1-0, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:41.2%;background:#37d67a'></i><i style='width:28.3%;background:#f5c518'></i><i style='width:30.5%;background:#4da3ff'></i></div><small>41.2% home, 28.3% draw, 30.5% away</small></td></tr><tr><td>2026-12-20<br><b>Sunderland vs Crystal Palace</b><br><small>predicted goals 1.54 to 1.10, score 1-1, Low confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:47.7%;background:#37d67a'></i><i style='width:24.5%;background:#f5c518'></i><i style='width:27.8%;background:#4da3ff'></i></div><small>47.7% home, 24.5% draw, 27.8% away</small></td></tr><tr><td>2026-12-20<br><b>Arsenal vs Manchester United</b><br><small>predicted goals 2.83 to 0.56, score 2-0, High confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:82.6%;background:#37d67a'></i><i style='width:11.5%;background:#f5c518'></i><i style='width:5.9%;background:#4da3ff'></i></div><small>82.6% home, 11.5% draw, 5.9% away</small></td></tr><tr><td>2026-12-21<br><b>Chelsea vs Aston Villa</b><br><small>predicted goals 2.15 to 1.59, score 2-1, Medium confidence</small></td><td style='min-width:220px'><div style='display:flex;height:16px;border-radius:99px;overflow:hidden'><i style='width:49.9%;background:#37d67a'></i><i style='width:20.3%;background:#f5c518'></i><i style='width:29.8%;background:#4da3ff'></i></div><small>49.9% home, 20.3% draw, 29.8% away</small></td></tr></tbody></table></div>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/premier-league-predictor">Download Premier League Match Predictor source code</a> Dec 23 update: both teams to score, over or under 2.5 goals, clean sheet chances, and expected points, all from the same Poisson scoreline matrix.</p></section>
 
@@ -715,7 +715,7 @@ draw();
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2>Pitch Replay version history</h2>
-<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v16</strong>.</p>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v17</strong>.</p>
 <ol>
 <li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
 <li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
@@ -733,6 +733,7 @@ draw();
 <li><strong>v14, possession sequences:</strong> completed passes chain into sequences when the receiver makes the next completed pass for the same team within 12 seconds, reporting longest build up, average chain length, and where chains break. Tested on synthetic data only so far.</li>
 <li><strong>v15, pass thirds:</strong> completed passes counted by the pitch third they start in, plus how many reach the high x third. Bands are named by pitch x because attacking direction is not known from a clip. Tested on synthetic data only so far.</li>
 <li><strong>v16, progressive passes:</strong> completed passes moving the ball at least 15 metres along pitch x, with count, share, and average gain per team. Attacking direction is not known from a clip by default, so a long backward pass counts too and the result says so. Tested on synthetic data only so far.</li>
+<li><strong>v17, switch of play passes:</strong> completed passes moving the ball at least 20 metres across pitch y, with count, share, and average lateral shift per team. Which touchline is left or right depends on clip orientation, so direction is reported only as toward low y or high y. Tested on synthetic data only so far.</li>
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
@@ -792,7 +793,8 @@ draw();
 <div class="fa-card"><b id="faScore">-</b><span>Form score, last rep</span></div>
 </div>
 <p id="faFeedback" aria-live="polite">Demo skeleton feeding the same analyzer used on webcam video.</p>
-<p class="demo-note">Dec 23 update: v6 next set recommendation, clean repeatable sets earn a small rep increase while partial heavy, faded, or one sided sets back off or hold steady first.</p>
+<p id="faDepthTrend" aria-live="polite"></p>
+<p class="demo-note">Dec 23 update: v6 next set recommendation, clean repeatable sets earn a small rep increase while partial heavy, faded, or one sided sets back off or hold steady first. Dec 23 update: v7 depth trend, first half vs second half depth and range so shallowing reps late in a set show up.</p>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/form-analyzer">Download Push-Up and Squat Form Analyzer source code</a>. Local app runs on port 5010 with webcam, uploaded video, CFA 2 minute test, set history, and CSV export.</p>
 <script>
 // Push-Up and Squat Form Analyzer core logic.
@@ -977,6 +979,60 @@ function feedback(rep, exercise) {
   return tips;
 }
 
+
+// Depth trend across a set (v7). Compares the first half of the set
+// with the second half on depth angle (smaller is deeper) and range
+// of motion (larger is a fuller rep), so reps quietly getting
+// shallower late in a set show up as a number, not just a feeling.
+// The percent drop is the range of motion drop from first half to
+// second half. Needs at least 4 reps, same as the fatigue trend,
+// and the middle rep of an odd set sits out both halves. When range
+// data is missing the verdict falls back to depth angle drift.
+function depthTrend(reps) {
+  reps = reps || [];
+  function avg(rows, key) {
+    var vals = rows.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number"; });
+    return vals.length ? Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length * 10) / 10 : null;
+  }
+  if (reps.length < 4)
+    return { firstHalfDepthAngle: null, secondHalfDepthAngle: null,
+      depthDriftDeg: null, firstHalfRangeDeg: null, secondHalfRangeDeg: null,
+      rangeDropPct: null, verdict: "too-few-reps",
+      label: "Too few reps to judge depth trend, need at least 4 reps" };
+  var half = Math.floor(reps.length / 2);
+  var first = reps.slice(0, half), last = reps.slice(reps.length - half);
+  var firstDepth = avg(first, "depthAngle"), lastDepth = avg(last, "depthAngle");
+  var firstRange = avg(first, "rangeOfMotion"), lastRange = avg(last, "rangeOfMotion");
+  var drift = firstDepth !== null && lastDepth !== null
+    ? Math.round((lastDepth - firstDepth) * 10) / 10 : null;
+  var rangeDropPct = firstRange !== null && lastRange !== null && firstRange > 0
+    ? Math.round((firstRange - lastRange) / firstRange * 1000) / 10 : null;
+  var shallowing = (rangeDropPct !== null && rangeDropPct >= 15) ||
+                   (drift !== null && drift >= 12);
+  var deepening = !shallowing &&
+    ((rangeDropPct !== null && rangeDropPct <= -10) ||
+     (drift !== null && drift <= -8));
+  var verdict = shallowing ? "shallowing" : deepening ? "deepening" : "holding";
+  var detail = rangeDropPct !== null
+    ? "second half range of motion is " +
+      (rangeDropPct >= 0 ? "down " + rangeDropPct + " percent"
+                         : "up " + Math.abs(rangeDropPct) + " percent") +
+      " on the first half"
+    : drift !== null
+      ? "second half depth angle drifted " + drift + " degrees"
+      : "no depth data recorded";
+  var label = verdict === "shallowing"
+    ? "Depth fading late in the set, " + detail + ", rest or end the set"
+    : verdict === "deepening"
+      ? "Depth improving as the set goes on, " + detail
+      : "Depth holding through the set, " + detail;
+  return { firstHalfDepthAngle: firstDepth, secondHalfDepthAngle: lastDepth,
+    depthDriftDeg: drift, firstHalfRangeDeg: firstRange,
+    secondHalfRangeDeg: lastRange, rangeDropPct: rangeDropPct,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -988,6 +1044,7 @@ function summarizeSet(reps, partials) {
       label: "Too few reps to judge consistency" },
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" },
+    depthTrend: depthTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -1045,6 +1102,7 @@ function summarizeSet(reps, partials) {
     bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
     avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
+    depthTrend: depthTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -1215,10 +1273,11 @@ function cameraErrorMessage(err) {
 
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
-            recommendNextSet: recommendNextSet, syntheticPose: syntheticPose,
+            recommendNextSet: recommendNextSet, depthTrend: depthTrend,
+            syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 6 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 7 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -1343,6 +1402,8 @@ function onLandmarks(lm, mirror, now) {
     setFeedback("Rep " + ev.rep.n + ", score " + ev.rep.score + ", depth " +
       ev.rep.depthAngle + " deg, range of motion " + ev.rep.rangeOfMotion +
       " deg, tempo " + ev.rep.tempoSec + "s. " + ev.rep.feedback.join(". ") + ".");
+    var trend = FormAnalyzer.depthTrend(counter.reps);
+    $("faDepthTrend").textContent = "Depth trend: " + trend.label + ".";
     $("faBadge").textContent = "REPS " + counter.reps.length +
       (counter.partials ? " (+" + counter.partials + " partial)" : "");
   } else if (ev && ev.type === "partial") {
@@ -1621,14 +1682,14 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 <button id="aw2Speak" type="button">Speak</button>
 </div>
 <p class="aw2-muted">Honest limits: capital letters only, one word at a time, and letters still need a small gap or their own guide slot. Similar shapes like O and Q or I and T can confuse it, which is why top 3 guesses are shown and clickable. Template matching with hand tuned tracking, not a trained neural network. If the pen never lifts between letters the strokes join into one scribble, so make the fist clear between letters.</p>
-<p class="demo-note">Dec 23 update: v6 word completions while writing, letters so far suggest likely finished words and an ambiguous letter keeps both branches alive instead of forcing the first guess.</p>
+<p class="demo-note">Dec 23 update: v6 word completions while writing, letters so far suggest likely finished words and an ambiguous letter keeps both branches alive instead of forcing the first guess. Dec 23 update: v7 live writing pace readout with a rushed warning when letters come too fast to stay clear. Heuristic warning, not a measured accuracy score.</p>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/air-writing">Download Air Writing source code</a>, including the recognizer, tracking session, and synthetic tests.</p>
 </div>
 </section>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script>
-// Air Writing recognizer and pen tracking, version 6.
+// Air Writing recognizer and pen tracking, version 7.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -2188,6 +2249,52 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     return ranked.slice(0, max);
   }
 
+  // Writing pace feedback. Input is the timestamps (ms) at which
+  // letters were finished, plus the current time. Pace is letters
+  // per minute over a rolling window (default 60 s), counted by
+  // the gaps between letters, so a pause since the last letter
+  // pulls the pace down instead of leaving a stale fast reading.
+  // Under about one second per letter including the fist between
+  // letters, shapes and gaps usually get sloppy and recognition
+  // can drop, so over 50 letters a minute earns a rushed warning.
+  // That threshold is a heuristic from how the pen gestures work,
+  // not a measured accuracy score. Fewer than 4 letters in the
+  // window is too little to judge, so no pace is claimed.
+  function writingPace(timestamps, nowMs, windowMs) {
+    var window = windowMs || 60000;
+    var now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : Date.now();
+    var times = (Array.isArray(timestamps) ? timestamps : [])
+      .filter(function (t) {
+        return typeof t === "number" && isFinite(t) && t <= now && now - t <= window;
+      })
+      .sort(function (a, b) { return a - b; });
+    var warming = { letters: times.length, perMinute: null, level: "warming up",
+      rushed: false,
+      label: "Pace: keep writing, a few more letters before pace can be judged." };
+    if (times.length < 4) return warming;
+    var spanMs = now - times[0];
+    if (spanMs < 1500) return warming;
+    var perMinute = Math.round((times.length - 1) / (spanMs / 60000));
+    if (perMinute > 50) {
+      return { letters: times.length, perMinute: perMinute, level: "rushed",
+        rushed: true,
+        label: "Pace: about " + perMinute + " letters a minute, that is rushed. " +
+          "Slow down a little and make the fist clear between letters, so each " +
+          "letter keeps its gap and shape. Heuristic warning, not a measured " +
+          "accuracy score." };
+    }
+    if (perMinute >= 30) {
+      return { letters: times.length, perMinute: perMinute, level: "brisk",
+        rushed: false,
+        label: "Pace: about " + perMinute + " letters a minute, brisk but fine " +
+          "while the letters stay clear." };
+    }
+    return { letters: times.length, perMinute: perMinute, level: "steady",
+      rushed: false,
+      label: "Pace: about " + perMinute + " letters a minute, a steady pace " +
+        "for clear letters." };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -2510,11 +2617,12 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     letterAmbiguity: letterAmbiguity,
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters,
-    suggestCompletions: suggestCompletions, templates: T,
+    suggestCompletions: suggestCompletions, writingPace: writingPace,
+    templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 6
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 7
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -2915,13 +3023,14 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             <div class="field-grid" style="margin-top:14px">
               <div class="field"><label for="spTax">Tax (%)</label><input id="spTax" type="number" step="0.1" min="0" value="6" /></div>
               <div class="field"><label for="spTip">Tip (%)</label><input id="spTip" type="number" step="0.5" min="0" value="18" /></div>
+              <div class="field"><label for="spSurcharge">Card surcharge (%)</label><input id="spSurcharge" type="number" step="0.1" min="0" max="20" value="0" /></div>
               <div class="field"><label for="spPayer">Who paid the check?</label>
                 <select id="spPayer"><option>Niko</option><option>Alex</option><option>Sam</option></select>
               </div>
             </div>
             <button type="button" class="btn primary small" id="spCalc">Split the check</button>
             <div id="splitResults"></div>
-            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5. Dec 23 update: split payment support, enter what each person already paid and settle up uses net balances with the fewest payments. Dec 23 update: it also shows what each person would pay under a plain even split, and the difference itemizing makes for them. Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip.</p>
+            <p class="demo-note">Tax and tip are split in proportion to each person's subtotal, and rounding is adjusted on the largest share so the cents add up exactly. The full version can now round the tip up to the next $1 or $5. Dec 23 update: split payment support, enter what each person already paid and settle up uses net balances with the fewest payments. Dec 23 update: it also shows what each person would pay under a plain even split, and the difference itemizing makes for them. Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip. Dec 23 update: optional card surcharge percent, split proportionally in exact cents so the total still reconciles.</p>
           </div>
         </div>
       </article>
@@ -2953,7 +3062,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="slCalc">Get bedtimes</button>
             <div class="cycle-row" id="sleepResults" style="margin-top:14px"></div>
-            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure. Dec 23 update: the log also compares hours slept on nights rated rested against nights rated poor. Dec 23 update: it also compares weekday nights against weekend nights, so a weekend that is repaying weekday sleep debt gets called out. Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure.</p>
+            <p class="demo-note" id="sleepPlan"></p><p class="demo-note">Dec 23: the full version sleep log now totals sleep debt against your target and rates duration consistency. Planning summary only, not a medical measure. Dec 23 update: the log also compares hours slept on nights rated rested against nights rated poor. Dec 23 update: it also compares weekday nights against weekend nights, so a weekend that is repaying weekday sleep debt gets called out. Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure. Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure.</p>
           </div>
         </div>
       </article>
@@ -3000,7 +3109,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
             </div>
             <button type="button" class="btn primary small" id="mcCalc">Calculate my plan</button>
             <div class="out-grid" id="macroResults"></div>
-            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day. Dec 23 update: training day and rest day calorie targets keep the same weekly average, with carbs carrying the difference. Dec 23 update: it also checks protein spread per meal against the roughly 0.4 grams per kilogram target, because one giant dinner does not make up for a protein free breakfast. Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice.</p>
+            <p class="demo-note" id="macroNote"></p><p class="demo-note">Dec 23: enter a few weeks of weigh ins in the full version and it compares your real trend with the planned rate, suggesting a calorie change capped at 300 a day. Dec 23 update: training day and rest day calorie targets keep the same weekly average, with carbs carrying the difference. Dec 23 update: it also checks protein spread per meal against the roughly 0.4 grams per kilogram target, because one giant dinner does not make up for a protein free breakfast. Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice. Dec 23 update: protein, carbs and fat in grams per kg of body weight, with protein shown against a general 1.6 to 2.2 g per kg guidance range. General information only, not medical advice.</p>
           </div>
         </div>
       </article>
@@ -3243,6 +3352,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
   $("spCalc").addEventListener("click", function(){
     var taxPct = Math.min(30, Math.max(0, parseFloat($("spTax").value) || 0));
     var tipPct = Math.min(100, Math.max(0, parseFloat($("spTip").value) || 0));
+    var surchargePct = Math.min(20, Math.max(0, parseFloat($("spSurcharge").value) || 0));
     var payer = $("spPayer").value;
     var sub = { Niko: 0, Alex: 0, Sam: 0 };
     splitItems.forEach(function(item){
@@ -3251,7 +3361,8 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     });
     var subtotal = people.reduce(function(a, p){ return a + sub[p]; }, 0);
     var tax = subtotal * taxPct / 100, tip = subtotal * tipPct / 100;
-    var total = subtotal + tax + tip;
+    var surcharge = (subtotal + tax + tip) * surchargePct / 100;
+    var total = subtotal + tax + tip + surcharge;
     var owed = {};
     people.forEach(function(p){ owed[p] = subtotal > 0 ? sub[p] / subtotal * total : 0; });
     /* Exact cent rounding: fix the drift on the largest share. */
@@ -3262,7 +3373,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       var largest = people.reduce(function(a, p){ return rounded[p] > rounded[a] ? p : a; }, people[0]);
       rounded[largest] = Math.round((rounded[largest] + drift) * 100) / 100;
     }
-    var html = '<table class="mini" aria-label="Split results"><thead><tr><th>Person</th><th class="num">Subtotal</th><th class="num">With tax and tip</th></tr></thead><tbody>';
+    var html = '<table class="mini" aria-label="Split results"><thead><tr><th>Person</th><th class="num">Subtotal</th><th class="num">Total share</th></tr></thead><tbody>';
     people.forEach(function(p){
       html += "<tr><td>" + p + "</td><td class='num'>" + money(sub[p]) + "</td><td class='num'>" + money(rounded[p]) + "</td></tr>";
     });
@@ -3327,6 +3438,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       ["Protein", protein + " g", true],
       ["Carbs", carbs + " g", true],
       ["Fat", fat + " g", true],
+      ["Protein per kg", (protein / kg).toFixed(2) + " g/kg", true],
       ["Per meal", fmt(Math.round(target / meals)) + " cal, " + Math.round(protein / meals) + " g protein", false],
       ["Timeline", (isFinite(weeks) && weeks > 0) ? "about " + Math.round(weeks) + " weeks" : "at goal weight", false]
     ];

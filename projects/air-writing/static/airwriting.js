@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 6.
+// Air Writing recognizer and pen tracking, version 7.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -558,6 +558,52 @@
     return ranked.slice(0, max);
   }
 
+  // Writing pace feedback. Input is the timestamps (ms) at which
+  // letters were finished, plus the current time. Pace is letters
+  // per minute over a rolling window (default 60 s), counted by
+  // the gaps between letters, so a pause since the last letter
+  // pulls the pace down instead of leaving a stale fast reading.
+  // Under about one second per letter including the fist between
+  // letters, shapes and gaps usually get sloppy and recognition
+  // can drop, so over 50 letters a minute earns a rushed warning.
+  // That threshold is a heuristic from how the pen gestures work,
+  // not a measured accuracy score. Fewer than 4 letters in the
+  // window is too little to judge, so no pace is claimed.
+  function writingPace(timestamps, nowMs, windowMs) {
+    var window = windowMs || 60000;
+    var now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : Date.now();
+    var times = (Array.isArray(timestamps) ? timestamps : [])
+      .filter(function (t) {
+        return typeof t === "number" && isFinite(t) && t <= now && now - t <= window;
+      })
+      .sort(function (a, b) { return a - b; });
+    var warming = { letters: times.length, perMinute: null, level: "warming up",
+      rushed: false,
+      label: "Pace: keep writing, a few more letters before pace can be judged." };
+    if (times.length < 4) return warming;
+    var spanMs = now - times[0];
+    if (spanMs < 1500) return warming;
+    var perMinute = Math.round((times.length - 1) / (spanMs / 60000));
+    if (perMinute > 50) {
+      return { letters: times.length, perMinute: perMinute, level: "rushed",
+        rushed: true,
+        label: "Pace: about " + perMinute + " letters a minute, that is rushed. " +
+          "Slow down a little and make the fist clear between letters, so each " +
+          "letter keeps its gap and shape. Heuristic warning, not a measured " +
+          "accuracy score." };
+    }
+    if (perMinute >= 30) {
+      return { letters: times.length, perMinute: perMinute, level: "brisk",
+        rushed: false,
+        label: "Pace: about " + perMinute + " letters a minute, brisk but fine " +
+          "while the letters stay clear." };
+    }
+    return { letters: times.length, perMinute: perMinute, level: "steady",
+      rushed: false,
+      label: "Pace: about " + perMinute + " letters a minute, a steady pace " +
+        "for clear letters." };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -880,11 +926,12 @@
     letterAmbiguity: letterAmbiguity,
     segmentStrokes: segmentStrokes, suggestWord: suggestWord,
     suggestFromLetters: suggestFromLetters,
-    suggestCompletions: suggestCompletions, templates: T,
+    suggestCompletions: suggestCompletions, writingPace: writingPace,
+    templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 6
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 7
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

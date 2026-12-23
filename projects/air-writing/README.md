@@ -66,3 +66,4 @@ gap. Cost is about five times the old per letter scoring, roughly
 tests and benches only, no real webcam accuracy claim.
 Dec 23 update: v5 letter ambiguity flag. Close calls and coin flips between two letters are named instead of presenting a guess as certain.
 Dec 23 update: v6 word completions while writing. Letters so far suggest likely finished words from the built in dictionary, and an ambiguous letter keeps both branches alive instead of forcing the first guess.
+Dec 23 update: v7 writing pace feedback. After a few letters it shows about how many letters a minute you are writing over the last minute, and warns when the pace is rushed enough that letters tend to lose their gaps and shape. The warning is a heuristic, not a measured accuracy score.

@@ -6,7 +6,11 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (propellant fraction): flight computer now shows
+<!-- Changelog 2026-12-23 (peak g at burnout): flight computer now shows
+     peak g at burnout, because the same thrust pushes a much lighter
+     rocket once the fuel is gone, so the hardest push comes at the end
+     of the burn, not at liftoff. Burn time was already displayed.
+     Changelog 2026-12-23 (propellant fraction): flight computer now shows
      propellant mass fraction and wet to dry mass ratio with a verdict.
      Changelog 2026-12-23 (delta-v budget): flight computer now tracks
      gravity loss and drag loss during the ascent estimate and warns when
@@ -373,6 +377,7 @@
         <div class="bigNums" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">
           <div class="bigNum"><small>TOTAL MASS</small><b id="stMass">0 kg</b></div>
           <div class="bigNum"><small>BURN TIME</small><b id="stBurn">0 s</b></div>
+          <div class="bigNum"><small>PEAK G AT BURNOUT</small><b id="stPeakG">0 g</b></div>
           <div class="bigNum"><small>PROPELLANT</small><b id="stPropFrac">0%</b></div>
           <div class="bigNum"><small>EST. LANDING</small><b id="stLanding">0 m/s</b></div>
           <div class="bigNum"><small>EST. MAX-Q</small><b id="stMaxQ">0 kPa</b></div>
@@ -474,6 +479,16 @@ function propellantFractionVerdict(frac){
   if (frac <= 0.45) return "balanced for this game scale";
   return "fuel heavy, check thrust to weight still clears the pad";
 }
+function peakGLoadVerdict(peakG){
+  /* Felt g load from thrust alone, ignoring drag. Crewed rockets keep
+     this near 3 to 4 g at the end of a stage burn and throttle down or
+     shut engines early to cap it. Past about 6 g an uncrewed payload
+     needs to be built for it, and a crew would be in real trouble. */
+  if (peakG < 2) return "gentle push even at burnout";
+  if (peakG < 3.5) return "firm push at burnout, in the range crewed rockets aim for";
+  if (peakG < 5) return "heavy g at burnout, crew would feel every bit of it";
+  return "crushing g at burnout, real rockets throttle down to avoid this";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -499,9 +514,17 @@ function derive(c){
      delta-v, and heavy structure hurts twice. */
   var propellantFraction = wet > 0 ? fuelKg / wet : 0;
   var massRatio = dry > 0 ? wet / dry : 0;
+  /* Peak g at burnout: thrust is roughly constant but mass is not.
+     By burnout the fuel is gone, so the same thrust shoves only the
+     dry rocket and acceleration peaks right before the engine stops.
+     Liftoff thrust to weight understates the hardest push of the
+     flight. Drag is ignored, so this is a slight overestimate. */
+  var burnoutTwr = dry > 0 ? eng.thrust / (dry * G) : 0;
+  var peakG = burnoutTwr;
   return {nose:nose,body:body,mat:mat,eng:eng,fins:fins,ctl:ctl,dry:dry,fuelKg:fuelKg,wet:wet,
           cd:cd,area:area,stab:stab,twr:twr,dv:dv,burnRate:burnRate,burnTime:burnTime,
           propellantFraction:propellantFraction,massRatio:massRatio,
+          burnoutTwr:burnoutTwr,peakG:peakG,peakGVerdict:peakGLoadVerdict(peakG),
           propellantVerdict:propellantFractionVerdict(propellantFraction),
           landingMs:landingMs,recovery:recoveryVerdict(landingMs,c.chute)};
 }
@@ -537,6 +560,8 @@ function estimateFlight(c){
   }
   return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss,
           propellantFraction:d.propellantFraction, massRatio:d.massRatio,
+          burnoutTwr:d.burnoutTwr, peakG:d.peakG, peakGVerdict:d.peakGVerdict,
+          burnTime:d.burnTime,
           propellantVerdict:d.propellantVerdict};
 }
 function estimateApogee(c){ return estimateFlight(c).apogee; }
@@ -609,6 +634,10 @@ function refreshStats(){
   meter("mDv", d.dv/4200*100, d.dv<1400 ? "warn" : "good");
   document.getElementById("stMass").textContent = fmtNum(d.wet) + " kg";
   document.getElementById("stBurn").textContent = d.burnTime.toFixed(0) + " s";
+  document.getElementById("stPeakG").textContent = d.peakG.toFixed(1) + " g";
+  document.getElementById("nTwr").textContent += " Peak g at burnout is " +
+    d.peakG.toFixed(1) + " g after the " + d.burnTime.toFixed(0) +
+    " second burn, " + d.peakGVerdict + ", because the same thrust pushes only the dry rocket once fuel is gone.";
   document.getElementById("stPropFrac").textContent = Math.round(d.propellantFraction * 100) + "%";
   document.getElementById("nDv").textContent = "Propellant is " + Math.round(d.propellantFraction * 100) +
     "% of liftoff mass, mass ratio " + d.massRatio.toFixed(2) + ", " + d.propellantVerdict +
@@ -628,6 +657,7 @@ function refreshStats(){
   if (d.dv > 0 && dvLoss > 0.45 * d.dv) w.push({cls:"", txt:"<b>Delta-v leak:</b> gravity and drag eat about " + fmtNum(dvLoss) + " m/s of your " + fmtNum(d.dv) + " m/s budget on the way up. A punchier liftoff or a sleeker body wastes less."});
   if (flightEst.maxQ > 100000) w.push({cls:"bad", txt:"<b>Extreme max-Q:</b> peak air pressure near " + Math.round(flightEst.maxQ/1000) + " kPa at " + fmtAlt(flightEst.maxQAlt) + ". Real rockets throttle down here so the airframe is not crushed. A draggier nose, less fuel, or a gentler engine lowers it."});
   else if (flightEst.maxQ > 60000) w.push({cls:"", txt:"<b>High max-Q:</b> peak air pressure near " + Math.round(flightEst.maxQ/1000) + " kPa at " + fmtAlt(flightEst.maxQAlt) + ". She should hold together, but the airframe will feel it."});
+  if (d.peakG >= 5 && d.twr >= 1) w.push({cls:"", txt:"<b>Peak g at burnout:</b> " + d.peakG.toFixed(1) + " g right before the engine stops, " + d.peakGVerdict + ". A gentler engine or a heavier, sturdier build lowers it. Throttling down late in the burn is how real rockets cap it, and a solid motor cannot."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
   if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});

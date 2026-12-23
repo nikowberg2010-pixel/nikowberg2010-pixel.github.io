@@ -102,3 +102,26 @@ def test_stall_margin_readout():
     c=app.test_client()
     r=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':13}).get_json()
     assert r['stall_margin_deg']==2 and 'near stall' in r['stall_verdict']
+
+def test_drag_power_required():
+    from app import drag_power, simulate
+    # P = drag times speed, hp conversion at 745.7 watts per hp.
+    p=drag_power(100,50)
+    assert p['drag_power_w']==5000 and p['drag_power_kw']==5
+    assert abs(p['drag_power_hp']-5000/745.7)<0.01
+    r=simulate('airfoil',180,6)
+    assert abs(r['drag_power_w']-r['drag_n']*r['speed_ms'])<5
+    assert r['drag_power_kw']>0 and r['drag_power_hp']>0
+    # Drag grows with speed squared, so drag power grows with speed
+    # cubed. Doubling speed takes about eight times the power.
+    slow=simulate('sphere',100,0); fast=simulate('sphere',200,0)
+    assert 7.5 < fast['drag_power_w']/slow['drag_power_w'] < 8.5
+    # A bluff car needs far more power than a wing at the same speed.
+    assert simulate('car',180,0)['drag_power_w']>simulate('airfoil',180,6)['drag_power_w']*5
+    import pytest
+    with pytest.raises(ValueError):
+        drag_power(-1,50)
+    # API carries it too.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'car','speed_kmh':100,'angle':0}).get_json()
+    assert api['drag_power_kw']>0 and 'drag power' in api['note'].lower()

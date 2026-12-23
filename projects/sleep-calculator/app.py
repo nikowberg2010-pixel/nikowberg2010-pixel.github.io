@@ -163,13 +163,59 @@ def _social_jetlag(recent):
     return {**base,'weekday_midpoint':_fmt_minutes(wd),'weekend_midpoint':_fmt_minutes(we),
             'social_jetlag_hours':hours,'note':note}
 
+def _wake_regularity(recent):
+    """How steady wake up times are, from the logged wake times.
+
+    Wake times are clock times, so this uses circular handling: the
+    typical wake time is the circular mean, each night's deviation is
+    the signed shortest distance around the 24 hour circle from that
+    mean, and the spread is the shortest arc covering every wake time.
+    That way 11:50 PM and 12:10 AM read as 20 minutes apart, not almost
+    a day apart. Needs at least 3 timed nights before it gives a verdict.
+    This is a planning summary from your own log, not a medical measure.
+    """
+    wakes=[_clock_minutes(r['wake_time']) for r in recent if r.get('wake_time')]
+    base={'timed_nights':len(wakes),'nights_without_times':len(recent)-len(wakes)}
+    if len(wakes)<3:
+        return {**base,'typical_wake_time':None,'stdev_minutes':None,
+                'spread_minutes':None,'earliest_wake_time':None,
+                'latest_wake_time':None,'verdict':None,
+                'note':'Log wake times for at least 3 nights to see how '
+                       'regular your wake up time is.'}
+    mean=_circular_mean_minutes(wakes)
+    deviations=[((w-mean+720)%1440)-720 for w in wakes]
+    stdev=math.sqrt(sum(d*d for d in deviations)/len(deviations))
+    # Shortest arc covering all wake times: sort, find the biggest gap
+    # between neighbours (wrapping past midnight), the arc starts right
+    # after that gap and ends right before it.
+    ordered=sorted(wakes)
+    gaps=[((ordered[(i+1)%len(ordered)]-ordered[i])%1440,i) for i in range(len(ordered))]
+    biggest_gap,start_index=max(gaps)
+    spread=1440-biggest_gap
+    earliest=ordered[(start_index+1)%len(ordered)]; latest=ordered[start_index]
+    if stdev<=15: verdict='Very regular'
+    elif stdev<=30: verdict='Fairly regular'
+    elif stdev<=60: verdict='Varies a fair amount'
+    else: verdict='Very irregular'
+    note=(f'Wake times typically swing about {round(stdev)} minutes around '
+          f'{_fmt_minutes(mean)}, from {_fmt_minutes(earliest)} to '
+          f'{_fmt_minutes(latest)}. A steadier wake time usually makes '
+          'mornings feel more predictable. Planning summary only, not a '
+          'medical measure.')
+    return {**base,'typical_wake_time':_fmt_minutes(mean),
+            'stdev_minutes':round(stdev,1),'spread_minutes':spread,
+            'earliest_wake_time':_fmt_minutes(earliest),
+            'latest_wake_time':_fmt_minutes(latest),
+            'verdict':verdict,'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
     Debt is the net shortfall over the window: target times nights minus
     hours slept, so a long night offsets a short one. Consistency here is
-    about how steady the duration is, because the log does not store bed
-    and wake times. This is a planning summary, not a medical measure.
+    about how steady the duration is. Wake time regularity and social
+    jetlag use the optional bed and wake times when they are logged.
+    This is a planning summary, not a medical measure.
     """
     if not 4<=float(target_hours)<=12: raise ValueError('Target hours must be between 4 and 12.')
     if int(window)<1: raise ValueError('Window must be at least 1 night.')
@@ -192,7 +238,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'shortest_hours':None,'longest_hours':None,'consistency':'No nights logged yet',
                 'suggested_extra_per_night':0,'trend_vs_previous_window':None,
                 'rested':_rested_summary([]),'weekday_weekend':_weekday_weekend([]),
-                'social_jetlag':_social_jetlag([]),
+                'social_jetlag':_social_jetlag([]),'wake_regularity':_wake_regularity([]),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -210,7 +256,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'shortest_hours':min(hours),'longest_hours':max(hours),'consistency':consistency,
       'suggested_extra_per_night':extra,'trend_vs_previous_window':trend,
       'rested':_rested_summary(recent),'weekday_weekend':_weekday_weekend(recent),
-      'social_jetlag':_social_jetlag(recent),
+      'social_jetlag':_social_jetlag(recent),'wake_regularity':_wake_regularity(recent),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -279,6 +325,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.suggested_extra_per_night?`<p>To catch up gently, add about <b>${a.suggested_extra_per_night} hours a night</b> for the next 3 nights.</p>`:''}
  ${a.rested&&a.rested.rated_nights?`<p>Rested scores: average <b>${a.rested.average_rested} of 5</b> over ${a.rested.rated_nights} rated nights.${a.rested.hours_difference!==null?` Nights rated 4 or 5 averaged <b>${a.rested.avg_hours_rested_well} hours</b>, nights rated 1 or 2 averaged <b>${a.rested.avg_hours_rested_poorly} hours</b>.`:''}</p><p class="muted">${a.rested.note}</p>`:''}
  ${a.social_jetlag&&a.social_jetlag.social_jetlag_hours!==null?`<p>Social jetlag: sleep midpoint <b>${a.social_jetlag.weekday_midpoint}</b> on weekday nights, <b>${a.social_jetlag.weekend_midpoint}</b> on weekend nights, a shift of <b>${a.social_jetlag.social_jetlag_hours} hours</b>.</p><p class="muted">${a.social_jetlag.note}</p>`:`<p class="muted">${a.social_jetlag?a.social_jetlag.note:''}</p>`}
+ ${a.wake_regularity&&a.wake_regularity.stdev_minutes!==null?`<p>Wake time regularity: <b>${a.wake_regularity.verdict}</b>. Typical wake up <b>${a.wake_regularity.typical_wake_time}</b>, typical swing about <b>${Math.round(a.wake_regularity.stdev_minutes)} minutes</b>, earliest ${a.wake_regularity.earliest_wake_time} to latest ${a.wake_regularity.latest_wake_time} (${a.wake_regularity.spread_minutes} minute spread over ${a.wake_regularity.timed_nights} timed nights).</p><p class="muted">${a.wake_regularity.note}</p>`:`<p class="muted">${a.wake_regularity?a.wake_regularity.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

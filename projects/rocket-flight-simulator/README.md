@@ -30,3 +30,4 @@ Changelog:
   the default rocket drifts about 263 m downwind under canopy.
 Dec 23 update: rail exit speed for a chosen rail length, with a weathercock risk verdict when the exit is slow.
 Dec 23 update: ejection timing check. Set a motor ejection delay in seconds after burnout, or minus 1 to deploy at apogee. The summary reports deploy time, speed and altitude, timing versus apogee, and a verdict, because opening a parachute at high speed can tear the canopy. For the default rocket a 5 second delay deploys gently near apogee, while 0 or 8 seconds deploy violently.
+Dec 23 update: burnout readout. The summary now reports burnout time, altitude and speed, plus how much altitude the coast after burnout adds and what share of apogee that coast gain is. For the default rocket the motor stops at 1.6 seconds, 56.9 m up at 69.5 m/s, and coasting adds the other 73.6 percent of the 215.5 m apogee.

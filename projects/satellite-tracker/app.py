@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 doppler shift'
+VERSION='2026-12-23 horizon footprint'
 # ISS amateur voice downlink. Used as the reference frequency for every
 # satellite unless the caller picks another, so the shift stays comparable.
 DEFAULT_DOWNLINK_MHZ=145.8
@@ -126,6 +126,27 @@ def range_rate_km_s(sat,dt,obs_lat,obs_lon):
     after=slant_range_km(position(sat,dt+timedelta(seconds=30)),obs_lat,obs_lon)
     return (after-before)/60
 
+def horizon_footprint(alt_km):
+    """How much of Earth is in view from this altitude, spherical Earth.
+
+    The horizon is where the line of sight is tangent to the Earth, so
+    the central angle from the sub satellite point to the horizon is
+    acos(Re / (Re + alt)). The footprint radius is that angle as a
+    ground arc, and the visible share of the surface is the spherical
+    cap fraction (1 - cos(angle)) / 2. From ISS altitude that is only
+    about 3 percent of the surface, which is why one satellite cannot
+    watch the whole planet and constellations need many satellites.
+    Assumes a spherical Earth of radius 6371 km, same as elevation and
+    slant range here, and ignores terrain and refraction.
+    """
+    if not math.isfinite(alt_km) or alt_km < 0:
+        raise ValueError('Altitude must be a finite number at or above zero.')
+    re = 6371
+    central = math.acos(re / (re + alt_km))
+    return {'horizon_central_angle_deg': round(math.degrees(central), 1),
+            'horizon_footprint_radius_km': round(re * central),
+            'visible_earth_fraction_pct': round(100 * (1 - math.cos(central)) / 2, 2)}
+
 def pass_quality(max_elevation_deg, duration_minutes):
     """Rate how good a pass is to watch, from peak height and duration.
 
@@ -157,6 +178,7 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     current['slant_range_km']=slant_range_km(current,obs_lat,obs_lon)
     current.update(direction(current,obs_lat,obs_lon))
     current.update(doppler_estimate(downlink_mhz,range_rate_km_s(sat,now,obs_lat,obs_lon)))
+    current.update(horizon_footprint(current['alt_km']))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
         # rises above 10 degrees, where it peaks, and where it sets.
@@ -224,7 +246,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction]]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)']]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
  document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}

@@ -14,6 +14,9 @@ Features:
 - Receipt sanity check: type in the printed receipt subtotal or total
   and the app flags any mismatch in exact cents, including a total taken
   before tip, zero priced items, and people sharing nothing.
+- Optional card surcharge percent for places that charge extra for
+  paying by card. It is charged on the total before the surcharge and
+  split in proportion to what each person ordered, in exact cents.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -29,9 +32,14 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.3.0
+Version: 1.4.0
 
 Changelog:
+- 2026-12-23 (1.4.0): Added an optional card surcharge percent. The
+  surcharge is charged on the check total before the surcharge itself
+  and split in proportion to each person's subtotal, with rounding
+  cents fixed on the largest shares so totals reconcile exactly. It
+  shows per person, in the summary, and in the CSV export.
 - 2026-12-23 (1.3.0): Added a receipt sanity check. Optional receipt
   subtotal and total are compared with the entered items in exact cents,
   a pre tip receipt total is named as such, and zero priced items and
@@ -45,3 +53,4 @@ Changelog:
   still add up exactly.
 Dec 23 update: even split comparison showing what each person would pay split evenly and the difference itemizing makes.
 Dec 23 update: receipt sanity check flags a printed receipt total that does not match the entered items, including a total taken before tip.
+Dec 23 update: optional card surcharge percent, split proportionally in exact cents so the total still reconciles.

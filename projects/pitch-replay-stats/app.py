@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 16
+VERSION = 17
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -430,6 +430,79 @@ def progressive_passes(events, min_x_gain_m=15.0, attacking_sign_by_team=None):
                      "Attacking direction is not known, so gain is "
                      "absolute pitch x movement and a long backward "
                      "pass counts too.")}
+
+
+def switch_of_play_passes(events, min_lateral_shift_m=20.0):
+    """Completed passes that switch play across the pitch (v17).
+
+    A pass counts when the ball moves at least min_lateral_shift_m
+    metres across pitch y, either way. Count, share of completed
+    passes with positions, and average lateral shift of the switch
+    passes are reported overall and per team. Only completed passes
+    count, so an interception that happens to travel sideways does
+    not inflate the numbers. The shift is absolute y movement.
+    Which touchline is left or right depends on clip orientation
+    and which way a team attacks, neither of which is known from a
+    clip by default, so direction is reported only as toward low y
+    or toward high y, never as left or right.
+    """
+    teams = {t: {"team": t, "completed": 0, "switches": 0, "shifts": [],
+                 "to_low_y": 0, "to_high_y": 0} for t in (0, 1)}
+    completed = 0
+    switches = 0
+    shifts = []
+    to_low_y = 0
+    to_high_y = 0
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        if len(balls) < 2 or len(balls[0]) < 2 or len(balls[-1]) < 2:
+            continue
+        team = ev.get("from_team")
+        dy = balls[-1][1] - balls[0][1]
+        shift = abs(dy)
+        completed += 1
+        is_switch = shift >= min_lateral_shift_m
+        if is_switch:
+            switches += 1
+            shifts.append(shift)
+            if dy < 0:
+                to_low_y += 1
+            else:
+                to_high_y += 1
+        if team in teams:
+            teams[team]["completed"] += 1
+            if is_switch:
+                teams[team]["switches"] += 1
+                teams[team]["shifts"].append(shift)
+                if dy < 0:
+                    teams[team]["to_low_y"] += 1
+                else:
+                    teams[team]["to_high_y"] += 1
+    def share(part, whole):
+        return round(100 * part / whole, 1) if whole else None
+    def avg_shift(rows):
+        return round(sum(rows) / len(rows), 1) if rows else None
+    return {"min_lateral_shift_m": min_lateral_shift_m,
+            "completed_with_positions": completed,
+            "switches": switches,
+            "switch_share_pct": share(switches, completed),
+            "avg_lateral_shift_m": avg_shift(shifts),
+            "switches_to_low_y": to_low_y,
+            "switches_to_high_y": to_high_y,
+            "teams": [{"team": t, "completed": teams[t]["completed"],
+                       "switches": teams[t]["switches"],
+                       "switch_share_pct": share(teams[t]["switches"],
+                                                 teams[t]["completed"]),
+                       "avg_lateral_shift_m": avg_shift(teams[t]["shifts"]),
+                       "switches_to_low_y": teams[t]["to_low_y"],
+                       "switches_to_high_y": teams[t]["to_high_y"]}
+                      for t in (0, 1)],
+            "note": "Lateral shift is absolute pitch y movement. "
+                    "Which touchline is left or right depends on "
+                    "clip orientation, so direction is reported "
+                    "only as toward low y or high y."}
 
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
@@ -1355,7 +1428,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "passes": passes["events"], "pass_metrics": {k: v for k, v in passes.items() if k != "events"},
             "possession_sequences": possession_sequences(passes["events"]),
             "pass_thirds": pass_thirds(passes["events"]),
-            "progressive_passes": progressive_passes(passes["events"])}
+            "progressive_passes": progressive_passes(passes["events"]),
+            "switch_of_play_passes": switch_of_play_passes(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -1619,6 +1693,14 @@ def export():
                              q.get("progressive", ""), q.get("progressive_share_pct", ""),
                              q.get("avg_x_gain_m", ""), prog.get("min_x_gain_m", ""),
                              prog.get("direction_known", "")])
+    sw = result.get("switch_of_play_passes") or {}
+    if sw:
+        writer.writerow([]); writer.writerow(["switch_of_play_passes", "team", "completed", "switches", "switch_share_pct", "avg_lateral_shift_m_est", "switches_to_low_y", "switches_to_high_y", "min_lateral_shift_m"])
+        for q in sw.get("teams", []):
+            writer.writerow(["switch_of_play_passes", q.get("team", ""), q.get("completed", ""),
+                             q.get("switches", ""), q.get("switch_share_pct", ""),
+                             q.get("avg_lateral_shift_m", ""), q.get("switches_to_low_y", ""),
+                             q.get("switches_to_high_y", ""), sw.get("min_lateral_shift_m", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

@@ -108,3 +108,38 @@ def test_social_jetlag_midnight_wrap_and_missing_times():
         analyze_log([{'date':'2026-12-21','hours':8,'bedtime':'23:00'}],target_hours=9)
     with pytest.raises(ValueError):
         analyze_log([{'date':'2026-12-21','hours':8,'bedtime':'25:00','wake_time':'06:00'}],target_hours=9)
+
+def test_wake_regularity_steady_and_irregular():
+    from app import analyze_log
+    rows=[{'date':f'2026-12-{d}','hours':8,'bedtime':'22:00','wake_time':w}
+          for d,w in [(21,'06:00'),(22,'06:10'),(23,'05:50'),(24,'06:00')]]
+    wr=analyze_log(rows,target_hours=9)['wake_regularity']
+    assert wr['timed_nights']==4 and wr['typical_wake_time']=='6:00 AM'
+    assert wr['stdev_minutes']==7.1  # deviations 0, 10, -10, 0 minutes
+    assert wr['spread_minutes']==20
+    assert wr['earliest_wake_time']=='5:50 AM'
+    assert wr['latest_wake_time']=='6:10 AM'
+    assert wr['verdict']=='Very regular'
+    wild=[{'date':f'2026-12-{d}','hours':8,'bedtime':'22:00','wake_time':w}
+          for d,w in [(21,'05:00'),(22,'07:00'),(23,'09:00')]]
+    wr=analyze_log(wild,target_hours=9)['wake_regularity']
+    assert wr['stdev_minutes']==98.0 and wr['spread_minutes']==240
+    assert wr['verdict']=='Very irregular'
+
+def test_wake_regularity_midnight_wrap_and_too_few():
+    from app import analyze_log
+    # Wake times either side of midnight are 20 minutes apart, not
+    # almost a day apart. A plain average would land near noon.
+    rows=[{'date':f'2026-12-{d}','hours':8,'bedtime':'16:00','wake_time':w}
+          for d,w in [(21,'23:50'),(22,'00:10'),(23,'00:00')]]
+    wr=analyze_log(rows,target_hours=9)['wake_regularity']
+    assert wr['typical_wake_time']=='12:00 AM'
+    assert wr['stdev_minutes']==8.2 and wr['spread_minutes']==20
+    assert wr['earliest_wake_time']=='11:50 PM'
+    assert wr['latest_wake_time']=='12:10 AM'
+    assert wr['verdict']=='Very regular'
+    few=analyze_log(rows[:2]+[{'date':'2026-12-24','hours':8}],
+                    target_hours=9)['wake_regularity']
+    assert few['timed_nights']==2 and few['nights_without_times']==1
+    assert few['stdev_minutes'] is None and few['verdict'] is None
+    assert analyze_log([],target_hours=9)['wake_regularity']['timed_nights']==0

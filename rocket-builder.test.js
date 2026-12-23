@@ -11,9 +11,9 @@ const html = fs.readFileSync(path.join(__dirname, "rocket-builder.html"), "utf8"
 const start = html.indexOf("var NOSES");
 const end = html.indexOf("function fmtAlt");
 assert(start >= 0 && end > start, "could not find builder math in rocket-builder.html");
-const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict } =
+const { PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict } =
   eval(html.slice(start, end) +
-    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict })");
+    "\n;({ PRESETS, estimateFlight, estimateApogee, derive, propellantFractionVerdict, peakGLoadVerdict })");
 
 function preset(name) {
   const p = PRESETS.find((x) => x.name === name);
@@ -92,3 +92,37 @@ assert(propellantFractionVerdict(0.6).startsWith("fuel heavy"));
 console.log("rocket-builder propellant fraction tests passed",
   { balancedPct: Math.round(balanced.propellantFraction * 100),
     balancedMassRatio: Number(balanced.massRatio.toFixed(2)) });
+
+// Peak g at burnout: burn time was already displayed, so this adds what
+// the end of the burn feels like. Same thrust, dry mass only.
+for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+  const d = derive(preset(name));
+  assert(d.peakG > d.twr, name + " peak g exceeds liftoff thrust to weight");
+  assert(Math.abs(d.peakG - d.eng.thrust / (d.dry * 9.81)) < 1e-9,
+    name + " peak g is thrust over dry weight");
+  assert.strictEqual(d.burnoutTwr, d.peakG);
+  const est = estimateFlight(preset(name));
+  assert.strictEqual(est.peakG, d.peakG);
+  assert.strictEqual(est.burnTime, d.burnTime);
+}
+const dBalanced = derive(preset("Balanced"));
+assert(dBalanced.peakG > 3 && dBalanced.peakG < 4,
+  "balanced peak g in crewed range, got " + dBalanced.peakG);
+assert(derive(preset("Speed demon")).peakG > 5, "speed demon peaks hard");
+assert(derive(preset("Solid chaos")).peakG > derive(preset("Speed demon")).peakG,
+  "solid chaos peaks hardest and cannot throttle down");
+assert(derive(preset("Heavy lifter")).peakG < dBalanced.peakG,
+  "gentle hydrolox heavy lifter peaks lower");
+// Less fuel does not change peak g, it only arrives sooner, because
+// burnout mass is the dry rocket either way. Burn time does change.
+const lessFuel = preset("Balanced"); lessFuel.fuel = 30;
+assert(Math.abs(derive(lessFuel).peakG - dBalanced.peakG) < 1e-9);
+assert(derive(lessFuel).burnTime < dBalanced.burnTime);
+assert(peakGLoadVerdict(1.5).startsWith("gentle"));
+assert(peakGLoadVerdict(3.2).startsWith("firm"));
+assert(peakGLoadVerdict(4.2).startsWith("heavy"));
+assert(peakGLoadVerdict(7).startsWith("crushing"));
+
+console.log("rocket-builder peak g at burnout tests passed",
+  { balancedG: Number(dBalanced.peakG.toFixed(1)),
+    solidG: Number(derive(preset("Solid chaos")).peakG.toFixed(1)) });

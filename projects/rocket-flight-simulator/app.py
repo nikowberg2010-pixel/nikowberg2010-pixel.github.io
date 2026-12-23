@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 ejection timing'
+VERSION = '2026-12-23 burnout readout'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -61,6 +61,31 @@ def ejection_assessment(deploy_speed_ms, timing_s):
         return f'firm deployment {when}, canopy and shock cord will feel it'
     return f'violent deployment {when}, high risk of a torn canopy or zippered body tube, change the ejection delay'
 
+def burnout_summary(burn_time_s, burnout_altitude_m, burnout_speed_ms,
+                    apogee_m, apogee_time_s):
+    """What the motor contributed versus what coasting added.
+
+    Burnout is the moment thrust stops. Everything above that altitude
+    was gained by coasting on the speed the motor had already built, so
+    the coast share of apogee shows how much of the flight height is
+    momentum rather than powered climb. A high coast share is normal
+    for a short, punchy motor. It also sets the ejection delay problem,
+    because the rocket keeps climbing for seconds after the motor stops.
+    """
+    if burnout_altitude_m is None or apogee_m <= 0:
+        return {'burnout_time_s': None, 'burnout_altitude_m': None,
+                'burnout_speed_ms': None, 'coast_altitude_gain_m': None,
+                'coast_share_of_apogee_pct': None,
+                'coast_time_to_apogee_s': None}
+    gain = max(0.0, apogee_m - burnout_altitude_m)
+    return {'burnout_time_s': round(burn_time_s, 2),
+            'burnout_altitude_m': round(burnout_altitude_m, 1),
+            'burnout_speed_ms': round(burnout_speed_ms, 1),
+            'coast_altitude_gain_m': round(gain, 1),
+            'coast_share_of_apogee_pct': round(100 * gain / apogee_m, 1),
+            'coast_time_to_apogee_s': round(apogee_time_s - burn_time_s, 1)
+            if apogee_time_s is not None else None}
+
 def simulate(p):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
     # used to accelerate the rocket to billions of metres).
@@ -84,6 +109,7 @@ def simulate(p):
     dt=0.02; t=x=y=vx=vy=0.0; angle=math.radians(p['angle']); mass=p['dry_mass']+p['prop_mass']
     rows=[]; apogee=max_speed=0; phase='powered'; landing_speed=None; landing_vertical=None; descent_start_x=None
     apogee_time=None; deploy_time=None; deploy_speed=None; deploy_altitude=None
+    burnout_altitude=None; burnout_speed=None
     while t < 300:
         # No propellant means no thrust, however long the burn time says.
         thrust=p['thrust'] if (t < p['burn_time'] and p['prop_mass']>0) else 0
@@ -114,6 +140,9 @@ def simulate(p):
         if t<p['burn_time'] and p['prop_mass']>0: mass=max(p['dry_mass'],mass-p['prop_mass']/p['burn_time']*dt)
         if y>apogee: apogee=y; apogee_time=t
         max_speed=max(max_speed,math.hypot(vx,vy))
+        # First step at or past the end of the burn is the burnout state.
+        if burnout_altitude is None and p['prop_mass']>0 and t>=p['burn_time']:
+            burnout_altitude=y; burnout_speed=math.hypot(vx,vy)
         # Never lifted off and the motor is done: stop instead of letting
         # gravity build up fake speed while the rocket sits on the pad.
         if apogee==0 and y==0 and (thrust==0 or t>=p['burn_time']):
@@ -153,6 +182,7 @@ def simulate(p):
       'ejection_timing_s':round(deploy_time-apogee_time,1) if deploy_time is not None and apogee_time is not None else None,
       'ejection_verdict':ejection_assessment(deploy_speed,
           (deploy_time-apogee_time) if deploy_time is not None and apogee_time is not None else 0),
+      **burnout_summary(p['burn_time'],burnout_altitude,burnout_speed,apogee,apogee_time),
       **rail_exit(p,p['rail_length_m'])}}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
@@ -191,7 +221,7 @@ let result=null;document.getElementById('fields').innerHTML=Object.entries(defau
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

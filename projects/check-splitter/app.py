@@ -38,6 +38,8 @@ def split_bill(data):
     tip_percent=float(data.get('tip_percent',18))
     if tax<0 or discount<0: raise ValueError('Tax and discount cannot be negative.')
     if not 0<=tip_percent<=200: raise ValueError('Tip percent must be between 0 and 200.')
+    surcharge_percent=float(data.get('card_surcharge_percent',0))
+    if not 0<=surcharge_percent<=20: raise ValueError('Card surcharge percent must be between 0 and 20.')
     tip_base=items_total-discount
     tip_before_rounding=int(round(tip_base*tip_percent/100))
     # Round up tip option: 0 = off, 1 or 5 = round tip up to that dollar step.
@@ -55,7 +57,16 @@ def split_bill(data):
         for p in sorted(people,key=lambda p:raw[p]-out[p],reverse=True)[:left]: out[p]+=1
         return out
     tax_share,discount_share,tip_share=allocate(tax),allocate(discount),allocate(tip)
-    owed={p:subtotal[p]+tax_share[p]-discount_share[p]+tip_share[p] for p in people}
+    # Card surcharge: some places add a percent for paying by card. It is
+    # charged on the check total before the surcharge itself (items minus
+    # discount, plus tax and tip), then split in proportion to each
+    # person's subtotal like tax and tip. allocate() fixes rounding cents
+    # on the largest shares, so surcharge shares add up to the surcharge
+    # exactly and the grand total reconciles to the cent.
+    pre_surcharge_total=items_total-discount+tax+tip
+    surcharge=int(round(pre_surcharge_total*surcharge_percent/100))
+    surcharge_share=allocate(surcharge)
+    owed={p:subtotal[p]+tax_share[p]-discount_share[p]+tip_share[p]+surcharge_share[p] for p in people}
     payer=data.get('payer') if data.get('payer') in people else people[0]
     total=sum(owed.values())
     # Who actually put money down. Default is the single payer covering the
@@ -129,13 +140,15 @@ def split_bill(data):
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
-                 'discount':money(discount_share[p]),'tip':money(tip_share[p]),'total':money(owed[p]),
+                 'discount':money(discount_share[p]),'tip':money(tip_share[p]),
+                 'card_surcharge':money(surcharge_share[p]),'total':money(owed[p]),
                  'paid':money(paid[p]),'balance':money(balances[p])} for p in people],
       'summary':{'items_total':money(items_total),'tax':money(tax),'discount':money(discount),
                  'tip_percent':tip_percent,'tip':money(tip),'grand_total':money(total),
                  'tip_before_rounding':money(tip_before_rounding),
                  'tip_round_up_dollars':int(round_step),
-                 'tip_round_up_amount':money(tip-tip_before_rounding)},
+                 'tip_round_up_amount':money(tip-tip_before_rounding),
+                 'card_surcharge_percent':surcharge_percent,'card_surcharge':money(surcharge)},
       # What each person would owe under a plain even split, and the
       # difference the itemized split makes for them. Positive means
       # itemizing costs them more than splitting evenly, which is the
@@ -157,8 +170,8 @@ def api():
 @app.post('/api/export')
 def export():
     result=request.get_json(force=True); out=io.StringIO(); w=csv.writer(out)
-    w.writerow(['person','subtotal','tax','discount','tip','total'])
-    for p in result['people']: w.writerow([p['name'],p['subtotal'],p['tax'],p['discount'],p['tip'],p['total']])
+    w.writerow(['person','subtotal','tax','discount','tip','card_surcharge','total'])
+    for p in result['people']: w.writerow([p['name'],p['subtotal'],p['tax'],p['discount'],p['tip'],p.get('card_surcharge',0),p['total']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -177,13 +190,14 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <label>Tax $ <input id="tax" type="number" step="0.01" value="4.80"></label>
 <label>Tip % <input id="tip" type="number" step="1" value="18"></label>
 <label>Discount $ <input id="discount" type="number" step="0.01" value="0"></label>
+<label>Card surcharge % <input id="surcharge" type="number" step="0.1" min="0" max="20" value="0"></label>
 <label>Receipt subtotal $ (optional) <input id="receiptSubtotal" type="number" step="0.01" placeholder="Printed on receipt"></label>
 <label>Receipt total $ (optional) <input id="receiptTotal" type="number" step="0.01" placeholder="Printed on receipt"></label>
 <label>Round tip up <select id="roundUp"><option value="0">No rounding</option><option value="1">To next $1</option><option value="5">To next $5</option></select></label>
 <div class="row"><button class="secondary" onclick="setTip(15)">15%</button><button class="secondary" onclick="setTip(18)">18%</button><button class="secondary" onclick="setTip(20)">20%</button><button class="secondary" onclick="setTip(25)">25%</button></div>
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
-<table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="sanity"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
@@ -210,15 +224,15 @@ function toggleShare(i,person){const list=items[i].shared_by;const at=list.index
  if(at>=0)list.splice(at,1);else list.push(person);renderItems();}
 function addItem(){items.push({name:'',price:0,quantity:1,shared_by:[...people]});renderItems();}
 function setTip(value){$('tip').value=value;}
-async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value,tip_round_up_dollars:+$('roundUp').value};
+async function calculate(){const body={people,items,payer:$('payer').value,tax:+$('tax').value,tip_percent:+$('tip').value,discount:+$('discount').value,card_surcharge_percent:+$('surcharge').value,tip_round_up_dollars:+$('roundUp').value};
  const paid={};document.querySelectorAll('[data-paid-index]').forEach(el=>{const v=+el.value;if(v>0)paid[people[+el.dataset.paidIndex]]=v;});
  if(Object.keys(paid).length)body.payments_made=paid;
  if($('receiptSubtotal').value)body.receipt_subtotal=+$('receiptSubtotal').value;
  if($('receiptTotal').value)body.receipt_total=+$('receiptTotal').value;
  const r=await fetch('/api/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error)return alert(result.error);$('results').style.display='block';
- $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}${result.summary.tip_round_up_amount?` (tip rounded up by $${result.summary.tip_round_up_amount.toFixed(2)} from $${result.summary.tip_before_rounding.toFixed(2)})`:''}</p>`;
- $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${result.payers.includes(p.name)?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td><td>$${p.paid.toFixed(2)}</td></tr>`).join('');
+ $('summary').innerHTML=`<div class="stat">$${result.summary.grand_total.toFixed(2)}</div><p>Food $${result.summary.items_total.toFixed(2)} + tax $${result.summary.tax.toFixed(2)} + tip $${result.summary.tip.toFixed(2)}${result.summary.discount?` - discount $${result.summary.discount.toFixed(2)}`:''}${result.summary.card_surcharge?` + card surcharge $${result.summary.card_surcharge.toFixed(2)} (${result.summary.card_surcharge_percent}% for paying by card)`:''}${result.summary.tip_round_up_amount?` (tip rounded up by $${result.summary.tip_round_up_amount.toFixed(2)} from $${result.summary.tip_before_rounding.toFixed(2)})`:''}</p>`;
+ $('rows').innerHTML=result.people.map(p=>`<tr><td>${p.name}${result.payers.includes(p.name)?' (paid)':''}</td><td>$${p.subtotal.toFixed(2)}</td><td>$${p.tax.toFixed(2)}</td><td>$${p.tip.toFixed(2)}</td><td>$${(p.card_surcharge||0).toFixed(2)}</td><td><b>$${p.total.toFixed(2)}</b></td><td>$${p.paid.toFixed(2)}</td></tr>`).join('');
  const sc=result.receipt_sanity_check;
  $('sanity').innerHTML=(sc&&!sc.ok)?'<h3>Receipt check</h3>'+[sc.receipt_subtotal,sc.receipt_total].filter(c=>c&&!c.matches).map(c=>`<p>${c.note}</p>`).join('')+sc.warnings.map(w=>`<p>${w}</p>`).join(''):(sc&&(sc.receipt_subtotal||sc.receipt_total)?'<p>Receipt check: the printed totals match the entered items.</p>':'');
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}

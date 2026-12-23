@@ -41,9 +41,15 @@ function aero(obj,spKmh,angDeg){
   cd=Math.min(cd,2.0);
  }
  const lift=q*cl*A,drag=q*cd*A,Re=RHO*v*L/MU;
- return {v,q,A,L,cd,cl,lift,drag,Re};
+ // Drag power required: P = drag times speed, the thrust power that
+ // must reach the air before engine and propeller losses. Drag grows
+ // with speed squared, so this grows with speed cubed.
+ const dragPowerW=drag*v,dragPowerHp=dragPowerW/745.7;
+ return {v,q,A,L,cd,cl,lift,drag,Re,dragPowerW,dragPowerHp};
 }
 if(typeof window!=='undefined')window.__wtAero=aero;
+function dragPower(dragN,speedMs){const w=dragN*speedMs;return {watts:w,kw:w/1000,hp:w/745.7};}
+if(typeof window!=='undefined')window.__wtDragPower=dragPower;
 // Best glide angle: sweep 0 to 20 degrees for peak lift to drag ratio.
 // Only lifting shapes have one; bluff shapes honestly report none.
 function bestGlide(obj,spKmh){
@@ -216,7 +222,7 @@ function draw(){
  x.fillText('Smoke streamlines come from the flow solver. Wake curls are drawn in to show separation. Forces use textbook coefficients, not the solver.',24,268);
  const fmtN=n=>Math.round(n).toLocaleString('en-US');
  const niceObj={airfoil:'Airfoil',jet:'F/A-18 style jet',car:'Car',sphere:'Sphere',cylinder:'Cylinder',box:'Box',teardrop:'Teardrop'}[obj];
- document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
+ document.getElementById('wtOut').innerHTML='<strong>'+niceObj+'</strong> at <strong>'+sp+' km/h</strong> ('+ar.v.toFixed(0)+' m/s), angle <strong>'+ang.toFixed(1)+' degrees</strong><br>Lift <strong>'+fmtN(lift)+' N</strong> &nbsp; Drag <strong>'+fmtN(drag)+' N</strong> &nbsp; Drag power required <strong>'+(ar.dragPowerW/1000).toFixed(2)+' kW ('+ar.dragPowerHp.toFixed(2)+' hp)</strong> &nbsp; Cl '+cl.toFixed(2)+' &nbsp; Cd '+cd.toFixed(3)+' &nbsp; Reynolds '+(ar.Re/1e6).toFixed(2)+' million'+(cl!==0?' &nbsp; Lift to drag '+(cl/cd).toFixed(1):'')+(()=>{const bg=bestGlide(obj,sp);return bg?'<br>Best glide angle for this shape and speed: <strong>'+bg.angle.toFixed(1)+' degrees</strong> (lift to drag '+bg.ld.toFixed(1)+'). Drag the object there and compare.':'';})()+(()=>{const sm=stallMargin(obj,ang);return sm?'<br>Stall margin: <strong>'+sm.margin.toFixed(1)+' degrees</strong> to the '+sm.stallAngle+' degree stall angle, '+sm.verdict+'.':'';})()+'<br><span style="opacity:.75">Math: dynamic pressure q = 1/2 rho v squared = '+fmtN(ar.q)+' Pa. Lift = q x Cl x A. Drag = q x Cd x A. Drag power required = drag x speed, before engine and propeller losses, and it grows with speed cubed. Air density rho = 1.225 kg/m3, reference area A = '+ar.A.toFixed(1)+' m2, length = '+ar.L.toFixed(1)+' m. Double the speed, four times the force. Educational solver, not validated CFD.</span>';
  const sl=document.getElementById('wtAngle');if(sl&&+sl.value!==Math.round(ang))sl.value=Math.round(ang);const ro=document.getElementById('wtAngleVal');if(ro)ro.textContent=ang.toFixed(1)+' degrees';
  requestAnimationFrame(draw);
 }

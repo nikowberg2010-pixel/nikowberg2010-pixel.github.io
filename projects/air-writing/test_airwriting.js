@@ -248,6 +248,40 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
   check('completions no match safe', AW.suggestCompletions('ZZZ').length === 0);
   check('completions limit respected', AW.suggestCompletions('HE', 2).length === 2);
 })();
-check('version bumped', AW.version === 6);
+// Writing pace feedback over a rolling window.
+(function () {
+  const steady = AW.writingPace([0, 3000, 6000, 9000, 12000], 12000);
+  check('pace steady', steady.perMinute === 20 && steady.level === 'steady' &&
+        steady.rushed === false, JSON.stringify(steady));
+  const brisk = AW.writingPace([0, 1500, 3000, 4500, 6000], 6000);
+  check('pace brisk', brisk.perMinute === 40 && brisk.level === 'brisk' &&
+        brisk.rushed === false, JSON.stringify(brisk));
+  const rushed = AW.writingPace([0, 800, 1600, 2400, 3200, 4000], 4000);
+  check('pace rushed warns', rushed.perMinute === 75 && rushed.rushed === true &&
+        /rushed/.test(rushed.label) && /Heuristic/.test(rushed.label),
+        JSON.stringify(rushed));
+  // Exactly 50 a minute is brisk, not rushed. The warning starts above it.
+  const edge = AW.writingPace([0, 1200, 2400, 3600, 4800, 6000], 6000);
+  check('pace boundary 50 not rushed', edge.perMinute === 50 && edge.rushed === false,
+        JSON.stringify(edge));
+  check('pace warming up few letters',
+        AW.writingPace([0, 1000, 2000], 2000).perMinute === null);
+  check('pace warming up same instant',
+        AW.writingPace([5000, 5000, 5000, 5000], 5000).perMinute === null);
+  // Letters older than the window do not count.
+  const stale = AW.writingPace([0, 1000, 2000, 3000], 200000);
+  check('pace old letters pruned', stale.letters === 0 && stale.perMinute === null,
+        JSON.stringify(stale));
+  // A pause after fast writing pulls the pace down, no stale warning.
+  const paused = AW.writingPace([0, 800, 1600, 2400, 3200], 32000);
+  check('pace pause decays', paused.perMinute === 8 && paused.rushed === false,
+        JSON.stringify(paused));
+  check('pace unsorted input',
+        AW.writingPace([12000, 0, 6000, 3000, 9000], 12000).perMinute === 20);
+  check('pace junk safe', AW.writingPace(null, 1000).perMinute === null &&
+        AW.writingPace(['x', NaN, undefined], 1000).perMinute === null &&
+        AW.writingPace([], 1000).letters === 0);
+})();
+check('version bumped', AW.version === 7);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

@@ -108,3 +108,38 @@ def test_receipt_sanity_check_mismatch_and_warnings():
     assert round(sum(p['total'] for p in result['people']),2)==50.0
     with pytest.raises(ValueError):
         split_bill({**base,'receipt_total':-5})
+
+def test_card_surcharge_split_proportionally_exact_cents():
+    # A ordered 40, B ordered 10, no tax or tip. A 3 percent card
+    # surcharge on the 50 dollar total is 1.50, split 4 to 1.
+    result=split_bill({'people':['A','B'],'payer':'A','tax':0,'tip_percent':0,
+      'card_surcharge_percent':3,
+      'items':[{'name':'Steak','price':40,'shared_by':['A']},
+               {'name':'Salad','price':10,'shared_by':['B']}]})
+    assert result['summary']['card_surcharge']==1.50
+    assert [p['card_surcharge'] for p in result['people']]==[1.20,0.30]
+    assert [p['total'] for p in result['people']]==[41.20,10.30]
+    assert result['summary']['grand_total']==51.50
+    assert round(sum(p['total'] for p in result['people']),2)==51.50
+    assert result['payments']==[{'from':'B','to':'A','amount':10.30}]
+
+def test_card_surcharge_base_and_odd_cents_reconcile():
+    # Surcharge base is the total before the surcharge: items 33.33
+    # minus 3.33 discount plus 2.40 tax plus 20 percent tip on 30.00
+    # (6.00) is 38.40, and 2.5 percent of that is 0.96 exactly.
+    result=split_bill({'people':['A','B','C'],'payer':'A','tax':2.40,
+      'discount':3.33,'tip_percent':20,'card_surcharge_percent':2.5,
+      'items':[{'name':'x','price':33.33,'shared_by':['A','B','C']}]})
+    assert result['summary']['card_surcharge']==0.96
+    assert round(sum(p['card_surcharge'] for p in result['people']),2)==0.96
+    assert round(sum(p['total'] for p in result['people']),2)==result['summary']['grand_total']
+    # Default is no surcharge, and out of range percents are rejected.
+    plain=split_bill({'people':['A','B'],'tax':0,'tip_percent':0,
+      'items':[{'name':'x','price':10,'shared_by':['A','B']}]})
+    assert plain['summary']['card_surcharge']==0
+    assert [p['card_surcharge'] for p in plain['people']]==[0,0]
+    import pytest
+    for bad in (-1,25):
+        with pytest.raises(ValueError):
+            split_bill({'people':['A','B'],'card_surcharge_percent':bad,
+                        'items':[{'name':'x','price':10,'shared_by':['A','B']}]})

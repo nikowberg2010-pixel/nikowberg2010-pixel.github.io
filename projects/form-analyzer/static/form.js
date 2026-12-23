@@ -180,6 +180,60 @@ function feedback(rep, exercise) {
   return tips;
 }
 
+
+// Depth trend across a set (v7). Compares the first half of the set
+// with the second half on depth angle (smaller is deeper) and range
+// of motion (larger is a fuller rep), so reps quietly getting
+// shallower late in a set show up as a number, not just a feeling.
+// The percent drop is the range of motion drop from first half to
+// second half. Needs at least 4 reps, same as the fatigue trend,
+// and the middle rep of an odd set sits out both halves. When range
+// data is missing the verdict falls back to depth angle drift.
+function depthTrend(reps) {
+  reps = reps || [];
+  function avg(rows, key) {
+    var vals = rows.map(function (r) { return r[key]; })
+      .filter(function (v) { return typeof v === "number"; });
+    return vals.length ? Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length * 10) / 10 : null;
+  }
+  if (reps.length < 4)
+    return { firstHalfDepthAngle: null, secondHalfDepthAngle: null,
+      depthDriftDeg: null, firstHalfRangeDeg: null, secondHalfRangeDeg: null,
+      rangeDropPct: null, verdict: "too-few-reps",
+      label: "Too few reps to judge depth trend, need at least 4 reps" };
+  var half = Math.floor(reps.length / 2);
+  var first = reps.slice(0, half), last = reps.slice(reps.length - half);
+  var firstDepth = avg(first, "depthAngle"), lastDepth = avg(last, "depthAngle");
+  var firstRange = avg(first, "rangeOfMotion"), lastRange = avg(last, "rangeOfMotion");
+  var drift = firstDepth !== null && lastDepth !== null
+    ? Math.round((lastDepth - firstDepth) * 10) / 10 : null;
+  var rangeDropPct = firstRange !== null && lastRange !== null && firstRange > 0
+    ? Math.round((firstRange - lastRange) / firstRange * 1000) / 10 : null;
+  var shallowing = (rangeDropPct !== null && rangeDropPct >= 15) ||
+                   (drift !== null && drift >= 12);
+  var deepening = !shallowing &&
+    ((rangeDropPct !== null && rangeDropPct <= -10) ||
+     (drift !== null && drift <= -8));
+  var verdict = shallowing ? "shallowing" : deepening ? "deepening" : "holding";
+  var detail = rangeDropPct !== null
+    ? "second half range of motion is " +
+      (rangeDropPct >= 0 ? "down " + rangeDropPct + " percent"
+                         : "up " + Math.abs(rangeDropPct) + " percent") +
+      " on the first half"
+    : drift !== null
+      ? "second half depth angle drifted " + drift + " degrees"
+      : "no depth data recorded";
+  var label = verdict === "shallowing"
+    ? "Depth fading late in the set, " + detail + ", rest or end the set"
+    : verdict === "deepening"
+      ? "Depth improving as the set goes on, " + detail
+      : "Depth holding through the set, " + detail;
+  return { firstHalfDepthAngle: firstDepth, secondHalfDepthAngle: lastDepth,
+    depthDriftDeg: drift, firstHalfRangeDeg: firstRange,
+    secondHalfRangeDeg: lastRange, rangeDropPct: rangeDropPct,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -191,6 +245,7 @@ function summarizeSet(reps, partials) {
       label: "Too few reps to judge consistency" },
     asymmetry: { leftReps: 0, rightReps: 0, dominantSide: null,
       label: "No clear left or right bias recorded" },
+    depthTrend: depthTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -248,6 +303,7 @@ function summarizeSet(reps, partials) {
     bestScore: Math.max.apply(null, reps.map(function (r) { return r.score; })),
     avgDepthAngle: avg(reps, "depthAngle"), avgTempoSec: avg(reps, "tempoSec"),
     avgDescentSec: avg(reps, "descentSec"), avgAscentSec: avg(reps, "ascentSec"),
+    depthTrend: depthTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -418,10 +474,11 @@ function cameraErrorMessage(err) {
 
 var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             scoreRep: scoreRep, feedback: feedback, summarizeSet: summarizeSet,
-            recommendNextSet: recommendNextSet, syntheticPose: syntheticPose,
+            recommendNextSet: recommendNextSet, depthTrend: depthTrend,
+            syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 6 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 7 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

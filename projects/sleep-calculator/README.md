@@ -7,7 +7,10 @@ sleep debt and duration consistency analysis against your target. The log
 also compares hours slept on nights you rated rested against nights you
 rated poor, once enough nights are rated. Log optional bed and wake times and
 it also estimates social jetlag from the sleep midpoint shift between
-weekday and weekend nights.
+weekday and weekend nights. It also reports wake time regularity:
+typical wake up time, typical swing in minutes, and the earliest to
+latest spread, using circular clock handling so times either side of
+midnight compare correctly.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -15,9 +18,14 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.3.0
+Version: 1.4.0
 
 Changelog:
+- 2026-12-23 (1.4.0): Sleep log now reports wake time regularity from
+  the logged wake times: circular mean wake up time, standard deviation
+  in minutes, shortest arc spread from earliest to latest, and a plain
+  verdict from very regular to very irregular. Needs at least 3 timed
+  nights. Planning summary only, not a medical measure.
 - 2026-12-23 (1.3.0): Sleep log now accepts optional bed and wake times
   and estimates social jetlag, the shift in sleep midpoint between
   weekday and weekend nights, averaging clock times correctly across
@@ -32,3 +40,4 @@ Changelog:
   medical measure.
 Dec 23 update: weekday against weekend night comparison in the sleep log. Planning summary only, not a medical measure.
 Dec 23 update: optional bed and wake times in the log now estimate social jetlag from the weekday against weekend sleep midpoint shift. Planning summary only, not a medical measure.
+Dec 23 update: wake time regularity in the sleep log, with typical wake up time, swing in minutes, and earliest to latest spread. Planning summary only, not a medical measure.

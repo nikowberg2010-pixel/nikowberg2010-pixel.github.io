@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 stall margin"
+VERSION = "2026-12-23 drag power"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -70,6 +70,24 @@ def stall_margin(shape, angle):
     return {"stall_angle_deg": stall_angle, "stall_margin_deg": margin,
             "stall_verdict": verdict}
 
+def drag_power(drag_n, speed_ms):
+    """Power needed just to overcome drag, P = drag times speed.
+
+    This is the thrust power that must reach the air. A real engine
+    needs more, because propellers and jets are not perfectly
+    efficient, and climbing or accelerating costs extra on top. Drag
+    grows with speed squared, so drag power grows with speed cubed.
+    Double the speed and holding it takes about eight times the power,
+    which is why top speed is so expensive.
+    """
+    if not (math.isfinite(drag_n) and math.isfinite(speed_ms)) or drag_n < 0 or speed_ms < 0:
+        raise ValueError("Drag and speed must be finite and at or above zero.")
+    watts = drag_n * speed_ms
+    return {"drag_power_w": round(watts, 1),
+            "drag_power_kw": round(watts / 1000, 2),
+            # Mechanical horsepower, 1 hp = 745.7 watts.
+            "drag_power_hp": round(watts / 745.7, 2)}
+
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
@@ -132,8 +150,9 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         # and implying they glide.
         "lift_drag_ratio": round(cl / cd, 2) if cd > 0 and cl != 0 else 0,
         "stall_warning": bool(shape in STALL_ANGLES and abs(angle) > STALL_ANGLES[shape]),
+        **drag_power(drag, speed),
         **stall_margin(shape, angle),
-        "note": "Educational estimate using standard coefficients, not CFD.",
+        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses.",
     }
 
 def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
@@ -191,7 +210,7 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();

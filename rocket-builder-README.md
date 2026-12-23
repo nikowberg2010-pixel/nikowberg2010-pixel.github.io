@@ -21,3 +21,4 @@ Changelog:
   will be hard or a crash.
 Dec 23 update: the flight computer tracks gravity loss and drag loss and warns when they eat a large share of the delta-v budget.
 Dec 23 update: propellant mass fraction and wet to dry mass ratio in the flight computer, with a fuel light, balanced, or fuel heavy verdict and a warning when structure dominates. Bands are for this game scale, and the readout notes real orbital rockets are mostly propellant, often near 90 percent.
+Dec 23 update: peak g at burnout. Burn time was already shown, so the flight computer now adds what the end of that burn feels like. Thrust is roughly constant while mass falls, so the hardest push comes right before the engine stops, when only dry mass is left. Balanced peaks near 3.4 g, in the range crewed rockets aim for. Solid chaos peaks near 8.7 g and cannot throttle down to cap it. Drag is ignored, so the number is a slight overestimate.

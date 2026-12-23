@@ -100,3 +100,32 @@ def test_fiber_scales_with_calories():
     assert heavy['fiber_g']>light['fiber_g']
     # Same body weight, so the water starting point does not move.
     assert heavy['water_ml']==light['water_ml']
+
+def test_macros_per_kg_and_protein_guidance_range():
+    base={'sex':'male','age':16,'weight_lb':160,'target_lb':175,'height_in':70,
+          'activity':'athlete','meals':4}
+    result=plan(base); mpk=result['macros_per_kg']; kg=160*0.453592
+    assert mpk['body_weight_kg']==round(kg,1)
+    assert mpk['protein_g_per_kg']==round(result['protein_g']/kg,2)
+    assert mpk['carbs_g_per_kg']==round(result['carbs_g']/kg,2)
+    assert mpk['fat_g_per_kg']==round(result['fat_g']/kg,2)
+    assert mpk['protein_guidance_range_g_per_kg']==[1.6,2.2]
+    # Default plan protein lands inside the general range.
+    assert 1.6<=mpk['protein_g_per_kg']<=2.2
+    assert mpk['protein_position']=='within'
+    assert 'not medical advice' in mpk['note']
+
+def test_macros_per_kg_above_range_and_scales_with_weight():
+    # A much higher target weight pushes planned protein above the
+    # general range, and the report says so plainly.
+    result=plan({'sex':'male','age':16,'weight_lb':80,'target_lb':120,
+                 'height_in':64,'activity':'athlete','meals':4})
+    mpk=result['macros_per_kg']
+    assert mpk['protein_g_per_kg']>2.2 and mpk['protein_position']=='above'
+    # Same grams at double the body weight would halve g per kg, so a
+    # heavier person on a similar plan reads lower per kg.
+    heavy=plan({'sex':'male','age':16,'weight_lb':320,'target_lb':320,
+                'height_in':72,'activity':'sedentary','meals':4})
+    assert heavy['macros_per_kg']['body_weight_kg']==round(320*0.453592,1)
+    assert heavy['macros_per_kg']['protein_g_per_kg']==round(
+        heavy['protein_g']/(320*0.453592),2)

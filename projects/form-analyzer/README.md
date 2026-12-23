@@ -50,3 +50,4 @@ Synthetic skeleton and synthetic metric tests only, no real webcam
 accuracy claim.
 Dec 23 update: v5 set consistency, tempo and score variation across reps, so repeatable sets read steadier than one good rep carrying the rest.
 Dec 23 update: v6 next set recommendation. Clean repeatable sets earn a small rep increase, partial heavy sets back off, and sets that faded late or leaned on one side hold steady first. A plain heuristic, not coaching or medical advice.
+Dec 23 update: v7 depth trend across a set. summarizeSet and the exported depthTrend compare first half and second half depth angle and range of motion, report the range percent drop, and give a shallowing, holding, or deepening verdict, shown under the feedback line on the standalone page. Needs at least 4 reps. Synthetic tests only, no real webcam accuracy claim.

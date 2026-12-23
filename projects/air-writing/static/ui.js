@@ -26,6 +26,8 @@
   var sentence = "";
   var preview = null;        // last recognizeWord result
   var previewWord = "";      // preview after top 3 chip edits
+  var paceTimes = [];        // when letters were finished, for pace feedback
+  var paceLetterCount = 0;   // letters counted in the current word
   var hands = null, camera = null, camOn = false;
   var lastLandmarks = null, lastFrameAt = 0, recognizeTimer = null;
   var mouseDown = false;
@@ -109,12 +111,22 @@
 
   function showPreview() {
     if (!session.allStrokes().length) {
-      preview = null; previewWord = "";
+      preview = null; previewWord = ""; paceLetterCount = 0;
       wordEl.textContent = ""; guessEl.innerHTML = ""; suggestEl.innerHTML = "";
       return;
     }
     preview = session.recognize(guideOptions());
     previewWord = preview.word;
+    // A rising letter count means new letters were finished. Stamp
+    // them for the pace readout. Undo lowers the count without
+    // erasing history, so rewriting a letter counts as writing it.
+    if (preview.letters.length > paceLetterCount) {
+      var paceNow = performance.now();
+      for (var pi = paceLetterCount; pi < preview.letters.length; pi++)
+        paceTimes.push(paceNow);
+      paceTimes = paceTimes.filter(function (t) { return paceNow - t <= 60000; });
+    }
+    paceLetterCount = preview.letters.length;
     renderPreview();
   }
   function renderPreview() {
@@ -152,6 +164,13 @@
       suggestEl.appendChild(span); suggestEl.appendChild(btn);
       var q = document.createElement("span"); q.textContent = " ?";
       suggestEl.appendChild(q);
+    }
+    var pace = AirWriting.writingPace(paceTimes, performance.now());
+    if (pace.perMinute !== null) {
+      var paceEl = document.createElement("div");
+      paceEl.className = "aw2-muted";
+      paceEl.textContent = pace.label;
+      suggestEl.appendChild(paceEl);
     }
   }
   function schedulePreview() {
@@ -286,7 +305,7 @@
   el("aw2Undo").onclick = function () { session.undoStroke(); showPreview(); redraw(); };
   el("aw2UndoLetter").onclick = function () { session.undoLetter(guideOptions()); showPreview(); redraw(); };
   el("aw2Clear").onclick = function () {
-    session.clear(); preview = null; previewWord = "";
+    session.clear(); preview = null; previewWord = ""; paceLetterCount = 0;
     wordEl.textContent = ""; guessEl.innerHTML = ""; suggestEl.innerHTML = "";
     setBadge("up", "PEN UP - point to draw");
     redraw();
@@ -297,7 +316,7 @@
     if (!previewWord) { statusEl.textContent = "Draw a word first, then add it to the sentence."; return; }
     sentence += (sentence && !sentence.endsWith(" ") ? " " : "") + previewWord + " ";
     sentenceEl.textContent = sentence;
-    session.clear(); preview = null; previewWord = "";
+    session.clear(); preview = null; previewWord = ""; paceLetterCount = 0;
     wordEl.textContent = ""; guessEl.innerHTML = ""; suggestEl.innerHTML = "";
     redraw();
   };

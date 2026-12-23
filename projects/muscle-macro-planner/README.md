@@ -8,7 +8,10 @@ planned rate and suggest a capped calorie adjustment. Set your training
 days per week and it also gives training day and rest day targets that keep
 the same weekly average, with protein and fat steady and carbs carrying the
 difference. It also gives a fiber target and a water intake range,
-with extra water on training days.
+with extra water on training days. It also reports protein, carbs and
+fat in grams per kg of body weight, with protein shown against a
+general 1.6 to 2.2 g per kg guidance range. General information only,
+not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -22,9 +25,14 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.3.0
+Version: 1.4.0
 
 Changelog:
+- 2026-12-23 (1.4.0): Added macros per kg of body weight. Protein,
+  carbs and fat are reported in grams per kg of current body weight,
+  and protein is shown as below, within or above a general 1.6 to
+  2.2 g per kg guidance range. General information only, not medical
+  advice and not a prescription.
 - 2026-12-23 (1.3.0): Added fiber and water targets. Fiber is about
   14 grams per 1000 calories with a per meal split, and water is the
   middle of a 30 to 40 ml per kg range plus about 500 ml on training
@@ -40,3 +48,4 @@ Changelog:
   estimate only, not medical advice.
 Dec 23 update: protein spread check per meal against the roughly 0.4 grams per kilogram target.
 Dec 23 update: fiber target per day and per meal plus a water intake range with extra on training days. General guidance only, not medical advice.
+Dec 23 update: protein, carbs and fat in grams per kg of body weight, with protein shown against a general 1.6 to 2.2 g per kg guidance range. General information only, not medical advice.

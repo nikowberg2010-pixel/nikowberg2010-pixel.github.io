@@ -96,3 +96,25 @@ def test_ejection_timing_check():
     import pytest
     with pytest.raises(ValueError):
         simulate({**DEFAULTS,'ejection_delay_s':-2})
+
+def test_burnout_readout_and_coast_share():
+    from app import burnout_summary
+    s=simulate(DEFAULTS)['summary']
+    # Burnout is the end of the 1.6 second burn, well below apogee, and
+    # most of the height is gained coasting after the motor stops.
+    assert s['burnout_time_s']==1.6
+    assert 0 < s['burnout_altitude_m'] < s['apogee_m']
+    assert s['burnout_speed_ms']>30
+    assert abs(s['burnout_altitude_m']+s['coast_altitude_gain_m']-s['apogee_m'])<0.2
+    assert 50 < s['coast_share_of_apogee_pct'] < 100
+    assert s['coast_time_to_apogee_s']>1
+    assert abs(s['coast_time_to_apogee_s']-(s['apogee_time_s']-1.6))<0.15
+    # No propellant means no burnout to report, not fake zeros.
+    none=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert none['burnout_time_s'] is None
+    assert none['coast_share_of_apogee_pct'] is None
+    # Helper math on round numbers.
+    h=burnout_summary(2,50,80,200,7)
+    assert h['coast_altitude_gain_m']==150
+    assert h['coast_share_of_apogee_pct']==75
+    assert h['coast_time_to_apogee_s']==5

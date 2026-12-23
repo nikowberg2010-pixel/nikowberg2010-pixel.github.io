@@ -121,6 +121,31 @@ def plan(data):
                 '40 ml per kg range, plus about 500 ml on training days. '
                 'Food contains water too, so drink to thirst and adjust '
                 'for heat and how much you sweat.')}
+    # Macros per kg of current body weight, the units most nutrition
+    # guidance uses, so the plan can be compared with that guidance
+    # directly instead of converting from grams per lb in your head.
+    # Protein is shown against a general 1.6 to 2.2 g per kg range
+    # often used for people training to build muscle. It is general
+    # information only, not medical advice and not a prescription:
+    # the right amount varies with age, training, total calories and
+    # health, and more than the range is not automatically better.
+    protein_per_kg=protein_g/kg
+    if protein_per_kg<1.6: protein_position='below'
+    elif protein_per_kg>2.2: protein_position='above'
+    else: protein_position='within'
+    macros_per_kg={
+        'body_weight_kg':round(kg,1),
+        'protein_g_per_kg':round(protein_per_kg,2),
+        'carbs_g_per_kg':round(carb_g/kg,2),
+        'fat_g_per_kg':round(fat_g/kg,2),
+        'protein_guidance_range_g_per_kg':[1.6,2.2],
+        'protein_position':protein_position,
+        'note':('General information only, not medical advice. Protein is '
+                f'{protein_position} the general 1.6 to 2.2 g per kg range '
+                'often used for people training to build muscle. The right '
+                'amount varies with age, training, total calories and '
+                'health, so treat the range as a comparison point, not a '
+                'prescription.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -147,7 +172,7 @@ def plan(data):
                 'Per meal protein is under the roughly 0.4 g per kg target. '
                 'Fewer, bigger protein meals or a protein snack would '
                 'spread the same daily total better.')},
-      'fiber_water':fiber_water,
+      'fiber_water':fiber_water,'macros_per_kg':macros_per_kg,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -172,6 +197,12 @@ def export():
         w.writerow(['fiber_g',r['fiber_water']['fiber_g']])
         w.writerow(['water_ml',r['fiber_water']['water_ml']])
         w.writerow(['training_day_water_ml',r['fiber_water']['training_day_water_ml']])
+    if r.get('macros_per_kg'):
+        w.writerow(['body_weight_kg',r['macros_per_kg']['body_weight_kg']])
+        w.writerow(['protein_g_per_kg',r['macros_per_kg']['protein_g_per_kg']])
+        w.writerow(['carbs_g_per_kg',r['macros_per_kg']['carbs_g_per_kg']])
+        w.writerow(['fat_g_per_kg',r['macros_per_kg']['fat_g_per_kg']])
+        w.writerow(['protein_position_vs_1.6_to_2.2_g_per_kg',r['macros_per_kg']['protein_position']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -213,6 +244,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  .map(([k,v])=>`<div class="card"><div class="big">${v}</div>${k} per day</div>`).join('');
  $('details').innerHTML=`<p>Estimated maintenance: <b>${result.maintenance_calories} calories</b>. Adjustment from maintenance: <b>${result.surplus_calories>=0?'+':''}${result.surplus_calories} calories</b>.</p>
  <p>Protein is ${result.protein_per_lb} g per lb of current body weight.</p>
+ <p>Per kg of body weight (${result.macros_per_kg.body_weight_kg} kg): protein <b>${result.macros_per_kg.protein_g_per_kg} g/kg</b>, carbs <b>${result.macros_per_kg.carbs_g_per_kg} g/kg</b>, fat <b>${result.macros_per_kg.fat_g_per_kg} g/kg</b>. Protein sits <b>${result.macros_per_kg.protein_position}</b> the general 1.6 to 2.2 g/kg guidance range.</p><p class="muted">${result.macros_per_kg.note}</p>
  <p>At this rate, changing by ${result.gain_lb} lb takes about <b>${result.weeks_to_target} weeks</b> (${result.months_to_target} months).</p>
  <p>Split across meals: about <b>${result.per_meal.calories} calories</b> and <b>${result.per_meal.protein_g} g protein</b> per meal.</p>
  <p>Training days (${result.training_days_per_week} a week): <b>${result.training_day.calories} calories</b>, ${result.training_day.carbs_g} g carbs. Rest days: <b>${result.rest_day.calories} calories</b>, ${result.rest_day.carbs_g} g carbs. Protein and fat stay the same, and the weekly average stays about ${result.weekly_average_calories} calories.</p>

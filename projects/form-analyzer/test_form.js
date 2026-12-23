@@ -161,6 +161,35 @@ var midSet = F.summarizeSet([1,2,3,4].map(function(){return {score:80,tempoSec:2
 check("mid set repeats", midSet.nextSet.action === "repeat" && midSet.nextSet.targetReps === 4);
 check("empty set starts baseline", F.summarizeSet([],0).nextSet.action === "start");
 check("recommendation exported", F.recommendNextSet({reps:10,avgScore:95,partialRatePct:0}).action === "progress");
-check("form version bumped", F.version === 6);
+
+// Depth trend: first half vs second half depth and range.
+var shallowing = F.summarizeSet([
+  {score:92,tempoSec:2,depthAngle:80,rangeOfMotion:80},
+  {score:90,tempoSec:2,depthAngle:82,rangeOfMotion:78},
+  {score:84,tempoSec:2,depthAngle:98,rangeOfMotion:60},
+  {score:82,tempoSec:2,depthAngle:102,rangeOfMotion:55}], 0);
+check("depth trend flags shallowing set", shallowing.depthTrend.verdict === "shallowing" &&
+      shallowing.depthTrend.firstHalfDepthAngle === 81 &&
+      shallowing.depthTrend.secondHalfDepthAngle === 100 &&
+      shallowing.depthTrend.depthDriftDeg === 19 &&
+      shallowing.depthTrend.rangeDropPct === 27.2 &&
+      /Depth fading/.test(shallowing.depthTrend.label), shallowing.depthTrend.label);
+var holding = F.summarizeSet([1,2,3,4,5].map(function(){
+  return {score:90,tempoSec:2,depthAngle:85,rangeOfMotion:75};}), 0);
+check("depth trend holding set", holding.depthTrend.verdict === "holding" &&
+      holding.depthTrend.rangeDropPct === 0 && holding.depthTrend.depthDriftDeg === 0);
+var deepening = F.depthTrend([
+  {depthAngle:100,rangeOfMotion:55},{depthAngle:98,rangeOfMotion:58},
+  {depthAngle:84,rangeOfMotion:74},{depthAngle:82,rangeOfMotion:76}]);
+check("depth trend deepening set", deepening.verdict === "deepening" &&
+      deepening.rangeDropPct < -10, deepening.label);
+check("depth trend too few reps", F.depthTrend([{depthAngle:80},{depthAngle:82}]).verdict === "too-few-reps" &&
+      F.summarizeSet([],0).depthTrend.rangeDropPct === null);
+var noRange = F.depthTrend([
+  {depthAngle:80},{depthAngle:82},{depthAngle:96},{depthAngle:98}]);
+check("depth trend falls back to depth drift without range",
+      noRange.rangeDropPct === null && noRange.verdict === "shallowing" &&
+      /drifted 16 degrees/.test(noRange.label), noRange.label);
+check("form version bumped", F.version === 7);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

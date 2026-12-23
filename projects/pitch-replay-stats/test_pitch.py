@@ -39,7 +39,8 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 16
+    assert result["version"] == 17
+    assert result["switch_of_play_passes"]["switches"] == 0
     assert result["pass_metrics"]["completed"] == 1
     assert result["pass_metrics"]["completion_pct"] == 100.0
     assert result["progressive_passes"]["progressive"] == 1
@@ -128,3 +129,34 @@ def test_progressive_passes_respect_attacking_direction_when_known():
     assert out["direction_known"] is True and out["progressive"] == 2
     assert out["teams"][0]["progressive_share_pct"] == 50.0
     assert out["teams"][1]["progressive_share_pct"] == 50.0
+
+
+def test_switch_of_play_passes_count_lateral_shift_both_ways():
+    from app import switch_of_play_passes
+    def ev(y0, y1, team=0, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "path": [{"ball": [50, y0]}, {"ball": [52, y1]}]}
+    out = switch_of_play_passes([ev(5, 45), ev(60, 35, team=1), ev(30, 42),
+                                 ev(5, 60, outcome="intercepted")])
+    # 40 m and 25 m lateral shifts count, 12 m does not, and the
+    # interception never counts even though it travels furthest.
+    assert out["completed_with_positions"] == 3 and out["switches"] == 2
+    assert out["switch_share_pct"] == 66.7 and out["avg_lateral_shift_m"] == 32.5
+    assert out["switches_to_high_y"] == 1 and out["switches_to_low_y"] == 1
+    assert out["teams"][0]["switches"] == 1 and out["teams"][0]["switch_share_pct"] == 50.0
+    assert out["teams"][1]["avg_lateral_shift_m"] == 25.0
+    assert "clip orientation" in out["note"]
+    assert switch_of_play_passes([])["switch_share_pct"] is None
+    assert switch_of_play_passes([])["avg_lateral_shift_m"] is None
+
+def test_switch_of_play_threshold_is_inclusive_and_configurable():
+    from app import switch_of_play_passes
+    def ev(y0, y1):
+        return {"outcome": "completed", "from_team": 0,
+                "path": [{"ball": [50, y0]}, {"ball": [50, y1]}]}
+    # Exactly 20 m counts at the default threshold, 19.9 m does not,
+    # and a lower threshold lets the shorter switch in.
+    assert switch_of_play_passes([ev(10, 30), ev(10, 29.9)])["switches"] == 1
+    assert switch_of_play_passes([ev(10, 29.9)], min_lateral_shift_m=15.0)["switches"] == 1
+    # A completed pass with no ball path is skipped, not crashed on.
+    assert switch_of_play_passes([{"outcome": "completed", "from_team": 0, "path": []}])["completed_with_positions"] == 0

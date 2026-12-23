@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 5
+    assert VERSION == 6
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -110,3 +110,31 @@ def test_spread_certain_and_uniform_matrices():
     draw_only = [[0.0] * 8 for _ in range(8)]; draw_only[1][1] = 1.0
     d = goal_markets(draw_only)
     assert d['draw_no_bet_home_pct'] is None and d['draw_no_bet_away_pct'] is None
+
+
+def test_double_chance_markets():
+    from app import goal_markets
+    # Hand built matrix: home wins 2-0 half the time, draws 1-1 half.
+    m=[[0.0]*8 for _ in range(8)]; m[2][0]=0.5; m[1][1]=0.5
+    markets=goal_markets(m)
+    assert markets['double_chance_home_or_draw_pct']==100.0
+    assert markets['double_chance_away_or_draw_pct']==50.0
+    assert markets['double_chance_home_or_away_pct']==50.0
+    # Certain home win and certain draw pin down the other corners.
+    home=[[0.0]*8 for _ in range(8)]; home[2][1]=1.0
+    h=goal_markets(home)
+    assert (h['double_chance_home_or_draw_pct'],h['double_chance_away_or_draw_pct'],
+            h['double_chance_home_or_away_pct'])==(100.0,0.0,100.0)
+    draw=[[0.0]*8 for _ in range(8)]; draw[1][1]=1.0
+    d=goal_markets(draw)
+    assert (d['double_chance_home_or_draw_pct'],d['double_chance_away_or_draw_pct'],
+            d['double_chance_home_or_away_pct'])==(100.0,100.0,0.0)
+    # Real prediction: all in range, and home or draw beats away or
+    # draw for the strong home side. Each double chance covers two
+    # results, so the three add to 200 percent, give or take rounding.
+    r=predict('Arsenal','Manchester United')['markets']
+    vals=[r['double_chance_home_or_draw_pct'],r['double_chance_away_or_draw_pct'],
+          r['double_chance_home_or_away_pct']]
+    assert all(0<=v<=100 for v in vals)
+    assert vals[0]>vals[1]
+    assert abs(sum(vals)-200.0)<=0.2

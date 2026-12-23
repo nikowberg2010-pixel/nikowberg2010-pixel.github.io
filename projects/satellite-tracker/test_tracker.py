@@ -128,3 +128,35 @@ def test_track_carries_doppler(monkeypatch):
     assert p['doppler_start']['doppler_shift_khz']>0
     assert p['doppler_end']['doppler_shift_khz']<0
     assert abs(p['doppler_peak']['doppler_shift_khz'])<=abs(p['doppler_start']['doppler_shift_khz'])
+
+def test_horizon_footprint_from_altitude():
+    import app, math, pytest
+    # ISS altitude: horizon about 20 degrees of central angle away,
+    # footprint radius over 2000 km, yet only about 3 percent of the
+    # surface is in view at once.
+    iss=app.horizon_footprint(420)
+    assert 19 < iss['horizon_central_angle_deg'] < 21
+    assert 2100 < iss['horizon_footprint_radius_km'] < 2400
+    assert 2.5 < iss['visible_earth_fraction_pct'] < 3.5
+    # Ground level sees nothing, higher always sees more.
+    ground=app.horizon_footprint(0)
+    assert ground['horizon_footprint_radius_km']==0
+    assert ground['visible_earth_fraction_pct']==0
+    assert app.horizon_footprint(850)['visible_earth_fraction_pct']>iss['visible_earth_fraction_pct']
+    # Geostationary altitude sees a bit over 42 percent, never half,
+    # because the horizon curves away before the equator of the view.
+    geo=app.horizon_footprint(35786)
+    assert 41 < geo['visible_earth_fraction_pct'] < 44
+    assert geo['horizon_central_angle_deg']<90
+    # Cap fraction identity: alt / (2 * (Re + alt)).
+    assert abs(iss['visible_earth_fraction_pct']-100*420/(2*(6371+420)))<0.01
+    with pytest.raises(ValueError):
+        app.horizon_footprint(-10)
+
+def test_track_carries_horizon_footprint(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    assert result['current']['horizon_footprint_radius_km']==app.horizon_footprint(420)['horizon_footprint_radius_km']
+    assert result['current']['visible_earth_fraction_pct']>0
