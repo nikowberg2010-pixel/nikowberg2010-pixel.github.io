@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 55
+VERSION = 56
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -8899,6 +8899,487 @@ def boundary_clamp_audit(frames, edge_tolerance_m=0.01,
     }
 
 
+def ball_ownership_margin_audit(frames, owner_radius_m=2.2,
+                                contested_margin_m=0.5):
+    """Audit how contested ball ownership calls are (v56).
+
+    Pass detection names a ball owner as the nearest
+    tracked player strictly inside 2.2 m of the stored
+    ball position, with no margin check: a player 0.01 m
+    nearer than an opponent wins the call exactly as
+    surely as a player alone with the ball, and three
+    such frames in a row make a stable owner who can
+    send or receive a detected pass. The visible ball
+    proximity audit (v43) reports team level nearest
+    distances and margins in frames with at least five
+    visible players per team, but nothing reported the
+    individual owner call the pass detector actually
+    makes, how close the runner up was, or whether that
+    runner up was a teammate or an opponent. That gap
+    matters because an opponent runner up within a
+    small margin is the case where a small position
+    error can flip the owner team, and with it a
+    completed pass into an interception, while a
+    teammate runner up can only flip which sender or
+    receiver the pass network credits. This audit works
+    over usable stored frames in stored order: a usable
+    frame is a dict whose players value is a list or
+    tuple and whose t value is a usable number, the
+    same frame rule as the boundary clamp audit. A
+    frame that is not a dict, whose players value is
+    missing or not a list or tuple, or whose t value
+    is unusable is excluded and counted by cause, never
+    read as an empty pitch or a zero time, and it
+    breaks any ownership spell because continuity
+    across it is unknown. A player entry counts when
+    it is a dict with a usable track id (an integer
+    that is not a bool, or a non empty string) and a
+    usable position (at least two finite numbers).
+    Entries failing that rule are excluded and counted
+    by cause, and a duplicate track id in one frame
+    adds an entry but not an appearance, so the first
+    stored entry for a track is the one ownership
+    reads, with duplicate entries and frames carrying
+    one reported separately. An appearance has a known
+    team only when its team value is the integer 0 or
+    the integer 1, so a bool, a string, or any other
+    value is an unknown team appearance. A usable ball
+    position is at least two finite numbers. A frame
+    with no ball value and a frame with an unusable
+    ball value are counted separately, and neither
+    names an owner.
+
+    The owner of a usable frame with a usable ball is
+    the appearance nearest the ball when that distance
+    is strictly below 2.2 m, exactly 2.2 m names no
+    owner, the same strict rule pass detection uses,
+    and a tie for nearest goes to the appearance
+    stored first, also as pass detection reads it. The
+    margin is the runner up distance, the nearest
+    appearance of a different track, minus the owner
+    distance. An owned frame is contested when a
+    runner up exists and the margin is at most 0.5 m,
+    exactly 0.5 counts, and contested frames split by
+    whether the runner up is a known opponent, a known
+    teammate, or a team comparison that cannot be made
+    because either team is unknown. An owned frame
+    with no other appearance has no margin and is
+    counted on its own, never read as a large margin.
+    An owned frame is near the cutoff when the owner
+    distance is more than 2.2 minus 0.5 m, so the same
+    half metre of position error that could swap a
+    contested owner could also erase this owner
+    entirely. An ownership spell is a maximal run of
+    consecutive usable frames with the same owner
+    track, its duration is the last frame time of the
+    run minus the first, and a spell is stable at 3 or
+    more frames, the run pass detection asks for. The
+    audit reports owned frames with their share of
+    usable frames and split by owner team, frames with
+    a usable ball but no owner, frames with no ball
+    and with an unusable ball, owner distance median,
+    mean, and largest, margin median, mean, and
+    smallest, contested frames with their share of
+    owned frames and the opponent, teammate, and
+    unknown split, near cutoff frames with their share
+    of owned frames, distinct owner tracks with the
+    largest owned frame count on one track, owner
+    changes between consecutive usable frames that
+    both name an owner, and ownership spells with
+    median, mean, and longest spell in frames and
+    seconds and stable spells with their share of
+    spells. This audit mirrors the 2.2 m pass
+    detection radius only: the possession estimate
+    names a team from the nearest player within 4 m,
+    a different and looser call this audit does not
+    grade.
+
+    Limits, stated plainly. Nearest inside 2.2 m is a
+    proxy for ownership, not a touch: a loose ball
+    rolling past a player names that player owner, and
+    a player shielding the ball with a body between
+    the stored position and the ball can read farther
+    than the opponent pressing them. A contested frame
+    does not prove the owner call is wrong, because a
+    real duel, a tackle, and a crowded box all put two
+    players honestly within half a metre of the ball
+    distance, and the nearer stored position can still
+    be the player in control. The reverse does not
+    hold either: no contested frames does not prove
+    ownership is right, because a ball position error,
+    a calibration shift that moves every player the
+    same way, or a nearer player the detector missed
+    entirely can name the wrong owner with a wide
+    margin over every tracked runner up, and this
+    audit can only compare appearances that were
+    stored. Stored frames are after stitching, merging,
+    cleaning, and smoothing, so this audits the
+    positions pass detection used, not raw detections,
+    and smoothing can shrink or stretch a real margin.
+    The audit deletes and repairs nothing: pass
+    detection still names the nearest player inside
+    2.2 m exactly as before, including in contested
+    frames, so a large contested opponent share means
+    completed and intercepted counts for that stretch
+    deserve a look, not automatic distrust of the
+    whole clip. With no owned frame the owned shares,
+    distance stats, and margin stats are unavailable,
+    not zero, and with owned frames but no spell the
+    spell stats stay unavailable rather than zero.
+    Fewer than 30 usable frames is flagged small
+    sample, and neighbouring frames are not
+    independent observations because the same owner
+    persists across them. Bad input never raises:
+    anything that is not a list or tuple of frames is
+    treated as no frames, and unusable radius or
+    margin values fall back to their defaults.
+    Synthetic tests only so far; no real footage
+    result is claimed for v56.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(owner_radius_m)
+            and 0 < owner_radius_m <= 20):
+        owner_radius_m = 2.2
+    owner_radius_m = float(owner_radius_m)
+    if not (usable_number(contested_margin_m)
+            and 0 <= contested_margin_m < owner_radius_m):
+        contested_margin_m = (
+            0.5 if 0.5 < owner_radius_m
+            else owner_radius_m / 2)
+    contested_margin_m = float(contested_margin_m)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    frames_no_ball = 0
+    frames_bad_ball = 0
+    frames_ball_no_owner = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances = 0
+    owned_frames = 0
+    owned_team0 = 0
+    owned_team1 = 0
+    owned_unknown_team = 0
+    owner_distances = []
+    margins = []
+    contested_frames = 0
+    contested_by_opponent = 0
+    contested_by_teammate = 0
+    contested_unknown_team = 0
+    owner_frames_without_runner_up = 0
+    near_cutoff_frames = 0
+    owner_frames_by_track = {}
+    owner_changes = 0
+    spell_frames = []
+    spell_durations = []
+    active_spell = None
+    previous_owner = None
+
+    def close_spell():
+        nonlocal active_spell
+        if active_spell is not None:
+            count, start_t, end_t = active_spell[1:]
+            spell_frames.append(count)
+            spell_durations.append(end_t - start_t)
+            active_spell = None
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            close_spell()
+            previous_owner = None
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            close_spell()
+            previous_owner = None
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            close_spell()
+            previous_owner = None
+            continue
+        usable_frames += 1
+        t = float(frame["t"])
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        frame_appearances = []
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            team = entry.get("team")
+            known_team = (team if isinstance(team, int)
+                          and not isinstance(team, bool)
+                          and team in (0, 1) else None)
+            if known_team is None:
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances += 1
+            frame_appearances.append(
+                (track_id, known_team,
+                 float(entry["pos"][0]),
+                 float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        ball = frame.get("ball")
+        if ball is None:
+            frames_no_ball += 1
+            close_spell()
+            previous_owner = None
+            continue
+        if not usable_point(ball):
+            frames_bad_ball += 1
+            close_spell()
+            previous_owner = None
+            continue
+        ball_x = float(ball[0])
+        ball_y = float(ball[1])
+        ranked = sorted(
+            ((math.hypot(x - ball_x, y - ball_y), order,
+              track_id, known_team)
+             for order, (track_id, known_team, x, y)
+             in enumerate(frame_appearances)),
+            key=lambda row: (row[0], row[1]))
+        if not ranked or ranked[0][0] >= owner_radius_m:
+            frames_ball_no_owner += 1
+            close_spell()
+            previous_owner = None
+            continue
+        owner_distance, _, owner_track, owner_team = ranked[0]
+        owned_frames += 1
+        owner_distances.append(owner_distance)
+        if owner_team == 0:
+            owned_team0 += 1
+        elif owner_team == 1:
+            owned_team1 += 1
+        else:
+            owned_unknown_team += 1
+        owner_frames_by_track[owner_track] = (
+            owner_frames_by_track.get(owner_track, 0) + 1)
+        if owner_distance > (owner_radius_m
+                             - contested_margin_m):
+            near_cutoff_frames += 1
+        if len(ranked) < 2:
+            owner_frames_without_runner_up += 1
+        else:
+            runner_distance = ranked[1][0]
+            runner_team = ranked[1][3]
+            margin = runner_distance - owner_distance
+            margins.append(margin)
+            if margin <= contested_margin_m + 1e-9:
+                contested_frames += 1
+                if (owner_team is not None
+                        and runner_team is not None):
+                    if runner_team == owner_team:
+                        contested_by_teammate += 1
+                    else:
+                        contested_by_opponent += 1
+                else:
+                    contested_unknown_team += 1
+        if (previous_owner is not None
+                and previous_owner != owner_track):
+            owner_changes += 1
+        previous_owner = owner_track
+        if (active_spell is not None
+                and active_spell[0] == owner_track):
+            active_spell = (owner_track,
+                            active_spell[1] + 1,
+                            active_spell[2], t)
+        else:
+            close_spell()
+            active_spell = (owner_track, 1, t, t)
+    close_spell()
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    def mean_of(values, places=2):
+        if not values:
+            return None
+        return rounded(sum(values) / len(values), places)
+
+    spells = len(spell_frames)
+    stable_spells = sum(
+        1 for count in spell_frames if count >= 3)
+    return {
+        "owner_radius_m": owner_radius_m,
+        "contested_margin_m": contested_margin_m,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "frames_no_ball": frames_no_ball,
+        "frames_bad_ball": frames_bad_ball,
+        "frames_ball_no_owner": frames_ball_no_owner,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "appearances": appearances,
+        "owned_frames": owned_frames,
+        "owned_share_pct": share_pct(
+            owned_frames, usable_frames),
+        "owned_team0": owned_team0,
+        "owned_team1": owned_team1,
+        "owned_unknown_team": owned_unknown_team,
+        "median_owner_distance_m": rounded(
+            median(owner_distances), 2),
+        "mean_owner_distance_m": mean_of(owner_distances),
+        "max_owner_distance_m": (
+            rounded(max(owner_distances), 2)
+            if owner_distances else None),
+        "median_margin_m": rounded(median(margins), 2),
+        "mean_margin_m": mean_of(margins),
+        "min_margin_m": (
+            rounded(min(margins), 2) if margins else None),
+        "contested_frames": contested_frames,
+        "contested_share_of_owned_pct": share_pct(
+            contested_frames, owned_frames),
+        "contested_by_opponent": contested_by_opponent,
+        "contested_by_opponent_share_of_owned_pct":
+            share_pct(contested_by_opponent, owned_frames),
+        "contested_by_teammate": contested_by_teammate,
+        "contested_unknown_team": contested_unknown_team,
+        "owner_frames_without_runner_up":
+            owner_frames_without_runner_up,
+        "near_cutoff_frames": near_cutoff_frames,
+        "near_cutoff_share_of_owned_pct": share_pct(
+            near_cutoff_frames, owned_frames),
+        "distinct_owner_tracks": len(owner_frames_by_track),
+        "max_owned_frames_per_track": (
+            max(owner_frames_by_track.values())
+            if owner_frames_by_track else None),
+        "owner_changes": owner_changes,
+        "ownership_spells": spells,
+        "median_spell_frames": rounded(median(spell_frames)),
+        "mean_spell_frames": mean_of(spell_frames, 1),
+        "max_spell_frames": (
+            max(spell_frames) if spell_frames else None),
+        "median_spell_duration_s": rounded(
+            median(spell_durations), 2),
+        "mean_spell_duration_s": mean_of(spell_durations),
+        "max_spell_duration_s": (
+            rounded(max(spell_durations), 2)
+            if spell_durations else None),
+        "stable_spells": stable_spells,
+        "stable_share_of_spells_pct": share_pct(
+            stable_spells, spells),
+        "small_sample": usable_frames < 30,
+        "note": ("Ball ownership margin audit over usable "
+                 "stored frames in stored order: the "
+                 "owner is the appearance nearest the "
+                 "stored ball strictly inside 2.2 m, "
+                 "exactly 2.2 m names no owner, a tie "
+                 "for nearest goes to the appearance "
+                 "stored first, the margin is the "
+                 "runner up distance minus the owner "
+                 "distance, an owned frame is contested "
+                 "when the margin is at most 0.5 m with "
+                 "exactly 0.5 counted and split by "
+                 "opponent, teammate, or unknown team "
+                 "runner up, an owned frame is near "
+                 "the cutoff when the owner distance "
+                 "is more than 1.7 m, and an ownership "
+                 "spell is consecutive usable frames "
+                 "with the same owner track with a "
+                 "stable spell at 3 or more frames. "
+                 "Pass detection names the nearest "
+                 "player inside 2.2 m with no margin "
+                 "check, so a contested opponent frame "
+                 "is where a small position error can "
+                 "flip the owner team and with it a "
+                 "completed pass into an interception, "
+                 "while a contested teammate frame can "
+                 "only flip which sender or receiver "
+                 "is credited. Nearest inside 2.2 m is "
+                 "a proxy, not a touch: a loose ball "
+                 "rolling past a player names that "
+                 "player owner. A contested frame does "
+                 "not prove the owner call is wrong, "
+                 "because a real duel or a crowded box "
+                 "puts two players honestly close to "
+                 "the ball. No contested frames does "
+                 "not prove ownership is right, because "
+                 "a ball position error, a calibration "
+                 "shift, or a nearer player the "
+                 "detector missed can name the wrong "
+                 "owner with a wide margin over every "
+                 "tracked runner up. This audit mirrors "
+                 "the 2.2 m pass detection radius only "
+                 "and does not grade the 4 m possession "
+                 "estimate. Stored frames are after "
+                 "stitching, merging, cleaning, and "
+                 "smoothing, so this audits the "
+                 "positions pass detection used, not "
+                 "raw detections. The audit deletes "
+                 "and repairs nothing: pass detection "
+                 "still names the nearest player inside "
+                 "2.2 m exactly as before, including "
+                 "in contested frames. Under 30 usable "
+                 "frames is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -9891,7 +10372,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "team_count_balance_audit":
                 team_count_balance_audit(frames_out),
             "boundary_clamp_audit":
-                boundary_clamp_audit(frames_out)}
+                boundary_clamp_audit(frames_out),
+            "ball_ownership_margin_audit":
+                ball_ownership_margin_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -11261,6 +11744,60 @@ def export():
                          clamp_audit.get("sustained_share_of_runs_pct", ""),
                          clamp_audit.get("tracks_with_sustained_run", ""),
                          clamp_audit.get("small_sample", "")])
+    ownership_audit = result.get("ball_ownership_margin_audit") or {}
+    if ownership_audit:
+        writer.writerow([]); writer.writerow(["ball_ownership_margin_audit", "owner_radius_m", "contested_margin_m", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "frames_no_ball", "frames_bad_ball", "frames_ball_no_owner", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "appearances", "owned_frames", "owned_share_pct", "owned_team0", "owned_team1", "owned_unknown_team", "median_owner_distance_m", "mean_owner_distance_m", "max_owner_distance_m", "median_margin_m", "mean_margin_m", "min_margin_m", "contested_frames", "contested_share_of_owned_pct", "contested_by_opponent", "contested_by_opponent_share_of_owned_pct", "contested_by_teammate", "contested_unknown_team", "owner_frames_without_runner_up", "near_cutoff_frames", "near_cutoff_share_of_owned_pct", "distinct_owner_tracks", "max_owned_frames_per_track", "owner_changes", "ownership_spells", "median_spell_frames", "mean_spell_frames", "max_spell_frames", "median_spell_duration_s", "mean_spell_duration_s", "max_spell_duration_s", "stable_spells", "stable_share_of_spells_pct", "small_sample"])
+        writer.writerow(["ball_ownership_margin_audit",
+                         ownership_audit.get("owner_radius_m", ""),
+                         ownership_audit.get("contested_margin_m", ""),
+                         ownership_audit.get("frames_total", ""),
+                         ownership_audit.get("usable_frames", ""),
+                         ownership_audit.get("unusable_frames_excluded", ""),
+                         ownership_audit.get("frames_bad_players", ""),
+                         ownership_audit.get("frames_bad_time", ""),
+                         ownership_audit.get("frames_no_ball", ""),
+                         ownership_audit.get("frames_bad_ball", ""),
+                         ownership_audit.get("frames_ball_no_owner", ""),
+                         ownership_audit.get("player_entries", ""),
+                         ownership_audit.get("invalid_track_entries", ""),
+                         ownership_audit.get("invalid_position_entries", ""),
+                         ownership_audit.get("unknown_team_entries", ""),
+                         ownership_audit.get("duplicate_track_entries", ""),
+                         ownership_audit.get("frames_with_duplicate_track", ""),
+                         ownership_audit.get("appearances", ""),
+                         ownership_audit.get("owned_frames", ""),
+                         ownership_audit.get("owned_share_pct", ""),
+                         ownership_audit.get("owned_team0", ""),
+                         ownership_audit.get("owned_team1", ""),
+                         ownership_audit.get("owned_unknown_team", ""),
+                         ownership_audit.get("median_owner_distance_m", ""),
+                         ownership_audit.get("mean_owner_distance_m", ""),
+                         ownership_audit.get("max_owner_distance_m", ""),
+                         ownership_audit.get("median_margin_m", ""),
+                         ownership_audit.get("mean_margin_m", ""),
+                         ownership_audit.get("min_margin_m", ""),
+                         ownership_audit.get("contested_frames", ""),
+                         ownership_audit.get("contested_share_of_owned_pct", ""),
+                         ownership_audit.get("contested_by_opponent", ""),
+                         ownership_audit.get("contested_by_opponent_share_of_owned_pct", ""),
+                         ownership_audit.get("contested_by_teammate", ""),
+                         ownership_audit.get("contested_unknown_team", ""),
+                         ownership_audit.get("owner_frames_without_runner_up", ""),
+                         ownership_audit.get("near_cutoff_frames", ""),
+                         ownership_audit.get("near_cutoff_share_of_owned_pct", ""),
+                         ownership_audit.get("distinct_owner_tracks", ""),
+                         ownership_audit.get("max_owned_frames_per_track", ""),
+                         ownership_audit.get("owner_changes", ""),
+                         ownership_audit.get("ownership_spells", ""),
+                         ownership_audit.get("median_spell_frames", ""),
+                         ownership_audit.get("mean_spell_frames", ""),
+                         ownership_audit.get("max_spell_frames", ""),
+                         ownership_audit.get("median_spell_duration_s", ""),
+                         ownership_audit.get("mean_spell_duration_s", ""),
+                         ownership_audit.get("max_spell_duration_s", ""),
+                         ownership_audit.get("stable_spells", ""),
+                         ownership_audit.get("stable_share_of_spells_pct", ""),
+                         ownership_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 

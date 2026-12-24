@@ -4137,3 +4137,126 @@ def test_track_carries_equatorial_current_and_peak(monkeypatch):
     assert peak['look_coordinates_verdict']
     assert 'Equatorial look coordinates' in app.HTML
     assert 'Equatorial coordinates at peak' in app.HTML
+
+def test_solar_elongation_vector_hand_checked():
+    import app
+    # Sun toward +x, observer at the origin, so the look
+    # vector is the satellite vector itself. Same direction
+    # is 0 degrees, perpendicular is 90, opposite is 180,
+    # and (1, 1, 0) sits at 45 degrees by equal components.
+    r=app._solar_elongation_from_vectors((1,0,0),(5,0,0),(0,0,0))
+    assert r['solar_elongation_deg']==0.0
+    assert r['solar_elongation_side']=='aligned with the Sun direction'
+    r=app._solar_elongation_from_vectors((1,0,0),(1,1,0),(0,0,0))
+    assert r['solar_elongation_deg']==45.0
+    assert r['solar_elongation_signed_deg']==45.0
+    assert r['solar_elongation_side']=='east of the Sun'
+    # Right ascension difference signs the side: +y is 90
+    # degrees east of the Sun, minus y is 90 west, while the
+    # elongation itself is 90 either way.
+    r=app._solar_elongation_from_vectors((1,0,0),(0,1,0),(0,0,0))
+    assert r['solar_elongation_deg']==90.0
+    assert r['solar_elongation_signed_deg']==90.0
+    r=app._solar_elongation_from_vectors((1,0,0),(0,-1,0),(0,0,0))
+    assert r['solar_elongation_deg']==90.0
+    assert r['solar_elongation_signed_deg']==-90.0
+    assert r['solar_elongation_side']=='west of the Sun'
+    r=app._solar_elongation_from_vectors((1,0,0),(-5,0,0),(0,0,0))
+    assert r['solar_elongation_deg']==180.0
+    assert r['solar_elongation_side']=='opposite the Sun'
+    # At a celestial pole the separation is still 90 degrees
+    # from a Sun on the equator, but east or west is
+    # undefined and reported as such, not as atan2 dust.
+    r=app._solar_elongation_from_vectors((1,0,0),(0,0,5),(0,0,0))
+    assert r['solar_elongation_deg']==90.0
+    assert r['solar_elongation_signed_deg'] is None
+    assert 'undefined' in r['solar_elongation_side']
+
+def test_solar_elongation_overhead_chantilly():
+    import app
+    pos={'lat':38.8943,'lon':-77.4311,'alt_km':420}
+    # Overhead, elongation is 90 minus Sun elevation by the
+    # dot product of the vertical with the Sun direction.
+    # Noon Eastern Dec 23 2026: Sun 27.6 up, elongation
+    # 62.4. Six PM: Sun 12.8 down, elongation 102.8, east
+    # of the Sun on the evening side. Midnight: Sun 74.4
+    # down, elongation 164.4, roughly opposite the Sun,
+    # where the eclipse check separately says shadow.
+    cases=[(datetime(2026,12,23,17,tzinfo=timezone.utc),27.6,62.4),
+           (datetime(2026,12,23,23,tzinfo=timezone.utc),-12.8,102.8),
+           (datetime(2026,12,24,5,tzinfo=timezone.utc),-74.4,164.4)]
+    for dt,sun_el,elongation in cases:
+        r=app.solar_elongation_estimate(pos,dt,38.8943,-77.4311)
+        assert r['solar_elongation_sun_elevation_deg']==sun_el
+        assert r['solar_elongation_deg']==elongation
+        assert r['solar_elongation_above_horizon'] is True
+        assert 'not a glare' in r['solar_elongation_note']
+    r=app.solar_elongation_estimate(
+        pos,datetime(2026,12,23,23,tzinfo=timezone.utc),
+        38.8943,-77.4311)
+    assert r['solar_elongation_side']=='east of the Sun'
+    assert 'well separated' in r['solar_elongation_verdict']
+    r=app.solar_elongation_estimate(
+        pos,datetime(2026,12,24,5,tzinfo=timezone.utc),
+        38.8943,-77.4311)
+    assert 'roughly opposite' in r['solar_elongation_verdict']
+    # Antipode of Chantilly: look direction exactly
+    # reversed, so elongation is 180 minus the overhead
+    # 102.8, which is 77.2, but below the horizon and
+    # flagged not observable instead of dressed up.
+    r=app.solar_elongation_estimate(
+        {'lat':-38.8943,'lon':102.5689,'alt_km':420},
+        datetime(2026,12,23,23,tzinfo=timezone.utc),
+        38.8943,-77.4311)
+    assert r['solar_elongation_deg']==77.2
+    assert r['solar_elongation_above_horizon'] is False
+    assert 'not observable' in r['solar_elongation_verdict']
+
+def test_solar_elongation_bad_input():
+    import app, math, pytest
+    pos={'lat':38.8943,'lon':-77.4311,'alt_km':420}
+    dt=datetime(2026,12,23,23,tzinfo=timezone.utc)
+    # A naive datetime is rejected rather than silently read
+    # as local time, which would swing the Sun direction.
+    with pytest.raises(ValueError):
+        app.solar_elongation_estimate(
+            pos,datetime(2026,12,23,23),38.8943,-77.4311)
+    for bad in (None,{}, {'lat':91,'lon':0,'alt_km':420},
+                {'lat':0,'lon':181,'alt_km':420},
+                {'lat':0,'lon':0,'alt_km':-1},
+                {'lat':math.nan,'lon':0,'alt_km':420}):
+        with pytest.raises(ValueError):
+            app.solar_elongation_estimate(bad,dt,38.8943,-77.4311)
+    for bad_obs in [(91,0),(0,181),(True,0)]:
+        with pytest.raises(ValueError):
+            app.solar_elongation_estimate(pos,dt,*bad_obs)
+    with pytest.raises(ValueError):
+        app._solar_elongation_from_vectors((0,0,0),(1,0,0),(0,0,0))
+    with pytest.raises(ValueError):
+        app._solar_elongation_from_vectors((1,0,0),(1,1,1),(1,1,1))
+    with pytest.raises(ValueError):
+        app._solar_elongation_from_vectors((1,0),(1,0,0),(0,0,0))
+
+def test_track_carries_solar_elongation_current_and_peak(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    assert 0<=current['solar_elongation_deg']<=180
+    assert current['solar_elongation_side']
+    assert 'not a glare' in current['solar_elongation_note']
+    peak=result['passes'][0]['peak_solar_elongation']
+    assert 0<=peak['solar_elongation_deg']<=180
+    assert peak['solar_elongation_above_horizon'] is True
+    assert peak['solar_elongation_verdict']
+    # Elongation sits beside, and does not replace, phase
+    # angle at the satellite or the visibility verdict.
+    assert 'solar_phase_angle_deg' in result['passes'][0]['peak_solar_phase']
+    assert 'visibility_verdict' in result['passes'][0]['peak_visibility']
+    assert 'Solar elongation from you' in app.HTML
+    assert 'Solar elongation at peak' in app.HTML
