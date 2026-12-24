@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 30
+VERSION = 31
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -2012,6 +2012,211 @@ def team_compactness(frames, min_visible_players=5,
     }
 
 
+def team_stretch(frames, min_visible_players=5,
+                 stretched_length_m=40.0, stretched_width_m=40.0):
+    """Longitudinal and lateral team stretch over time (v31).
+
+    Team width and length on the card are plain averages of
+    the visible player bounding box, so they hide whether a
+    team held one shape or stretched out as the clip went
+    on, and a few extreme frames can pull the average. This
+    reports the distribution instead. For each sampled frame
+    and team, length is max x minus min x and width is max
+    y minus min y across visible tracked players, with the
+    bounding box area and length to width ratio beside
+    them. Per team it reports median, mean, smallest and
+    largest length and width, median area and ratio, the
+    share of frames stretched to 40 m or more in length,
+    in width, or in either, and first third against final
+    third median length and width. The 40 m cuts are defined
+    lines for comparison, not coaching standards. A long,
+    narrow shape and a short, wide shape can share a
+    compactness radius, so this sits beside v30 rather than
+    repeating it: compactness says how far players sit from
+    the centroid, stretch says which way the shape extends.
+
+    Only visible tracked players count, and that is the big
+    limit. The camera crop cuts players out, so a team with
+    its far side or deepest players off screen measures
+    shorter and narrower than it really is, and stretch
+    from a cropped clip is a floor, not the true shape. A
+    bounding box is also set by the single most extreme
+    player each way, so one mis-tracked player, the
+    goalkeeper standing deep, or the referee forced into a
+    colour cluster can inflate a frame. Frames with fewer
+    than five visible players for a team are excluded and
+    counted, because a box around two or three players is
+    not a team shape, and the average visible player count
+    is reported beside every number. Consecutive sampled
+    frames are not independent observations, so fewer than
+    30 used frames is flagged small sample. Untimed frames,
+    players with unusable positions, and players with
+    unknown team are excluded and counted, never guessed.
+    """
+    rows = {0: [], 1: []}
+    too_few = {0: 0, 1: 0}
+    unusable_frames_excluded = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not (isinstance(pos, (list, tuple))
+                    and len(pos) >= 2
+                    and usable_number(pos[0])
+                    and usable_number(pos[1])):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append((float(pos[0]), float(pos[1])))
+        for team in (0, 1):
+            points = by_team[team]
+            if len(points) < min_visible_players:
+                too_few[team] += 1
+                continue
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            length = max(xs) - min(xs)
+            width = max(ys) - min(ys)
+            rows[team].append({
+                "t": float(frame["t"]),
+                "visible": len(points),
+                "length": length,
+                "width": width,
+                "area": length * width,
+                "ratio": length / width if width > 0 else None,
+            })
+
+    def median(values):
+        values = [v for v in values if v is not None]
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    def finish(team):
+        team_rows = sorted(rows[team], key=lambda r: r["t"])
+        lengths = [r["length"] for r in team_rows]
+        widths = [r["width"] for r in team_rows]
+        count = len(team_rows)
+        length_stretched = sum(
+            1 for v in lengths if v >= stretched_length_m)
+        width_stretched = sum(
+            1 for v in widths if v >= stretched_width_m)
+        either_stretched = sum(
+            1 for r in team_rows
+            if r["length"] >= stretched_length_m
+            or r["width"] >= stretched_width_m)
+
+        def share(part):
+            return round(100 * part / count, 1) if count else None
+
+        def third_medians(key):
+            if not count or team_rows[-1]["t"] <= team_rows[0]["t"]:
+                return None, None, None
+            start = team_rows[0]["t"]
+            span = team_rows[-1]["t"] - start
+            first = median([r[key] for r in team_rows
+                            if r["t"] < start + span / 3])
+            final = median([r[key] for r in team_rows
+                            if r["t"] >= start + 2 * span / 3])
+            change = (final - first if first is not None
+                      and final is not None else None)
+            return first, final, change
+
+        first_len, final_len, len_change = third_medians("length")
+        first_wid, final_wid, wid_change = third_medians("width")
+        return {
+            "team": team,
+            "frames_used": count,
+            "frames_excluded_too_few_visible": too_few[team],
+            "avg_visible_players": (
+                rounded(sum(r["visible"] for r in team_rows)
+                        / count) if count else None),
+            "median_length_m": rounded(median(lengths)),
+            "mean_length_m": (rounded(sum(lengths) / count)
+                              if count else None),
+            "shortest_length_m": (rounded(min(lengths))
+                                  if count else None),
+            "longest_length_m": (rounded(max(lengths))
+                                 if count else None),
+            "median_width_m": rounded(median(widths)),
+            "mean_width_m": (rounded(sum(widths) / count)
+                             if count else None),
+            "narrowest_width_m": (rounded(min(widths))
+                                  if count else None),
+            "widest_width_m": (rounded(max(widths))
+                               if count else None),
+            "median_bbox_area_m2": rounded(
+                median([r["area"] for r in team_rows])),
+            "median_length_width_ratio": rounded(
+                median([r["ratio"] for r in team_rows])),
+            "length_stretched_frames": length_stretched,
+            "length_stretched_share_pct": share(length_stretched),
+            "width_stretched_frames": width_stretched,
+            "width_stretched_share_pct": share(width_stretched),
+            "either_stretched_frames": either_stretched,
+            "either_stretched_share_pct": share(either_stretched),
+            "first_third_median_length_m": rounded(first_len),
+            "final_third_median_length_m": rounded(final_len),
+            "final_minus_first_length_m": rounded(len_change),
+            "first_third_median_width_m": rounded(first_wid),
+            "final_third_median_width_m": rounded(final_wid),
+            "final_minus_first_width_m": rounded(wid_change),
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "stretched_length_m": stretched_length_m,
+        "stretched_width_m": stretched_width_m,
+        "frames_total": len(frames or []),
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "teams": [finish(0), finish(1)],
+        "note": ("Stretch length is max x minus min x and "
+                 "width is max y minus min y across visible "
+                 "tracked players in each frame. Only visible "
+                 "tracked players count, not the whole team, "
+                 "so players outside the camera crop make a "
+                 "team measure shorter and narrower than it "
+                 "is, and one extreme or mis-tracked player "
+                 "sets each edge of the box. Frames with "
+                 "fewer than five visible players for a team "
+                 "are excluded and counted. A stretched frame "
+                 "is 40 m or more in length or width, a "
+                 "defined cut, not a standard. Under 30 used "
+                 "frames is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -2959,7 +3164,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_streaks": pass_streaks(passes["events"]),
             "pass_speed_distribution":
                 pass_speed_distribution(passes["events"]),
-            "team_compactness": team_compactness(frames_out)}
+            "team_compactness": team_compactness(frames_out),
+            "team_stretch": team_stretch(frames_out)}
 
 
 def demo_result() -> dict:
@@ -3440,6 +3646,44 @@ def export():
                              compactness.get("unusable_frames_excluded", ""),
                              compactness.get("invalid_position_excluded", ""),
                              compactness.get("unknown_team_excluded", "")])
+    stretch = result.get("team_stretch") or {}
+    if stretch:
+        writer.writerow([]); writer.writerow(["team_stretch", "team", "frames_used", "frames_excluded_too_few_visible", "avg_visible_players", "median_length_m_est", "mean_length_m_est", "shortest_length_m_est", "longest_length_m_est", "median_width_m_est", "mean_width_m_est", "narrowest_width_m_est", "widest_width_m_est", "median_bbox_area_m2_est", "median_length_width_ratio", "length_stretched_frames", "length_stretched_share_pct", "width_stretched_frames", "width_stretched_share_pct", "either_stretched_frames", "either_stretched_share_pct", "stretched_length_m", "stretched_width_m", "min_visible_players", "first_third_median_length_m_est", "final_third_median_length_m_est", "final_minus_first_length_m_est", "first_third_median_width_m_est", "final_third_median_width_m_est", "final_minus_first_width_m_est", "small_sample", "frames_total", "unusable_frames_excluded", "invalid_position_excluded", "unknown_team_excluded"])
+        for q in stretch.get("teams", []):
+            writer.writerow(["team_stretch", q.get("team", ""),
+                             q.get("frames_used", ""),
+                             q.get("frames_excluded_too_few_visible", ""),
+                             q.get("avg_visible_players", ""),
+                             q.get("median_length_m", ""),
+                             q.get("mean_length_m", ""),
+                             q.get("shortest_length_m", ""),
+                             q.get("longest_length_m", ""),
+                             q.get("median_width_m", ""),
+                             q.get("mean_width_m", ""),
+                             q.get("narrowest_width_m", ""),
+                             q.get("widest_width_m", ""),
+                             q.get("median_bbox_area_m2", ""),
+                             q.get("median_length_width_ratio", ""),
+                             q.get("length_stretched_frames", ""),
+                             q.get("length_stretched_share_pct", ""),
+                             q.get("width_stretched_frames", ""),
+                             q.get("width_stretched_share_pct", ""),
+                             q.get("either_stretched_frames", ""),
+                             q.get("either_stretched_share_pct", ""),
+                             stretch.get("stretched_length_m", ""),
+                             stretch.get("stretched_width_m", ""),
+                             stretch.get("min_visible_players", ""),
+                             q.get("first_third_median_length_m", ""),
+                             q.get("final_third_median_length_m", ""),
+                             q.get("final_minus_first_length_m", ""),
+                             q.get("first_third_median_width_m", ""),
+                             q.get("final_third_median_width_m", ""),
+                             q.get("final_minus_first_width_m", ""),
+                             q.get("small_sample", ""),
+                             stretch.get("frames_total", ""),
+                             stretch.get("unusable_frames_excluded", ""),
+                             stretch.get("invalid_position_excluded", ""),
+                             stretch.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -3860,7 +4104,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -3870,6 +4114,7 @@ function phaseLine(team){const q=result.pass_completion_by_phase&&result.pass_co
 function streakLine(team){const q=result.pass_streaks&&result.pass_streaks.teams?result.pass_streaks.teams[team]:null;if(!q||!q.streak_count)return '';return '<br>Pass streaks: longest '+q.longest_streak+' completed in a row, average '+q.avg_streak_length+' over '+q.streak_count+' streaks, '+q.five_plus_share_of_completed_pct+'% of completed passes in streaks of 5 plus';}
 function speedLine(team){const q=result.pass_speed_distribution&&result.pass_speed_distribution.teams?result.pass_speed_distribution.teams[team]:null;if(!q||!q.completed_with_speed)return '';return '<br>Pass speed: median '+q.median_speed_mps+' m/s estimated average ball speed, '+q.fast_plus_share_pct+'% fast plus at 10 m/s or more over '+q.completed_with_speed+' completed passes';}
 function compactnessLine(team){const q=result.team_compactness&&result.team_compactness.teams?result.team_compactness.teams[team]:null;if(!q||!q.frames_used||q.median_radius_m===null)return '';const trend=q.final_minus_first_radius_m===null?'':', radius change first to final third '+(q.final_minus_first_radius_m>=0?'+':'')+q.final_minus_first_radius_m+' m';return '<br>Team compactness: median '+q.median_radius_m+' m mean distance to team centroid, nearest teammate median '+q.median_nearest_teammate_m+' m, '+q.compact_frame_share_pct+'% of frames compact at 15 m radius or less over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible)'+trend;}
+function stretchLine(team){const q=result.team_stretch&&result.team_stretch.teams?result.team_stretch.teams[team]:null;if(!q||!q.frames_used||q.median_length_m===null)return '';const trend=q.final_minus_first_length_m===null?'':', length change first to final third '+(q.final_minus_first_length_m>=0?'+':'')+q.final_minus_first_length_m+' m, width change '+(q.final_minus_first_width_m>=0?'+':'')+q.final_minus_first_width_m+' m';return '<br>Team stretch: median length '+q.median_length_m+' m, median width '+q.median_width_m+' m, '+q.either_stretched_share_pct+'% of frames stretched 40 m plus in length or width over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, crop makes it a floor)'+trend;}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

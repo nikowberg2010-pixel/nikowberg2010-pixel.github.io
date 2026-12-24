@@ -915,3 +915,74 @@ def test_track_carries_vis_viva_speed(monkeypatch):
     assert current['apogee_speed_km_s']==7.653
     assert current['speed_swing_m_per_s']==10.3
     assert current['vis_viva_speed_verdict']
+
+def test_angular_momentum_sample_iss_tle():
+    import app
+    # Reference check: sample ISS TLE eccentricity 0.0006703 and mean
+    # motion 15.49560532 rev per day give semi major axis about
+    # 6796.1 km. Specific angular momentum h equals sqrt(mu a
+    # (1 minus e squared)), about 52047.5 km2/s, close to radius
+    # times speed, about 6796 km times 7.66 km/s. Areal velocity is
+    # h over 2, about 26023.8 km2/s by Kepler second law.
+    r=app.angular_momentum_estimate(app.SAMPLE_TLE[1])
+    assert r['specific_angular_momentum_km2_s']==52047.5
+    assert r['areal_velocity_km2_s']==26023.8
+    assert r['semi_latus_rectum_km']==6796.1
+    assert r['orbit_ellipse_area_million_km2']==145.1
+    assert 'near circular' in r['angular_momentum_verdict']
+    # Areal velocity times the period in seconds must recover the
+    # ellipse area, because the Earth to satellite line sweeps the
+    # whole ellipse once per orbit at that constant rate.
+    period_s=86400/15.49560532
+    swept=r['areal_velocity_km2_s']*period_s/1e6
+    assert abs(swept-r['orbit_ellipse_area_million_km2'])<0.1
+
+def test_angular_momentum_molniya_circular_and_geo():
+    import app, pytest
+    def line2(ecc,mm):
+        return f"2 00000  63.4000   0.0000 {ecc:07.0f} {270:8.4f} {0:8.4f} {mm:11.8f}    10"
+    # Molniya style orbit, eccentricity 0.72, mean motion 2.006 rev
+    # per day: h is about 71400.7 km2/s, larger than the ISS value
+    # even though apogee speed is far slower, because the orbit is
+    # so much bigger. Cross check with vis viva: perigee radius
+    # times perigee speed and apogee radius times apogee speed both
+    # equal h, which is angular momentum conservation.
+    molniya=app.angular_momentum_estimate(line2(7200000,2.006))
+    assert molniya['specific_angular_momentum_km2_s']==71400.7
+    assert molniya['areal_velocity_km2_s']==35700.4
+    assert molniya['semi_latus_rectum_km']==12789.9
+    assert molniya['orbit_ellipse_area_million_km2']==1537.6
+    assert 'Kepler second law' in molniya['angular_momentum_verdict']
+    shape=app.orbit_shape_estimate(line2(7200000,2.006))
+    speeds=app.vis_viva_speed_estimate(line2(7200000,2.006))
+    perigee_radius=shape['perigee_altitude_km']+6378.137
+    apogee_radius=shape['apogee_altitude_km']+6378.137
+    assert abs(perigee_radius*speeds['perigee_speed_km_s']
+               -molniya['specific_angular_momentum_km2_s'])<10
+    assert abs(apogee_radius*speeds['apogee_speed_km_s']
+               -molniya['specific_angular_momentum_km2_s'])<10
+    # Exactly circular elements at ISS mean motion: h is radius
+    # times circular speed, 6796.1 km times about 7.658 km/s.
+    circular=app.angular_momentum_estimate(line2(0,15.49560532))
+    assert circular['specific_angular_momentum_km2_s']==52047.6
+    assert circular['areal_velocity_km2_s']==26023.8
+    # Geostationary style line: much larger orbit, much larger h,
+    # about 129640.5 km2/s, despite the slower 3.07 km/s speed.
+    geo=app.angular_momentum_estimate(line2(200,1.00273791))
+    assert geo['specific_angular_momentum_km2_s']==129640.5
+    assert geo['areal_velocity_km2_s']==64820.2
+    assert geo['orbit_ellipse_area_million_km2']==5585.2
+    with pytest.raises(ValueError):
+        app.angular_momentum_estimate('not a tle')
+    with pytest.raises(ValueError):
+        app.angular_momentum_estimate(line2(1000,0))
+
+def test_track_carries_angular_momentum(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['specific_angular_momentum_km2_s']==52047.5
+    assert current['areal_velocity_km2_s']==26023.8
+    assert current['semi_latus_rectum_km']==6796.1
+    assert current['angular_momentum_verdict']
