@@ -861,3 +861,57 @@ def test_track_carries_drag_decay(monkeypatch):
     assert current['altitude_loss_m_per_day']==expected['altitude_loss_m_per_day']==97.8
     assert current['rough_lifetime_years']==1.54
     assert current['drag_decay_verdict']
+
+def test_vis_viva_speed_sample_iss_tle():
+    import app
+    # Reference check: sample ISS TLE eccentricity 0.0006703 and mean
+    # motion 15.49560532 rev per day give semi major axis about
+    # 6796.1 km. Vis viva, sqrt(mu(2/r - 1/a)), gives about
+    # 7.664 km/s at perigee radius and 7.653 km/s at apogee radius,
+    # bracketing the known ISS speed near 7.66 km/s. The swing is
+    # only about 10.3 m/s, matching the near circular shape.
+    r=app.vis_viva_speed_estimate(app.SAMPLE_TLE[1])
+    assert r['perigee_speed_km_s']==7.664
+    assert r['apogee_speed_km_s']==7.653
+    assert r['perigee_speed_kmh']==27589
+    assert r['apogee_speed_kmh']==27552
+    assert r['speed_swing_m_per_s']==10.3
+    assert r['perigee_to_apogee_speed_ratio']==1.001
+    assert 'near circular' in r['vis_viva_speed_verdict']
+
+def test_vis_viva_speed_molniya_and_circular():
+    import app, pytest
+    def line2(ecc,mm):
+        return f"2 00000  63.4000   0.0000 {ecc:07.0f} {270:8.4f} {0:8.4f} {mm:11.8f}    10"
+    # Molniya style orbit, eccentricity 0.72, mean motion 2.006 rev
+    # per day: published Molniya speeds are roughly 9.6 km/s at
+    # perigee and 1.6 km/s at apogee, and vis viva on these elements
+    # gives 9.602 and 1.563. Ratio must also equal (1+e)/(1-e) by
+    # angular momentum conservation: 1.72/0.28 is about 6.143.
+    molniya=app.vis_viva_speed_estimate(line2(7200000,2.006))
+    assert molniya['perigee_speed_km_s']==9.602
+    assert molniya['apogee_speed_km_s']==1.563
+    assert molniya['speed_swing_m_per_s']==8038.9
+    assert molniya['perigee_to_apogee_speed_ratio']==6.143
+    assert abs(molniya['perigee_to_apogee_speed_ratio']-1.72/0.28)<0.001
+    assert 'sprints through perigee' in molniya['vis_viva_speed_verdict']
+    # Exactly circular elements: perigee and apogee speeds collapse
+    # to the circular speed at that semi major axis, swing zero.
+    circular=app.vis_viva_speed_estimate(line2(0,15.49560532))
+    assert circular['perigee_speed_km_s']==circular['apogee_speed_km_s']==7.658
+    assert circular['speed_swing_m_per_s']==0.0
+    assert circular['perigee_to_apogee_speed_ratio']==1.0
+    with pytest.raises(ValueError):
+        app.vis_viva_speed_estimate('not a tle')
+    with pytest.raises(ValueError):
+        app.vis_viva_speed_estimate(line2(1000,0))
+
+def test_track_carries_vis_viva_speed(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['perigee_speed_km_s']==7.664
+    assert current['apogee_speed_km_s']==7.653
+    assert current['speed_swing_m_per_s']==10.3
+    assert current['vis_viva_speed_verdict']

@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 29
+    assert result["version"] == 30
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,14 +644,14 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
 
 
 def test_pass_completion_by_third_synthetic():
     from app import pass_completion_by_third, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, start_x, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [start_x, 34]},
@@ -728,14 +728,14 @@ def test_pass_completion_by_third_edges():
     assert all(t["completion_pct"] is None for t in empty["thirds"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_completion_by_third" in demo
     assert demo["pass_completion_by_third"]["attempted"] >= 0
 
 
 def test_pass_completion_by_channel_synthetic():
     from app import pass_completion_by_channel, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, start_y, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, start_y]},
@@ -818,14 +818,14 @@ def test_pass_completion_by_channel_edges():
     assert all(c["completion_pct"] is None for c in empty["channels"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_completion_by_channel" in demo
     assert demo["pass_completion_by_channel"]["attempted"] >= 0
 
 
 def test_pass_completion_by_phase_synthetic():
     from app import pass_completion_by_phase, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team, "t_start": t}
     events = []
@@ -910,14 +910,14 @@ def test_pass_completion_by_phase_edges():
     assert all(p["completion_pct"] is None for p in empty["phases"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_completion_by_phase" in demo
     assert demo["pass_completion_by_phase"]["attempted"] >= 0
 
 
 def test_pass_streaks_synthetic():
     from app import pass_streaks, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "t_start": t, "t_end": t + 0.5,
@@ -1006,14 +1006,14 @@ def test_pass_streaks_edges():
     assert only_cut["streak_count"] == 0
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_streaks" in demo
     assert demo["pass_streaks"]["completed"] >= 0
 
 
 def test_pass_speed_distribution_synthetic():
     from app import pass_speed_distribution, VERSION
-    assert VERSION == 29
+    assert VERSION == 30
     def ev(team, speed, outcome="completed"):
         # A 20 m straight line pass taking 20 / speed seconds,
         # so the estimated average speed is exactly speed m/s.
@@ -1106,6 +1106,128 @@ def test_pass_speed_distribution_edges():
     assert all(b["share_pct"] is None for b in empty["buckets"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 29
+    assert demo["version"] == 30
     assert "pass_speed_distribution" in demo
     assert demo["pass_speed_distribution"]["completed_with_speed"] >= 0
+
+
+def test_team_compactness_synthetic():
+    from app import team_compactness, VERSION
+    assert VERSION == 30
+    def shape(team, cx, scale):
+        # Centre player plus four players scale metres away on
+        # each axis. Four of five players sit scale metres from
+        # the centroid and the centre player sits on it, so the
+        # radius is exactly 0.8 * scale. Every player has a
+        # nearest teammate exactly scale metres away.
+        points = [(cx, 34), (cx - scale, 34), (cx + scale, 34),
+                  (cx, 34 - scale), (cx, 34 + scale)]
+        return [{"team": team, "pos": [x, y]} for x, y in points]
+    frames = []
+    for t in range(30):
+        # Team 0 starts tight and stretches out over the clip.
+        # Team 1 holds one wide shape the whole time.
+        scale0 = 10 if t < 10 else 12.5 if t < 20 else 15
+        frames.append({"t": float(t),
+                       "players": shape(0, 30, scale0)
+                       + shape(1, 75, 20)})
+    out = team_compactness(frames)
+    assert out["frames_total"] == 30
+    assert out["unusable_frames_excluded"] == 0
+    assert out["invalid_position_excluded"] == 0
+    assert out["unknown_team_excluded"] == 0
+    team0, team1 = out["teams"]
+    # Team 0 radius runs 8, 10, then 12 m across the thirds.
+    assert team0["frames_used"] == 30
+    assert team0["frames_excluded_too_few_visible"] == 0
+    assert team0["avg_visible_players"] == 5.0
+    assert team0["median_radius_m"] == 10.0
+    assert team0["mean_radius_m"] == 10.0
+    assert team0["tightest_radius_m"] == 8.0
+    assert team0["widest_radius_m"] == 12.0
+    assert team0["median_nearest_teammate_m"] == 12.5
+    assert team0["mean_nearest_teammate_m"] == 12.5
+    assert team0["compact_frames"] == 30
+    assert team0["compact_frame_share_pct"] == 100.0
+    assert team0["first_third_median_radius_m"] == 8.0
+    assert team0["final_third_median_radius_m"] == 12.0
+    assert team0["final_minus_first_radius_m"] == 4.0
+    assert team0["small_sample"] is False
+    # Team 1 never changes and never gets compact.
+    assert team1["frames_used"] == 30
+    assert team1["median_radius_m"] == 16.0
+    assert team1["mean_radius_m"] == 16.0
+    assert team1["tightest_radius_m"] == 16.0
+    assert team1["widest_radius_m"] == 16.0
+    assert team1["median_nearest_teammate_m"] == 20.0
+    assert team1["compact_frames"] == 0
+    assert team1["compact_frame_share_pct"] == 0.0
+    assert team1["first_third_median_radius_m"] == 16.0
+    assert team1["final_third_median_radius_m"] == 16.0
+    assert team1["final_minus_first_radius_m"] == 0.0
+    assert "visible tracked players" in out["note"]
+    assert "not the whole team" in out["note"]
+    assert "small sample" in out["note"]
+
+
+def test_team_compactness_edges():
+    from app import team_compactness, demo_result
+    def shape(team, cx, scale):
+        points = [(cx, 34), (cx - scale, 34), (cx + scale, 34),
+                  (cx, 34 - scale), (cx, 34 + scale)]
+        return [{"team": team, "pos": [x, y]} for x, y in points]
+    # Exactly five visible players counts, and a radius of
+    # exactly 15.0 m (scale 18.75) counts as compact. Team 1
+    # has only four visible players in this frame, so its
+    # frame is excluded and counted, not measured anyway.
+    edge = team_compactness([{
+        "t": 0.0,
+        "players": shape(0, 30, 18.75) + shape(1, 75, 10)[:4]}])
+    assert edge["teams"][0]["frames_used"] == 1
+    assert edge["teams"][0]["median_radius_m"] == 15.0
+    assert edge["teams"][0]["compact_frames"] == 1
+    assert edge["teams"][0]["small_sample"] is True
+    # One frame has no time span, so no trend is invented.
+    assert edge["teams"][0]["first_third_median_radius_m"] is None
+    assert edge["teams"][0]["final_minus_first_radius_m"] is None
+    assert edge["teams"][1]["frames_used"] == 0
+    assert edge["teams"][1]["frames_excluded_too_few_visible"] == 1
+    assert edge["teams"][1]["median_radius_m"] is None
+    # Untimed frames, bad positions, and unknown teams are
+    # excluded and counted, never guessed into a shape. The
+    # bad position drops team 0 to four usable players, so
+    # that frame is too few visible as well.
+    messy = team_compactness([
+        {"players": shape(0, 30, 10)},
+        {"t": float("nan"), "players": shape(0, 30, 10)},
+        {"t": 1.0, "players": shape(0, 30, 10)[:4] + [
+            {"team": 0, "pos": [float("nan"), 34]},
+            {"team": 0, "pos": None},
+            {"team": None, "pos": [50, 34]},
+            {"team": 7, "pos": [50, 34]}]},
+    ])
+    assert messy["frames_total"] == 3
+    assert messy["unusable_frames_excluded"] == 2
+    assert messy["invalid_position_excluded"] == 2
+    assert messy["unknown_team_excluded"] == 2
+    assert messy["teams"][0]["frames_used"] == 0
+    assert messy["teams"][0]["frames_excluded_too_few_visible"] == 1
+    # No frames invents no shape.
+    empty = team_compactness([])
+    assert empty["frames_total"] == 0
+    for team in empty["teams"]:
+        assert team["frames_used"] == 0
+        assert team["avg_visible_players"] is None
+        assert team["median_radius_m"] is None
+        assert team["median_nearest_teammate_m"] is None
+        assert team["compact_frame_share_pct"] is None
+        assert team["small_sample"] is True
+    # The demo result carries the new stat end to end. The
+    # demo shows all 11 players per team in all 151 frames.
+    demo = demo_result()
+    assert demo["version"] == 30
+    assert "team_compactness" in demo
+    for team in demo["team_compactness"]["teams"]:
+        assert team["frames_used"] == 151
+        assert team["avg_visible_players"] == 11.0
+        assert team["median_radius_m"] > 15.0
