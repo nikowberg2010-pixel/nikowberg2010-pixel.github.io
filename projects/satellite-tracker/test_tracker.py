@@ -1803,3 +1803,132 @@ def test_track_passes_carry_elevation_durations(monkeypatch):
     assert p['minutes_above_10_deg'] is None
     assert p['minutes_above_30_deg'] is None
     assert 'truncated' in p['elevation_duration_verdict']
+
+def test_pass_closest_approach_hand_checked_after_peak():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    # Hand checked synthetic pass on the 2 minute grid. Peak
+    # elevation sample is 50 degrees at 4 minutes with range
+    # 620 km, but the smallest sampled range is 580 km at
+    # 6 minutes, one sample later. So the offset is plus
+    # 2.0 minutes and the peak sample range minus closest is
+    # 620 minus 580, exactly 40.0 km. Rise sample range is the
+    # first sample, 1800 km, set sample range the last, 1700 km.
+    samples=[at(0,16,1800),at(2,40,900),at(4,50,620),
+             at(6,44,580),at(8,16,1700)]
+    r=app.pass_closest_approach(samples,t0+timedelta(minutes=4))
+    assert r['closest_approach_available'] is True
+    assert r['sampled_closest_range_km']==580.0
+    assert r['closest_approach_time']==(t0+timedelta(minutes=6)).isoformat()
+    assert r['closest_offset_from_peak_elevation_minutes']==2.0
+    assert r['range_at_peak_elevation_sample_km']==620.0
+    assert r['peak_sample_range_minus_closest_km']==40.0
+    assert r['rise_sample_range_km']==1800.0
+    assert r['set_sample_range_km']==1700.0
+    assert r['closest_approach_sample_count']==5
+    assert r['closest_approach_tie_count']==1
+    assert '2.0 minutes after the peak elevation sample' in r['closest_approach_verdict']
+    assert 'upper bound on the true closest approach' in r['closest_approach_note']
+    assert 'may not coincide' in r['closest_approach_note']
+
+def test_pass_closest_approach_before_peak_coinciding_and_tie():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    # Closest sample before the peak: 700 km at 2 minutes against
+    # peak elevation at 4 minutes with range 750 km, so offset
+    # minus 2.0 minutes and a 50.0 km difference.
+    r=app.pass_closest_approach(
+        [at(0,15,1500),at(2,30,700),at(4,45,750)],
+        t0+timedelta(minutes=4))
+    assert r['sampled_closest_range_km']==700.0
+    assert r['closest_offset_from_peak_elevation_minutes']==-2.0
+    assert r['peak_sample_range_minus_closest_km']==50.0
+    assert '2.0 minutes before the peak elevation sample' in r['closest_approach_verdict']
+    # Coinciding case: smallest range at the peak sample itself,
+    # offset 0.0 and difference 0.0.
+    r=app.pass_closest_approach(
+        [at(0,15,1500),at(2,45,600),at(4,20,1200)],
+        t0+timedelta(minutes=2))
+    assert r['closest_offset_from_peak_elevation_minutes']==0.0
+    assert r['peak_sample_range_minus_closest_km']==0.0
+    assert 'at the peak elevation sample' in r['closest_approach_verdict']
+    # Tie: two samples share the 600 km minimum, the earliest is
+    # reported and the tie is stated, never silently picked.
+    r=app.pass_closest_approach(
+        [at(0,15,900),at(2,40,600),at(4,50,600),at(6,15,900)],
+        t0+timedelta(minutes=4))
+    assert r['closest_approach_tie_count']==2
+    assert r['closest_approach_time']==(t0+timedelta(minutes=2)).isoformat()
+    assert r['closest_offset_from_peak_elevation_minutes']==-2.0
+    assert 'earliest of 2 tied closest samples' in r['closest_approach_verdict']
+
+def test_pass_closest_approach_truncated_and_bad_input_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    samples=[at(0,15,1500),at(2,45,600),at(4,20,1200)]
+    peak=t0+timedelta(minutes=2)
+    # Truncated pass: an unobserved part could hold a closer
+    # sample, so the observed 600 km minimum is not claimed.
+    r=app.pass_closest_approach(samples,peak,complete=False)
+    assert r['closest_approach_available'] is False
+    assert r['sampled_closest_range_km'] is None
+    assert r['closest_offset_from_peak_elevation_minutes'] is None
+    assert 'truncated' in r['closest_approach_verdict']
+    # Missing, unreadable, gapped, out of order, out of pass and
+    # peak mismatched input all return unavailable, never raise.
+    bad_cases=[(None,peak),([],peak),('nope',peak),
+               ([at(0,15,1500),at(2,45,math.nan)],peak),
+               ([at(0,15,1500),at(2,45,-600)],peak),
+               ([at(0,10,1500),at(2,45,600)],peak),
+               ([at(0,15,1500),at(6,45,600)],t0+timedelta(minutes=6)),
+               ([at(2,45,600),at(0,15,1500)],t0+timedelta(minutes=2)),
+               ([(t0,45)],t0),
+               (samples,None),
+               (samples,t0),
+               (samples,'peak')]
+    for bad_samples,bad_peak in bad_cases:
+        r=app.pass_closest_approach(bad_samples,bad_peak)
+        assert r['closest_approach_available'] is False
+        assert r['sampled_closest_range_km'] is None
+        assert r['rise_sample_range_km'] is None
+        assert r['set_sample_range_km'] is None
+        assert r['closest_approach_verdict'].startswith('unavailable, ')
+        assert 'upper bound' in r['closest_approach_note']
+
+def test_track_passes_carry_closest_approach(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['closest_approach_available'] is True
+    # The sampled closest range can only match or beat the range
+    # at the peak elevation sample, and rise and set samples sit
+    # near the 10 degree edges so their ranges are larger.
+    assert p['sampled_closest_range_km']<=p['range_at_peak_elevation_sample_km']
+    assert p['peak_sample_range_minus_closest_km']>=0
+    assert p['rise_sample_range_km']>p['sampled_closest_range_km']
+    assert p['set_sample_range_km']>p['sampled_closest_range_km']
+    assert p['closest_approach_sample_count']>=1
+    assert 'sampled closest approach' in p['closest_approach_verdict']
+    assert 'upper bound on the true closest approach' in p['closest_approach_note']
+    # Overhead for the whole synthetic window: truncated at both
+    # edges, so closest approach stays unavailable in the pass
+    # dict instead of claiming the observed minimum.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['closest_approach_available'] is False
+    assert p['sampled_closest_range_km'] is None
+    assert 'truncated' in p['closest_approach_verdict']

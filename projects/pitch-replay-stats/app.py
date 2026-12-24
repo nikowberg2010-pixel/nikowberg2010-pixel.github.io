@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 39
+VERSION = 40
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -3721,6 +3721,225 @@ def visible_centroid_separation(frames,
     }
 
 
+def visible_hull_area(frames, min_visible_players=5,
+                      compact_area_m2=500.0):
+    """Visible convex hull area per team (v40).
+
+    Team stretch (v31) reports the bounding box of the
+    visible players, a rectangle that counts its empty
+    corners as covered ground, and compactness (v30)
+    reports mean distance from the centroid, but neither
+    says how much ground the outermost visible players
+    actually enclose. For each sampled frame and team
+    with at least five visible tracked players, this
+    builds the convex hull, the smallest convex polygon
+    through the outermost visible players, and measures
+    its area with the shoelace formula. Per team it
+    reports frames used, average visible players,
+    median, mean, smallest, and largest hull area,
+    average hull vertices (players on the hull corners;
+    interior players and players exactly on a hull edge
+    are not vertices), and the share of used frames
+    with hull area under 500 square metres. The 500
+    square metre cut is a defined line for comparison,
+    not a coaching standard, and the boundary is strict:
+    exactly 500 does not count as compact, only areas
+    below 500 do. All visible players on one line or at
+    one point give an honest zero area with two or one
+    hull vertices, never an invented shape.
+
+    Only visible tracked players count, and that limit
+    runs one way. Adding an off screen teammate can
+    only grow the hull or leave it unchanged, never
+    shrink it, so the visible hull area is a lower
+    bound on the whole team hull area, and camera crop
+    that hides wide or deep players truncates it.
+    More visible players also mechanically tends to
+    mean a larger hull, which is why average visible
+    players sits beside every number, and hull areas
+    from different visible counts are not directly
+    comparable. Hull area is not shape quality,
+    control, or territory: one deep goalkeeper and one
+    high striker can inflate it while the middle is
+    empty, a large hull can be stretched thin, and
+    opponents inside the hull are not counted here.
+    Frames are excluded per team when that team has
+    fewer than five visible players, because a hull
+    from two or three players is not a team surface;
+    the other team still counts in that frame.
+    Consecutive sampled frames are not independent
+    observations, so fewer than 30 used frames is
+    flagged small sample. Untimed frames, players with
+    unusable positions, and players with unknown team
+    are excluded and counted, never guessed. Synthetic
+    tests only so far; no real footage result is
+    claimed for v40.
+    """
+    rows = {0: [], 1: []}
+    too_few = {0: 0, 1: 0}
+    unusable_frames_excluded = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def hull(points):
+        # Monotone chain over distinct points. Popping on
+        # a zero cross product keeps only corner points,
+        # so a player exactly on a hull edge is not a
+        # vertex. One distinct point returns itself and
+        # collinear points return the two end points.
+        distinct = sorted(set(points))
+        if len(distinct) <= 1:
+            return distinct
+
+        def cross(origin, a, b):
+            return ((a[0] - origin[0]) * (b[1] - origin[1])
+                    - (a[1] - origin[1])
+                    * (b[0] - origin[0]))
+
+        lower = []
+        for point in distinct:
+            while (len(lower) >= 2
+                   and cross(lower[-2], lower[-1],
+                             point) <= 0):
+                lower.pop()
+            lower.append(point)
+        upper = []
+        for point in reversed(distinct):
+            while (len(upper) >= 2
+                   and cross(upper[-2], upper[-1],
+                             point) <= 0):
+                upper.pop()
+            upper.append(point)
+        return lower[:-1] + upper[:-1]
+
+    def polygon_area(vertices):
+        if len(vertices) < 3:
+            return 0.0
+        total = 0.0
+        for i, (x, y) in enumerate(vertices):
+            next_x, next_y = vertices[
+                (i + 1) % len(vertices)]
+            total += x * next_y - next_x * y
+        return abs(total) / 2
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not (isinstance(pos, (list, tuple))
+                    and len(pos) >= 2
+                    and usable_number(pos[0])
+                    and usable_number(pos[1])):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(
+                (float(pos[0]), float(pos[1])))
+        for team in (0, 1):
+            points = by_team[team]
+            if len(points) < min_visible_players:
+                too_few[team] += 1
+                continue
+            vertices = hull(points)
+            rows[team].append({
+                "t": float(frame["t"]),
+                "visible": len(points),
+                "area": polygon_area(vertices),
+                "vertices": len(vertices),
+            })
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    def finish(team):
+        team_rows = rows[team]
+        count = len(team_rows)
+        areas = [r["area"] for r in team_rows]
+        compact = sum(
+            1 for area in areas if area < compact_area_m2)
+        return {
+            "team": team,
+            "frames_used": count,
+            "frames_excluded_too_few_visible": too_few[team],
+            "avg_visible_players": (
+                rounded(sum(r["visible"]
+                            for r in team_rows) / count)
+                if count else None),
+            "median_hull_area_m2": rounded(median(areas)),
+            "mean_hull_area_m2": (
+                rounded(sum(areas) / count)
+                if count else None),
+            "min_hull_area_m2": (
+                rounded(min(areas)) if count else None),
+            "max_hull_area_m2": (
+                rounded(max(areas)) if count else None),
+            "avg_hull_vertices": (
+                rounded(sum(r["vertices"]
+                            for r in team_rows) / count)
+                if count else None),
+            "compact_frames": compact,
+            "compact_share_pct": (
+                round(100 * compact / count, 1)
+                if count else None),
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "compact_area_m2": compact_area_m2,
+        "frames_total": len(frames or []),
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "teams": [finish(0), finish(1)],
+        "note": ("Visible hull area is the convex hull "
+                 "area through the outermost visible "
+                 "tracked players in each frame. Visible "
+                 "players only: an off screen teammate "
+                 "can only grow the hull, so the visible "
+                 "area is a lower bound and camera crop "
+                 "truncates it. More visible players "
+                 "tends to mean a larger hull, so compare "
+                 "only at similar visible counts. Hull "
+                 "area is not shape quality, control, or "
+                 "territory, and opponents inside the "
+                 "hull are not counted. Exactly 500 "
+                 "square metres does not count as "
+                 "compact, only under 500 does. Frames "
+                 "are excluded per team when that team "
+                 "has fewer than five visible players. "
+                 "Under 30 used frames is flagged small "
+                 "sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -4682,7 +4901,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "visible_line_gap":
                 visible_line_gap(frames_out),
             "visible_centroid_separation":
-                visible_centroid_separation(frames_out)}
+                visible_centroid_separation(frames_out),
+            "visible_hull_area":
+                visible_hull_area(frames_out)}
 
 
 def demo_result() -> dict:
@@ -5385,6 +5606,28 @@ def export():
                          centroid_sep.get("frames_excluded_too_few_visible", ""),
                          centroid_sep.get("frames_excluded_too_few_team0", ""),
                          centroid_sep.get("frames_excluded_too_few_team1", "")])
+    hull_area = result.get("visible_hull_area") or {}
+    if hull_area:
+        writer.writerow([]); writer.writerow(["visible_hull_area", "team", "frames_used", "frames_excluded_too_few_visible", "avg_visible_players", "median_hull_area_m2_est_lower_bound", "mean_hull_area_m2_est_lower_bound", "min_hull_area_m2_est_lower_bound", "max_hull_area_m2_est_lower_bound", "avg_hull_vertices", "compact_frames_under_500m2", "compact_share_pct", "compact_area_m2", "min_visible_players", "small_sample", "frames_total", "unusable_frames_excluded", "invalid_position_excluded", "unknown_team_excluded"])
+        for q in hull_area.get("teams", []):
+            writer.writerow(["visible_hull_area", q.get("team", ""),
+                             q.get("frames_used", ""),
+                             q.get("frames_excluded_too_few_visible", ""),
+                             q.get("avg_visible_players", ""),
+                             q.get("median_hull_area_m2", ""),
+                             q.get("mean_hull_area_m2", ""),
+                             q.get("min_hull_area_m2", ""),
+                             q.get("max_hull_area_m2", ""),
+                             q.get("avg_hull_vertices", ""),
+                             q.get("compact_frames", ""),
+                             q.get("compact_share_pct", ""),
+                             hull_area.get("compact_area_m2", ""),
+                             hull_area.get("min_visible_players", ""),
+                             q.get("small_sample", ""),
+                             hull_area.get("frames_total", ""),
+                             hull_area.get("unusable_frames_excluded", ""),
+                             hull_area.get("invalid_position_excluded", ""),
+                             hull_area.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -5805,7 +6048,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -5823,6 +6066,7 @@ function occupancyLine(team){const q=result.pitch_channel_occupancy&&result.pitc
 function pitchThirdLine(team){const q=result.pitch_third_occupancy&&result.pitch_third_occupancy.teams?result.pitch_third_occupancy.teams[team]:null;if(!q||!q.frames_used||q.low_x_share_pct===null)return '';const dom=q.dominant_third==='tied'?'no single dominant third (tied at '+q.dominant_share_pct+'%)':'dominant third '+q.dominant_third.replace('_',' ')+' at '+q.dominant_share_pct+'%';const gap=(q.high_minus_low_share_pct_points>=0?'+':'')+q.high_minus_low_share_pct_points;return '<br>Pitch third occupancy: low x '+q.low_x_share_pct+'%, middle '+q.middle_share_pct+'%, high x '+q.high_x_share_pct+'% of player frames, '+dom+', high x minus low x '+gap+' points over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, shares describe visible players not whole team shape or territory, camera framing biases who is visible, low x and high x are pitch ends not defensive or attacking third)';}
 function lineGapLine(team){const q=result.visible_line_gap&&result.visible_line_gap.teams?result.visible_line_gap.teams[team]:null;if(!q||!q.frames_used||q.median_largest_x_gap_m===null)return '';return '<br>Visible line gap: median largest x gap '+q.median_largest_x_gap_m+' m at midpoint x '+q.median_largest_gap_midpoint_x_m+' m, '+q.disconnected_share_pct+'% of frames disconnected at 15 m or more over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates make the gap an upper bound, x only projection not real lines)';}
 function centroidSeparationLine(team){if(team!==0)return '';const q=result.visible_centroid_separation;if(!q||!q.frames_used||q.median_separation_m===null)return '';return '<br>Visible centroid separation (both teams): median '+q.median_separation_m+' m between visible team centroids, x split median '+q.median_x_separation_m+' m, y split median '+q.median_y_separation_m+' m, '+q.close_share_pct+'% of frames under 10 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players_team0+' vs '+q.avg_visible_players_team1+' visible, camera crop biases both centroids toward the ball and play, separation is not shape quality or pressing)';}
+function hullAreaLine(team){const q=result.visible_hull_area&&result.visible_hull_area.teams?result.visible_hull_area.teams[team]:null;if(!q||!q.frames_used||q.median_hull_area_m2===null)return '';return '<br>Visible hull area: median '+q.median_hull_area_m2+' sq m enclosed by outermost visible players, '+q.compact_share_pct+'% of frames under 500 sq m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates can only grow the hull so area is a lower bound, hull area is not shape quality, control, or territory)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
