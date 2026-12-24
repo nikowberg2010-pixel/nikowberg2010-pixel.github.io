@@ -986,3 +986,94 @@ def test_track_carries_angular_momentum(monkeypatch):
     assert current['areal_velocity_km2_s']==26023.8
     assert current['semi_latus_rectum_km']==6796.1
     assert current['angular_momentum_verdict']
+
+def test_ground_track_longitude_shift_sample_iss_tle():
+    import app
+    # Synthetic check on the sample ISS TLE, mean motion 15.49560532
+    # rev per day. Period is 1440 divided by that, about 92.93 min.
+    # Earth rotation shift per orbit is minus 360 times period over
+    # the 1436.068 min sidereal day, about minus 23.296 degrees.
+    # Nodal regression of minus 4.95 degrees per day spread over
+    # 15.4956 orbits adds about minus 0.319 degrees per orbit.
+    r=app.ground_track_longitude_shift_estimate(app.SAMPLE_TLE[1])
+    assert r['mean_motion_rev_per_day']==15.49561
+    assert r['tle_orbital_period_min']==92.93
+    assert r['sidereal_day_min']==1436.068
+    assert r['earth_rotation_shift_deg_per_orbit']==-23.296
+    assert r['nodal_shift_deg_per_orbit']==-0.319
+    assert r['total_ground_track_shift_deg_per_orbit']==-23.615
+    # Hand check of the sidereal identity: Earth rotation shift per
+    # orbit times revolutions per day is one sidereal rotation in a
+    # solar day, about minus 360.986 degrees, before the nodal term.
+    assert abs(r['earth_rotation_shift_deg_per_orbit']
+               *15.49560532+360.986)<0.05
+    # After one day the unwrapped total is about minus 365.94
+    # degrees, and with the integer rotation removed the remainder
+    # is about minus 5.94 degrees: minus 0.986 from the extra
+    # sidereal rotation plus minus 4.95 of nodal regression.
+    assert r['ground_track_shift_deg_per_day_unwrapped']==-365.94
+    assert r['ground_track_shift_deg_per_day_wrapped']==-5.94
+    assert abs(r['ground_track_shift_deg_per_day_wrapped']
+               -(-0.986-4.95))<0.01
+    assert 'west of the previous one' in r['ground_track_shift_verdict']
+
+def test_ground_track_longitude_shift_sun_sync_geo_and_bad_tle():
+    import app, pytest
+    # Synthetic lines carrying only the columns read here and by the
+    # nodal regression estimate it builds on.
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f}   0.0000   0.0000 {mm:11.8f}    10"
+    # Sun synchronous style orbit, inclination 98.7 degrees and mean
+    # motion 14.14838094 rev per day: each orbit still shifts about
+    # 25.445 degrees west, but nodal precession near plus 0.98
+    # degrees per day cancels the extra sidereal rotation, so the
+    # wrapped daily remainder is near zero and the pattern repeats.
+    sunsync=app.ground_track_longitude_shift_estimate(line2(98.7,0,14.14838094))
+    assert sunsync['tle_orbital_period_min']==101.78
+    assert sunsync['earth_rotation_shift_deg_per_orbit']==-25.514
+    assert sunsync['nodal_shift_deg_per_orbit']==0.069
+    assert sunsync['total_ground_track_shift_deg_per_orbit']==-25.445
+    assert abs(sunsync['ground_track_shift_deg_per_day_wrapped'])<0.1
+    assert 'nearly repeats' in sunsync['ground_track_shift_verdict']
+    # Geostationary style line: period is one sidereal day, so the
+    # Earth rotation shift is a full minus 360 degrees per orbit
+    # and the satellite hangs over nearly one longitude.
+    geo=app.ground_track_longitude_shift_estimate(line2(0,0,1.00273791))
+    assert geo['tle_orbital_period_min']==1436.07
+    assert geo['earth_rotation_shift_deg_per_orbit']==-360.0
+    assert abs(geo['total_ground_track_shift_deg_per_orbit']+360)<0.02
+    assert 'nearly fixed longitude' in geo['ground_track_shift_verdict']
+    # Polar orbit has no nodal term, so total equals Earth rotation
+    # shift alone, the cleanest check that the terms add correctly.
+    polar=app.ground_track_longitude_shift_estimate(line2(90,0,15.51322767))
+    assert polar['nodal_shift_deg_per_orbit']==0.0
+    assert polar['total_ground_track_shift_deg_per_orbit']==polar['earth_rotation_shift_deg_per_orbit']
+    # Unreadable TLE raises the same way sibling estimates do, so
+    # track() can report unavailable instead of a fake shift.
+    with pytest.raises(ValueError):
+        app.ground_track_longitude_shift_estimate('not a tle')
+    with pytest.raises(ValueError):
+        app.ground_track_longitude_shift_estimate(line2(51.6,0,0))
+
+def test_track_carries_ground_track_longitude_shift(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    expected=app.ground_track_longitude_shift_estimate(app.SAMPLE_TLE[1])
+    assert current['tle_orbital_period_min']==expected['tle_orbital_period_min']==92.93
+    assert current['earth_rotation_shift_deg_per_orbit']==-23.296
+    assert current['total_ground_track_shift_deg_per_orbit']==-23.615
+    assert current['ground_track_shift_deg_per_day_wrapped']==-5.94
+    assert current['ground_track_shift_verdict']
+    # The older altitude based shift stays a positive magnitude and
+    # is not overwritten by the signed TLE estimate.
+    assert current['ground_track_shift_deg_per_orbit']>20
+    # Unreadable TLE fields report unavailable with null values, the
+    # same honesty pattern as the sibling estimates in track().
+    def unreadable(line2): raise ValueError('unreadable')
+    monkeypatch.setattr(app,'ground_track_longitude_shift_estimate',unreadable)
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['total_ground_track_shift_deg_per_orbit'] is None
+    assert current['earth_rotation_shift_deg_per_orbit'] is None
+    assert 'unavailable' in current['ground_track_shift_verdict']
