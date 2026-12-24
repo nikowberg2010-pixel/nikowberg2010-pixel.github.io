@@ -1173,3 +1173,123 @@ def test_track_carries_sun_synchronous_inclination(monkeypatch):
     assert current['required_sun_sync_inclination_deg'] is None
     assert current['sun_sync_actual_nodal_rate_deg_per_day'] is None
     assert 'unavailable' in current['sun_sync_verdict']
+
+def test_repeat_ground_track_sample_iss_tle():
+    import app
+    # Synthetic check on the sample ISS TLE, mean motion 15.49560532
+    # rev per solar day and nodal regression minus 4.95 degrees per
+    # day. Earth rotates 360.985647 degrees per solar day, so the
+    # rotation relative to the node is 365.935647 degrees per day
+    # and the effective rate is 15.49560532 times 360 over
+    # 365.935647, about 15.24426 orbits per nodal day. The nearest
+    # small integer ratio is 61 orbits in 4 nodal days, 15.25 per
+    # day, and the residual is 360 times (4 minus 61 over 15.24426),
+    # about minus 0.542 degrees per cycle, inside the stated 1.0
+    # degree near repeat tolerance. Those 61 orbits take 61 over
+    # 15.49561, about 3.937 solar days, not 4 solar days, because a
+    # nodal day here is an Earth rotation relative to the node.
+    r=app.repeat_ground_track_estimate(app.SAMPLE_TLE[1])
+    assert r['repeat_orbits_per_day']==15.49561
+    assert r['repeat_effective_orbits_per_day']==15.24426
+    assert r['repeat_nodal_regression_deg_per_day']==-4.95
+    assert r['repeat_orbits']==61
+    assert r['repeat_cycle_days']==4
+    assert r['repeat_cycle_solar_days']==3.937
+    assert r['repeat_ratio_orbits_per_day']==15.25
+    assert r['repeat_residual_longitude_shift_deg_per_cycle']==-0.542
+    assert r['repeat_residual_longitude_shift_deg_per_day']==-0.136
+    assert r['repeat_tolerance_deg']==1.0
+    assert r['repeat_search_max_cycle_days']==30
+    assert r['is_near_repeat_ground_track'] is True
+    assert 'near repeat' in r['repeat_ground_track_verdict']
+    # Independent search, computed here rather than through the app:
+    # no cycle of 1 to 30 nodal days beats 61 orbits in 4.
+    effective=15.49560532*360/(360.98564736+4.95)
+    for days in range(1,31):
+        orbits=max(1,round(effective*days))
+        residual=abs(360*(days-orbits/effective))
+        assert residual>=abs(r['repeat_residual_longitude_shift_deg_per_cycle'])-0.001
+
+def test_repeat_ground_track_exact_resonance_and_geo():
+    import app
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f}   0.0000   0.0000 {mm:11.8f}    10"
+    # Exact synthetic resonance: a polar orbit has no nodal
+    # regression, so an effective rate of exactly 15.0 orbits per
+    # nodal day needs mean motion 15 times 360.98564736 over 360,
+    # which is 15.04106864 rev per solar day. Then 15 orbits in 1
+    # nodal day leaves zero residual, and the tie with 30 orbits
+    # in 2 days goes to the shortest cycle.
+    exact=app.repeat_ground_track_estimate(line2(90,0,15.04106864))
+    assert exact['repeat_orbits_per_day']==15.04107
+    assert exact['repeat_effective_orbits_per_day']==15.0
+    assert exact['repeat_nodal_regression_deg_per_day']==0.0
+    assert exact['repeat_orbits']==15
+    assert exact['repeat_cycle_days']==1
+    assert exact['repeat_cycle_solar_days']==0.997
+    assert exact['repeat_residual_longitude_shift_deg_per_cycle']==0.0
+    assert exact['is_near_repeat_ground_track'] is True
+    # Geostationary style line: mean motion 1.00273791 rev per
+    # solar day looks like more than one orbit a day, but adjusted
+    # for Earth rotation and the small nodal term the effective
+    # rate is 1.00273791 times 360 over 360.995647, about 0.99997
+    # orbits per nodal day. Best ratio is 1 orbit in 1 nodal day
+    # with residual 360 times (1 minus 1 over 0.99997), about
+    # minus 0.010 degrees per cycle, which is the fixed longitude.
+    geo=app.repeat_ground_track_estimate(line2(0,0,1.00273791))
+    assert geo['repeat_orbits_per_day']==1.00274
+    assert geo['repeat_effective_orbits_per_day']==0.99997
+    assert geo['repeat_orbits']==1
+    assert geo['repeat_cycle_days']==1
+    assert geo['repeat_residual_longitude_shift_deg_per_cycle']==-0.01
+    assert geo['is_near_repeat_ground_track'] is True
+
+def test_repeat_ground_track_not_near_and_bad_tle():
+    import app, pytest
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f}   0.0000   0.0000 {mm:11.8f}    10"
+    # Polar line at exactly 2.5 rev per solar day: effective rate
+    # is 2.5 times 360 over 360.985647, about 2.49317 orbits per
+    # nodal day. The best ratio inside 30 nodal days is 5 orbits
+    # in 2 days, but the residual is minus twice 0.985647, about
+    # minus 1.971 degrees per cycle, outside the 1.0 degree
+    # tolerance, so the verdict must say not a near repeat instead
+    # of dressing the best available ratio up as a resonance.
+    r=app.repeat_ground_track_estimate(line2(90,0,2.5))
+    assert r['repeat_effective_orbits_per_day']==2.49317
+    assert r['repeat_orbits']==5
+    assert r['repeat_cycle_days']==2
+    assert r['repeat_residual_longitude_shift_deg_per_cycle']==-1.971
+    assert r['is_near_repeat_ground_track'] is False
+    assert 'not a near repeat' in r['repeat_ground_track_verdict']
+    # Unreadable TLE raises the same way sibling estimates do, so
+    # track() can report unavailable instead of a fake ratio.
+    with pytest.raises(ValueError):
+        app.repeat_ground_track_estimate('not a tle')
+    with pytest.raises(ValueError):
+        app.repeat_ground_track_estimate(line2(51.6,0,0))
+
+def test_track_carries_repeat_ground_track(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    expected=app.repeat_ground_track_estimate(app.SAMPLE_TLE[1])
+    assert current['repeat_orbits']==expected['repeat_orbits']==61
+    assert current['repeat_cycle_days']==4
+    assert current['repeat_effective_orbits_per_day']==15.24426
+    assert current['repeat_residual_longitude_shift_deg_per_cycle']==-0.542
+    assert current['is_near_repeat_ground_track'] is True
+    assert 'near repeat' in current['repeat_ground_track_verdict']
+    # The older ground track shift fields stay in place beside it.
+    assert current['total_ground_track_shift_deg_per_orbit']==-23.615
+    # Unreadable TLE fields report unavailable with null values, the
+    # same honesty pattern as the sibling estimates in track().
+    def unreadable(line2): raise ValueError('unreadable')
+    monkeypatch.setattr(app,'repeat_ground_track_estimate',unreadable)
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['repeat_orbits'] is None
+    assert current['repeat_cycle_days'] is None
+    assert current['repeat_residual_longitude_shift_deg_per_cycle'] is None
+    assert current['is_near_repeat_ground_track'] is False
+    assert 'unavailable' in current['repeat_ground_track_verdict']
