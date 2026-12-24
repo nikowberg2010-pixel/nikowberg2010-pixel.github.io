@@ -3945,3 +3945,90 @@ def test_track_carries_solar_phase_current_and_peak(monkeypatch):
     # and eclipse verdicts.
     assert 'visibility_verdict' in result['passes'][0]['peak_visibility']
     assert 'eclipse_status' in result['passes'][0]['peak_eclipse']
+
+def test_refraction_hand_checked_elevations():
+    import app
+    # Saemundsson from true altitude: R arcmin equals 1.02
+    # over tan(h plus 10.3 over (h plus 5.11)). At h 0 the
+    # angle inside is about 2.016 degrees, tan about
+    # 0.03519, R about 28.98 arcminutes, apparent about
+    # 0.483 degrees, about 0.935 of a 31 arcminute Moon.
+    r=app.atmospheric_refraction_estimate(0)
+    assert r['refraction_available'] is True
+    assert r['refraction_arcmin']==28.98
+    assert r['refraction_deg']==0.483
+    assert r['refraction_apparent_elevation_deg']==0.483
+    assert r['refraction_moon_diameters']==0.935
+    assert 'noticeable lift' in r['refraction_verdict']
+    # At the 10 degree pass threshold: inside angle about
+    # 10.682 degrees, R about 5.41 arcminutes, apparent
+    # about 10.090 degrees.
+    r=app.atmospheric_refraction_estimate(10)
+    assert r['refraction_arcmin']==5.41
+    assert r['refraction_apparent_elevation_deg']==10.0901
+    assert r['refraction_moon_diameters']==0.174
+    # At 45 degrees R is about 1.01 arcminutes, and
+    # overhead the lift is zero, never negative dust.
+    r=app.atmospheric_refraction_estimate(45)
+    assert r['refraction_arcmin']==1.01
+    assert r['refraction_apparent_elevation_deg']==45.0169
+    assert 'small lift' in r['refraction_verdict']
+    r=app.atmospheric_refraction_estimate(90)
+    assert r['refraction_arcmin']==0.0
+    assert r['refraction_apparent_elevation_deg']==90.0
+    assert 'negligible lift' in r['refraction_verdict']
+    assert 'standard conditions' in r['refraction_note']
+    assert 'stay geometric' in r['refraction_note']
+
+def test_refraction_falls_with_elevation_and_below_horizon():
+    import app
+    lifts=[app.atmospheric_refraction_estimate(h)['refraction_arcmin']
+           for h in (0,5,10,16,30,45,60,90)]
+    # Hand values: about 28.98, 9.67, 5.41, 3.45, 1.75,
+    # 1.01, 0.59 and 0 arcminutes, strictly falling.
+    assert lifts==[28.98,9.67,5.41,3.45,1.75,1.01,0.59,0.0]
+    assert all(a>b for a,b in zip(lifts,lifts[1:]))
+    # Apparent elevation always sits above geometric.
+    for h in (0,10,30,60):
+        r=app.atmospheric_refraction_estimate(h)
+        assert r['refraction_apparent_elevation_deg']>h
+    # Below the geometric horizon nothing is claimed,
+    # rather than extrapolating the fit.
+    r=app.atmospheric_refraction_estimate(-20)
+    assert r['refraction_available'] is False
+    assert r['refraction_arcmin'] is None
+    assert r['refraction_apparent_elevation_deg'] is None
+    assert r['refraction_geometric_elevation_deg']==-20.0
+    assert 'below the geometric horizon' in r['refraction_verdict']
+
+def test_refraction_bad_input():
+    import app, math, pytest
+    for bad in (None,'10',True,math.nan,math.inf,90.1,180):
+        with pytest.raises(ValueError):
+            app.atmospheric_refraction_estimate(bad)
+
+def test_track_carries_refraction_current_and_peak(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    # Current may sit below the horizon, so availability
+    # must agree with the sign of its elevation either way.
+    assert current['refraction_available']==(
+        current['elevation_deg']>=0)
+    assert 'standard conditions' in current['refraction_note']
+    # Peak is above the 10 degree threshold by
+    # construction, so its lift is positive but no more
+    # than the 5.41 arcminutes at exactly 10 degrees.
+    peak=result['passes'][0]['peak_refraction']
+    assert peak['refraction_available'] is True
+    assert 0<peak['refraction_arcmin']<=5.41
+    assert (peak['refraction_apparent_elevation_deg']
+            >peak['refraction_geometric_elevation_deg'])
+    assert 'Apparent elevation (refraction estimate)' in app.HTML
+    assert 'Refraction at peak' in app.HTML

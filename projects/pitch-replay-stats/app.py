@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 53
+VERSION = 54
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -7942,6 +7942,488 @@ def player_acceleration_audit(frames, accel_flag_mps2=8.0,
     }
 
 
+def team_count_balance_audit(frames, max_team_players=11,
+                             imbalance_gap_players=4):
+    """Audit visible player counts split by team (v54).
+
+    The detection count stability audit (v47) reports how
+    many distinct tracks are stored per frame in total,
+    but no audit splits that count by team, and the total
+    can look right while the split is impossible: 12
+    stored tracks labelled team 0 beside 10 labelled
+    team 1 is still 22 in total, yet one side cannot
+    field 12 players in an 11 a side match, so at least
+    one stored track is a duplicate, a fragment of a
+    player already counted, a non player such as the
+    referee, or a player given the wrong team label, and
+    every team stat for that frame credits the extra
+    track to that team. This audit works over usable
+    stored frames in stored order: a usable frame is a
+    dict whose players value is a list or tuple and
+    whose t value is a usable number, the same frame
+    rule as the player acceleration audit. A frame that
+    is not a dict, whose players value is missing or not
+    a list or tuple, or whose t value is unusable is
+    excluded and counted by cause, never read as an
+    empty pitch or a zero time, and it breaks any
+    overfull run because continuity across it is
+    unknown. A player entry counts when it is a dict
+    with a usable track id (an integer that is not a
+    bool, or a non empty string) and a usable position
+    (at least two finite numbers). Entries failing that
+    rule are excluded and counted by cause, and a
+    duplicate track id in one frame adds an entry but
+    not an appearance, with duplicate entries and frames
+    carrying one reported separately. An appearance has
+    a known team only when its team value is the integer
+    0 or the integer 1, so a bool, a string, or any
+    other value is an unknown team appearance, counted
+    in the frame total but in neither team count.
+
+    A usable frame is overfull for a team when that
+    team count is strictly above 11, so exactly 11 is a
+    full team and not overfull, and overfull overall
+    when either team is overfull. Excess appearances
+    sum how far each team count sits above 11, so a
+    13 beside 12 frame carries 3 excess appearances.
+    An overfull run is a maximal run of consecutive
+    usable frames that are overfull for either team,
+    its duration is the last frame time of the run
+    minus the first, and a run is a sustained run at 3
+    or more overfull frames. A frame is imbalanced when
+    the absolute difference between the two team counts
+    is at least 4 players, exactly 4 counts. The audit
+    reports appearances split by team and unknown label
+    with their shares, distinct tracks overall and per
+    team label, tracks carrying both team labels or an
+    unknown label, median, mean, smallest, and largest
+    count per team, median, mean, and largest absolute
+    count difference and the mean signed difference
+    (team 0 minus team 1), frames at exactly 11 per
+    team and both teams full, overfull frames overall,
+    per team, and both teams with shares, excess
+    appearances and the largest single frame excess,
+    imbalanced frames overall and by which team is
+    ahead, frames with a team count of zero, overfull
+    runs with median, mean, and longest run in frames
+    and seconds, and sustained runs and their share of
+    runs. The run length is the diagnostic: one
+    overfull frame can be a brief duplicate detection,
+    while one team overfull sample after sample points
+    at a fragmented track, a non player tracked all
+    clip, or a wrong team label on a real player.
+
+    Limits, stated plainly. An overfull frame does not
+    prove a duplicate detection. Team grouping forces
+    every track, including goalkeepers and the referee,
+    into one of two colour clusters, so a tracked
+    referee alone makes one team show 12 beside 11 with
+    nothing else wrong, and substitutes warming up, a
+    coach, or another non player inside the pitch
+    rectangle can do the same. The 11 player cap also
+    assumes an 11 a side match: a smaller sided format
+    needs a lower cap, which the max_team_players
+    argument allows, and a sending off or an injury
+    honestly lowers the real count below the cap. The
+    reverse does not hold either: no overfull frame
+    does not prove the split is right, because a
+    missing player and a duplicate track can cancel
+    out, a tracked referee can hide behind one
+    undetected player, and two players with swapped
+    team labels leave both counts unchanged. An
+    imbalanced frame is weaker evidence still and is
+    not an error flag: the camera crop, occlusion, and
+    one team pushed into a corner legitimately show far
+    more of one team than the other, so imbalance is
+    context for how much of each team the team stats
+    could see, not a fault. Stored frames are after
+    stitching, merging, cleaning, and smoothing, short
+    raw fragments are removed upstream, and the stored
+    team label is one label per track from colour
+    clustering stamped onto every frame, so this audits
+    the counts and labels the stats used, not raw
+    detections or per frame jersey reads, and a wrong
+    cluster assignment moves a whole track to the wrong
+    team in every frame it appears. The audit deletes
+    and repairs nothing: every other stat still uses
+    the stored frames exactly as stored, including
+    overfull ones, so a long sustained run means team
+    numbers for that stretch deserve a look, not
+    automatic distrust of the whole clip. With no
+    usable frame the count stats and shares are
+    unavailable, not zero, and with usable frames but
+    no overfull run the run stats and sustained share
+    stay unavailable rather than zero. Fewer than 30
+    usable frames is flagged small sample, and
+    neighbouring frames are not independent
+    observations because the same tracks persist across
+    them. Bad input never raises: anything that is not
+    a list or tuple of frames is treated as no frames,
+    and unusable cap or gap values fall back to their
+    defaults. Synthetic tests only so far; no real
+    footage result is claimed for v54.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    def usable_count_setting(value, default):
+        if (usable_number(value) and value >= 1
+                and float(value).is_integer()):
+            return int(value)
+        return default
+
+    max_team_players = usable_count_setting(
+        max_team_players, 11)
+    imbalance_gap_players = usable_count_setting(
+        imbalance_gap_players, 4)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances = 0
+    appearances_team0 = 0
+    appearances_team1 = 0
+    appearances_unknown_team = 0
+    labels_by_track = {}
+    tracks_with_unknown_label = set()
+    counts_team0 = []
+    counts_team1 = []
+    abs_differences = []
+    signed_differences = []
+    frames_at_max_team0 = 0
+    frames_at_max_team1 = 0
+    frames_both_at_max = 0
+    frames_overfull = 0
+    frames_overfull_team0 = 0
+    frames_overfull_team1 = 0
+    frames_both_overfull = 0
+    excess_appearances = 0
+    max_frame_excess = None
+    frames_imbalanced = 0
+    frames_team0_ahead_by_gap = 0
+    frames_team1_ahead_by_gap = 0
+    frames_team0_zero = 0
+    frames_team1_zero = 0
+    frames_no_appearances = 0
+    run_frames = []
+    run_durations = []
+    current_run = 0
+    current_run_start_t = None
+    current_run_end_t = None
+
+    def close_run():
+        nonlocal current_run
+        if current_run:
+            run_frames.append(current_run)
+            run_durations.append(
+                current_run_end_t - current_run_start_t)
+        current_run = 0
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            close_run()
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            close_run()
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            close_run()
+            continue
+        usable_frames += 1
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        count_team0 = 0
+        count_team1 = 0
+        count_unknown = 0
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            team = entry.get("team")
+            known_team = (team if isinstance(team, int)
+                          and not isinstance(team, bool)
+                          and team in (0, 1) else None)
+            if known_team is None:
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances += 1
+            labels_by_track.setdefault(track_id, set())
+            if known_team == 0:
+                count_team0 += 1
+                appearances_team0 += 1
+                labels_by_track[track_id].add(0)
+            elif known_team == 1:
+                count_team1 += 1
+                appearances_team1 += 1
+                labels_by_track[track_id].add(1)
+            else:
+                count_unknown += 1
+                appearances_unknown_team += 1
+                tracks_with_unknown_label.add(track_id)
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        counts_team0.append(count_team0)
+        counts_team1.append(count_team1)
+        abs_differences.append(abs(count_team0 - count_team1))
+        signed_differences.append(count_team0 - count_team1)
+        if count_team0 == max_team_players:
+            frames_at_max_team0 += 1
+        if count_team1 == max_team_players:
+            frames_at_max_team1 += 1
+        if (count_team0 == max_team_players
+                and count_team1 == max_team_players):
+            frames_both_at_max += 1
+        overfull_team0 = count_team0 > max_team_players
+        overfull_team1 = count_team1 > max_team_players
+        if overfull_team0:
+            frames_overfull_team0 += 1
+        if overfull_team1:
+            frames_overfull_team1 += 1
+        if overfull_team0 and overfull_team1:
+            frames_both_overfull += 1
+        frame_excess = (max(0, count_team0 - max_team_players)
+                        + max(0, count_team1 - max_team_players))
+        excess_appearances += frame_excess
+        if (max_frame_excess is None
+                or frame_excess > max_frame_excess):
+            max_frame_excess = frame_excess
+        if count_team0 - count_team1 >= imbalance_gap_players:
+            frames_imbalanced += 1
+            frames_team0_ahead_by_gap += 1
+        elif count_team1 - count_team0 >= imbalance_gap_players:
+            frames_imbalanced += 1
+            frames_team1_ahead_by_gap += 1
+        if count_team0 == 0:
+            frames_team0_zero += 1
+        if count_team1 == 0:
+            frames_team1_zero += 1
+        if count_team0 + count_team1 + count_unknown == 0:
+            frames_no_appearances += 1
+        if overfull_team0 or overfull_team1:
+            frames_overfull += 1
+            if not current_run:
+                current_run_start_t = float(frame["t"])
+            current_run += 1
+            current_run_end_t = float(frame["t"])
+        else:
+            close_run()
+    close_run()
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    def mean_of(values):
+        if not values:
+            return None
+        return rounded(sum(values) / len(values))
+
+    overfull_runs = len(run_frames)
+    sustained_runs = sum(
+        1 for count in run_frames if count >= 3)
+    return {
+        "max_team_players": max_team_players,
+        "imbalance_gap_players": imbalance_gap_players,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "distinct_tracks": len(labels_by_track),
+        "distinct_tracks_team0": sum(
+            1 for labels in labels_by_track.values()
+            if 0 in labels),
+        "distinct_tracks_team1": sum(
+            1 for labels in labels_by_track.values()
+            if 1 in labels),
+        "tracks_with_both_team_labels": sum(
+            1 for labels in labels_by_track.values()
+            if labels == {0, 1}),
+        "tracks_with_unknown_label":
+            len(tracks_with_unknown_label),
+        "appearances": appearances,
+        "appearances_team0": appearances_team0,
+        "appearances_team1": appearances_team1,
+        "appearances_unknown_team": appearances_unknown_team,
+        "appearances_team0_share_pct": share_pct(
+            appearances_team0, appearances),
+        "appearances_team1_share_pct": share_pct(
+            appearances_team1, appearances),
+        "appearances_unknown_team_share_pct": share_pct(
+            appearances_unknown_team, appearances),
+        "median_count_team0": rounded(median(counts_team0)),
+        "mean_count_team0": mean_of(counts_team0),
+        "min_count_team0": (
+            min(counts_team0) if counts_team0 else None),
+        "max_count_team0": (
+            max(counts_team0) if counts_team0 else None),
+        "median_count_team1": rounded(median(counts_team1)),
+        "mean_count_team1": mean_of(counts_team1),
+        "min_count_team1": (
+            min(counts_team1) if counts_team1 else None),
+        "max_count_team1": (
+            max(counts_team1) if counts_team1 else None),
+        "median_abs_count_difference": rounded(
+            median(abs_differences)),
+        "mean_abs_count_difference": mean_of(abs_differences),
+        "max_abs_count_difference": (
+            max(abs_differences) if abs_differences else None),
+        "mean_signed_count_difference": mean_of(
+            signed_differences),
+        "frames_at_max_team0": frames_at_max_team0,
+        "frames_at_max_team1": frames_at_max_team1,
+        "frames_both_at_max": frames_both_at_max,
+        "frames_both_at_max_share_pct": share_pct(
+            frames_both_at_max, usable_frames),
+        "frames_overfull": frames_overfull,
+        "frames_overfull_share_pct": share_pct(
+            frames_overfull, usable_frames),
+        "frames_overfull_team0": frames_overfull_team0,
+        "frames_overfull_team1": frames_overfull_team1,
+        "frames_both_overfull": frames_both_overfull,
+        "excess_appearances": excess_appearances,
+        "max_frame_excess": max_frame_excess,
+        "frames_imbalanced": frames_imbalanced,
+        "frames_imbalanced_share_pct": share_pct(
+            frames_imbalanced, usable_frames),
+        "frames_team0_ahead_by_gap":
+            frames_team0_ahead_by_gap,
+        "frames_team1_ahead_by_gap":
+            frames_team1_ahead_by_gap,
+        "frames_team0_zero": frames_team0_zero,
+        "frames_team1_zero": frames_team1_zero,
+        "frames_no_appearances": frames_no_appearances,
+        "overfull_runs": overfull_runs,
+        "median_run_frames": rounded(median(run_frames)),
+        "mean_run_frames": mean_of(run_frames),
+        "max_run_frames": (
+            max(run_frames) if run_frames else None),
+        "median_run_duration_s": rounded(
+            median(run_durations), 2),
+        "mean_run_duration_s": (
+            rounded(sum(run_durations) / overfull_runs, 2)
+            if overfull_runs else None),
+        "max_run_duration_s": (
+            rounded(max(run_durations), 2)
+            if overfull_runs else None),
+        "sustained_runs": sustained_runs,
+        "sustained_share_of_runs_pct": share_pct(
+            sustained_runs, overfull_runs),
+        "small_sample": usable_frames < 30,
+        "note": ("Team count balance audit over usable "
+                 "stored frames in stored order: "
+                 "appearances are distinct track ids "
+                 "per frame split by stored team label, "
+                 "a frame is overfull for a team "
+                 "strictly above 11 stored tracks so "
+                 "exactly 11 is a full team and not "
+                 "overfull, excess appearances sum how "
+                 "far each team count sits above 11, "
+                 "an overfull run is consecutive usable "
+                 "frames overfull for either team with "
+                 "a sustained run at 3 or more frames, "
+                 "and a frame is imbalanced when the "
+                 "absolute team count difference is at "
+                 "least 4 with exactly 4 counted. An "
+                 "overfull frame does not prove a "
+                 "duplicate detection: team grouping "
+                 "forces every track, including the "
+                 "referee, into one of two colour "
+                 "clusters, so a tracked referee alone "
+                 "makes one team show 12 beside 11, "
+                 "and substitutes or other non players "
+                 "inside the pitch rectangle can do "
+                 "the same. The 11 player cap assumes "
+                 "an 11 a side match and a sending off "
+                 "honestly lowers the real count. No "
+                 "overfull frame does not prove the "
+                 "split is right, because a missing "
+                 "player and a duplicate track can "
+                 "cancel out and swapped team labels "
+                 "leave both counts unchanged. An "
+                 "imbalanced frame is not an error "
+                 "flag: camera crop and occlusion "
+                 "legitimately show far more of one "
+                 "team, so imbalance is context for "
+                 "what the team stats could see. "
+                 "Stored frames are after stitching, "
+                 "merging, cleaning, and smoothing and "
+                 "the stored team label is one label "
+                 "per track from colour clustering, so "
+                 "this audits the counts and labels "
+                 "the stats used, not raw detections "
+                 "or per frame jersey reads. The audit "
+                 "deletes and repairs nothing: other "
+                 "stats still use stored frames as "
+                 "stored, including overfull ones. "
+                 "Under 30 usable frames is flagged "
+                 "small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -8930,7 +9412,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "direction_reversal_audit":
                 direction_reversal_audit(frames_out),
             "player_acceleration_audit":
-                player_acceleration_audit(frames_out)}
+                player_acceleration_audit(frames_out),
+            "team_count_balance_audit":
+                team_count_balance_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -10176,6 +10660,75 @@ def export():
                          accel_audit.get("tracks_with_burst_share_pct", ""),
                          accel_audit.get("max_flags_per_track", ""),
                          accel_audit.get("small_sample", "")])
+    balance_audit = result.get("team_count_balance_audit") or {}
+    if balance_audit:
+        writer.writerow([]); writer.writerow(["team_count_balance_audit", "max_team_players", "imbalance_gap_players", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "distinct_tracks", "distinct_tracks_team0", "distinct_tracks_team1", "tracks_with_both_team_labels", "tracks_with_unknown_label", "appearances", "appearances_team0", "appearances_team1", "appearances_unknown_team", "appearances_team0_share_pct", "appearances_team1_share_pct", "appearances_unknown_team_share_pct", "median_count_team0", "mean_count_team0", "min_count_team0", "max_count_team0", "median_count_team1", "mean_count_team1", "min_count_team1", "max_count_team1", "median_abs_count_difference", "mean_abs_count_difference", "max_abs_count_difference", "mean_signed_count_difference", "frames_at_max_team0", "frames_at_max_team1", "frames_both_at_max", "frames_both_at_max_share_pct", "frames_overfull", "frames_overfull_share_pct", "frames_overfull_team0", "frames_overfull_team1", "frames_both_overfull", "excess_appearances", "max_frame_excess", "frames_imbalanced", "frames_imbalanced_share_pct", "frames_team0_ahead_by_gap", "frames_team1_ahead_by_gap", "frames_team0_zero", "frames_team1_zero", "frames_no_appearances", "overfull_runs", "median_run_frames", "mean_run_frames", "max_run_frames", "median_run_duration_s", "mean_run_duration_s", "max_run_duration_s", "sustained_runs", "sustained_share_of_runs_pct", "small_sample"])
+        writer.writerow(["team_count_balance_audit",
+                         balance_audit.get("max_team_players", ""),
+                         balance_audit.get("imbalance_gap_players", ""),
+                         balance_audit.get("frames_total", ""),
+                         balance_audit.get("usable_frames", ""),
+                         balance_audit.get("unusable_frames_excluded", ""),
+                         balance_audit.get("frames_bad_players", ""),
+                         balance_audit.get("frames_bad_time", ""),
+                         balance_audit.get("player_entries", ""),
+                         balance_audit.get("invalid_track_entries", ""),
+                         balance_audit.get("invalid_position_entries", ""),
+                         balance_audit.get("unknown_team_entries", ""),
+                         balance_audit.get("duplicate_track_entries", ""),
+                         balance_audit.get("frames_with_duplicate_track", ""),
+                         balance_audit.get("distinct_tracks", ""),
+                         balance_audit.get("distinct_tracks_team0", ""),
+                         balance_audit.get("distinct_tracks_team1", ""),
+                         balance_audit.get("tracks_with_both_team_labels", ""),
+                         balance_audit.get("tracks_with_unknown_label", ""),
+                         balance_audit.get("appearances", ""),
+                         balance_audit.get("appearances_team0", ""),
+                         balance_audit.get("appearances_team1", ""),
+                         balance_audit.get("appearances_unknown_team", ""),
+                         balance_audit.get("appearances_team0_share_pct", ""),
+                         balance_audit.get("appearances_team1_share_pct", ""),
+                         balance_audit.get("appearances_unknown_team_share_pct", ""),
+                         balance_audit.get("median_count_team0", ""),
+                         balance_audit.get("mean_count_team0", ""),
+                         balance_audit.get("min_count_team0", ""),
+                         balance_audit.get("max_count_team0", ""),
+                         balance_audit.get("median_count_team1", ""),
+                         balance_audit.get("mean_count_team1", ""),
+                         balance_audit.get("min_count_team1", ""),
+                         balance_audit.get("max_count_team1", ""),
+                         balance_audit.get("median_abs_count_difference", ""),
+                         balance_audit.get("mean_abs_count_difference", ""),
+                         balance_audit.get("max_abs_count_difference", ""),
+                         balance_audit.get("mean_signed_count_difference", ""),
+                         balance_audit.get("frames_at_max_team0", ""),
+                         balance_audit.get("frames_at_max_team1", ""),
+                         balance_audit.get("frames_both_at_max", ""),
+                         balance_audit.get("frames_both_at_max_share_pct", ""),
+                         balance_audit.get("frames_overfull", ""),
+                         balance_audit.get("frames_overfull_share_pct", ""),
+                         balance_audit.get("frames_overfull_team0", ""),
+                         balance_audit.get("frames_overfull_team1", ""),
+                         balance_audit.get("frames_both_overfull", ""),
+                         balance_audit.get("excess_appearances", ""),
+                         balance_audit.get("max_frame_excess", ""),
+                         balance_audit.get("frames_imbalanced", ""),
+                         balance_audit.get("frames_imbalanced_share_pct", ""),
+                         balance_audit.get("frames_team0_ahead_by_gap", ""),
+                         balance_audit.get("frames_team1_ahead_by_gap", ""),
+                         balance_audit.get("frames_team0_zero", ""),
+                         balance_audit.get("frames_team1_zero", ""),
+                         balance_audit.get("frames_no_appearances", ""),
+                         balance_audit.get("overfull_runs", ""),
+                         balance_audit.get("median_run_frames", ""),
+                         balance_audit.get("mean_run_frames", ""),
+                         balance_audit.get("max_run_frames", ""),
+                         balance_audit.get("median_run_duration_s", ""),
+                         balance_audit.get("mean_run_duration_s", ""),
+                         balance_audit.get("max_run_duration_s", ""),
+                         balance_audit.get("sustained_runs", ""),
+                         balance_audit.get("sustained_share_of_runs_pct", ""),
+                         balance_audit.get("small_sample", ""),])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -10596,7 +11149,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}${frozenPositionLine(t.team)}${directionReversalLine(t.team)}${playerAccelerationLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}${frozenPositionLine(t.team)}${directionReversalLine(t.team)}${playerAccelerationLine(t.team)}${teamCountBalanceLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -10628,6 +11181,7 @@ function coincidentTrackLine(team){if(team!==0)return '';const q=result.coincide
 function frozenPositionLine(team){if(team!==0)return '';const q=result.frozen_position_audit;if(!q||!q.step_pairs||q.frozen_share_of_step_pairs_pct===null)return '';const runs=q.frozen_runs?(', '+q.frozen_runs+' frozen runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_steps+' steps, '+q.long_runs+' long runs at '+q.long_run_s+' s or more, '+q.tracks_with_long_run+' of '+q.tracks_with_step_pairs+' tracks with a long run, most frozen steps on one track '+q.max_frozen_steps_per_track):(', no frozen run observed');return '<br>Frozen position audit (both teams): '+q.frozen_step_pairs+' of '+q.step_pairs+' step pairs frozen at most '+q.frozen_step_m+' m ('+q.frozen_share_of_step_pairs_pct+'%), '+q.exact_zero_step_pairs+' exact zero, frozen time '+q.frozen_time_s+' s of '+q.step_time_s+' s step time ('+q.frozen_time_share_pct+'%)'+runs+' (a frozen step does not prove a stale detection, a goalkeeper set for a shot, a player in a wall, or anyone standing still at a stoppage can honestly stay within a centimetre of mapped centre for seconds, a brief frozen step or two is ordinary centimetre rounding while one track frozen for many seconds while play moves points at a stale or coasted detection or a position clamped at a pitch boundary, no frozen step does not prove every position is fresh, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including frozen ones)';}
 function directionReversalLine(team){if(team!==0)return '';const q=result.direction_reversal_audit;if(!q||!q.eligible_turns||q.reversal_share_of_eligible_pct===null)return '';const runs=q.reversal_runs?(', '+q.reversal_runs+' reversal runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_turns+' turns, '+q.zigzag_runs+' zigzag runs at 3 or more consecutive reversals, '+q.tracks_with_zigzag_run+' of '+q.tracks_with_eligible_turns+' tracks with a zigzag run, most reversals on one track '+q.max_reversals_per_track):(', no reversal run observed');const excluded=(q.turns_excluded_short_step+q.turns_excluded_invalid_step)?(', '+q.turns_excluded_short_step+' turn candidates excluded for a short step and '+q.turns_excluded_invalid_step+' touching a longer gap or nonpositive time step given no angle'):'';return '<br>Direction reversal audit (both teams): '+q.reversal_turns+' of '+q.eligible_turns+' eligible turns reversing strictly above '+q.reversal_angle_deg+' degrees ('+q.reversal_share_of_eligible_pct+'%), median heading change '+q.median_heading_change_deg+' degrees, mean '+q.mean_heading_change_deg+', largest '+q.max_heading_change_deg+', both steps at least '+q.min_step_m+' m'+runs+excluded+' (a reversal does not prove an identity swap, a real sharp turn, a cut back inside a defender, or a player checking back to the ball can honestly reverse heading between samples and at a slow sample rate a curved run can look like a reversal, one reversal can be a real cut back while one track reversing sample after sample points at an identity swap at a crossing, a detection bouncing between two nearby players, or mapping jitter, no reversal does not prove identities are right because a swap onto a player running the same way changes no heading and a swap between close players can hide in short steps, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including reversing ones)';}
 function playerAccelerationLine(team){if(team!==0)return '';const q=result.player_acceleration_audit;if(!q||!q.eligible_candidates||q.flagged_share_of_eligible_pct===null)return '';const runs=q.flagged_runs?(', '+q.flagged_runs+' flagged runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_candidates+' candidates, '+q.burst_runs+' burst runs at 3 or more consecutive flags, '+q.tracks_with_burst_run+' of '+q.tracks_with_eligible_candidates+' tracks with a burst run, most flags on one track '+q.max_flags_per_track):(', no flagged run observed');const excluded=q.candidates_excluded_invalid_step?(', '+q.candidates_excluded_invalid_step+' candidates touching a longer gap or nonpositive time step given no acceleration'):'';return '<br>Player acceleration audit (both teams): '+q.flagged_candidates+' of '+q.eligible_candidates+' eligible candidates flagged strictly above '+q.accel_flag_mps2+' m/s squared ('+q.flagged_share_of_eligible_pct+'%), median implied acceleration '+q.median_accel_mps2+' m/s squared, mean '+q.mean_accel_mps2+', largest '+q.max_accel_mps2+', median velocity change '+q.median_velocity_change_mps+' m/s'+runs+excluded+' (a flag does not prove a wrong detection or an identity swap, a real explosive first step, a hard deceleration into a tackle or a turn, or a goalkeeper diving can honestly change velocity fast and this average over step midpoints is not a peak acceleration, shorter time steps turn the same mapping noise into larger implied acceleration so flag shares are not comparable across sample rates, one flag can be a real burst while one track flagging sample after sample points at an identity swap, a detection bouncing between nearby players, or mapping jitter, no flag does not prove positions or identities are right, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including flagged ones)';}
+function teamCountBalanceLine(team){if(team!==0)return '';const q=result.team_count_balance_audit;if(!q||!q.usable_frames||q.median_count_team0===null||q.median_count_team0===undefined)return '';const runs=q.overfull_runs?(', '+q.overfull_runs+' overfull runs, median '+q.median_run_frames+' frames, longest '+q.max_run_frames+' frames over '+q.max_run_duration_s+' s, '+q.sustained_runs+' sustained runs at 3 or more consecutive overfull frames'):(', no overfull run observed');const unknown=q.appearances_unknown_team?(', '+q.appearances_unknown_team+' unknown team appearances in neither count'):'';return '<br>Team count balance audit (both teams): median visible count '+q.median_count_team0+' team 0 and '+q.median_count_team1+' team 1 per usable frame (largest '+q.max_count_team0+' and '+q.max_count_team1+'), median absolute difference '+q.median_abs_count_difference+' players, '+q.frames_both_at_max+' of '+q.usable_frames+' frames both teams full at '+q.max_team_players+' ('+q.frames_both_at_max_share_pct+'%), '+q.frames_overfull+' overfull frames strictly above '+q.max_team_players+' for a team ('+q.frames_overfull_share_pct+'%, '+q.frames_overfull_team0+' team 0, '+q.frames_overfull_team1+' team 1, '+q.excess_appearances+' excess appearances, largest frame excess '+q.max_frame_excess+'), '+q.frames_imbalanced+' imbalanced frames at a difference of at least '+q.imbalance_gap_players+' ('+q.frames_imbalanced_share_pct+'%)'+runs+unknown+' (an overfull frame does not prove a duplicate detection because team grouping forces every track, including the referee, into one of two colour clusters so a tracked referee alone makes one team show 12 beside 11, and substitutes or other non players inside the pitch rectangle can do the same, the cap assumes an 11 a side match and a sending off honestly lowers the real count, no overfull frame does not prove the split is right because a missing player and a duplicate track can cancel out and swapped team labels leave both counts unchanged, an imbalanced frame is not an error flag because camera crop and occlusion legitimately show far more of one team, stored frames are after stitching and cleaning and the stored team label is one label per track from colour clustering so this audits the counts and labels the stats used not raw detections or per frame jersey reads, and other stats still use stored frames as stored, including overfull ones)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
