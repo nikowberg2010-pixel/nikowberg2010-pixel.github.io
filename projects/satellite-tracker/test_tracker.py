@@ -2334,3 +2334,151 @@ def test_track_passes_carry_azimuth_sweep(monkeypatch):
     assert p['azimuth_sweep_available'] is False
     assert p['azimuth_total_change_deg'] is None
     assert 'truncated' in p['azimuth_sweep_verdict']
+
+def test_pass_angular_speed_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    # Hand checked with cos(separation) equals sin(el1) sin(el2)
+    # plus cos(el1) cos(el2) cos(azimuth difference). Samples
+    # (el, az) 16/350, 40/355, 50/10, 44/30, 16/50 at 2 minute
+    # steps give segment separations about 24.39, 14.53, 14.84
+    # and 32.73 degrees, a sampled angular path of about 86.49
+    # degrees over 8 minutes, average 10.81 degrees per minute.
+    # The direct first to last separation is only about 57.45
+    # degrees, because the path curves across the sky. Fastest
+    # segment is the last, 32.73 over 2 minutes = 16.36 degrees
+    # per minute, one degree every 3.67 seconds.
+    r=app.pass_angular_speed(
+        [at(0,16,350),at(2,40,355),at(4,50,10),at(6,44,30),
+         at(8,16,50)])
+    assert r['angular_speed_available'] is True
+    assert r['angular_path_deg']==86.5
+    assert r['angular_direct_separation_deg']==57.5
+    assert r['angular_average_rate_deg_per_min']==10.81
+    assert r['fastest_angular_rate_deg_per_min']==16.36
+    assert r['fastest_angular_seconds_per_degree']==3.67
+    assert r['fastest_angular_segment_start']==at(6,0,0)[0].isoformat()
+    assert r['fastest_angular_segment_end']==at(8,0,0)[0].isoformat()
+    assert r['fastest_angular_segment_start_elevation_deg']==44.0
+    assert r['fastest_angular_segment_end_elevation_deg']==16.0
+    assert r['fastest_angular_segment_start_azimuth_deg']==30.0
+    assert r['fastest_angular_segment_end_azimuth_deg']==50.0
+    assert r['fastest_angular_segment_separation_deg']==32.7
+    assert r['fastest_angular_tie_count']==1
+    assert r['angular_speed_duration_minutes']==8.0
+    assert r['angular_speed_sample_count']==5
+    assert 'sampled angular path 86.5 degrees' in r['angular_speed_verdict']
+    assert 'one degree every 3.67 seconds' in r['angular_speed_verdict']
+    assert 'lower bounds on the true angular path' in r['angular_speed_note']
+    assert 'TLE age can shift the whole pass' in r['angular_speed_note']
+
+def test_pass_angular_speed_axis_cases():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    # Pure elevation change at fixed azimuth: separations are
+    # exactly the elevation differences, 24 then 10 degrees,
+    # path and direct separation both 34.0, average 8.5 degrees
+    # per minute, fastest 12.0, one degree every 5.0 seconds.
+    r=app.pass_angular_speed([at(0,16,90),at(2,40,90),at(4,50,90)])
+    assert r['angular_path_deg']==34.0
+    assert r['angular_direct_separation_deg']==34.0
+    assert r['angular_average_rate_deg_per_min']==8.5
+    assert r['fastest_angular_rate_deg_per_min']==12.0
+    assert r['fastest_angular_seconds_per_degree']==5.0
+    # Pure azimuth swing at high elevation covers less sky:
+    # el 60, az 0 to 60 gives cos(separation) = 0.75 + 0.25
+    # times cos(60) = 0.875, separation about 28.96 degrees,
+    # not 60 and not the 30 degree flat shortcut. Rate 14.48
+    # degrees per minute over the 2 minute segment.
+    r=app.pass_angular_speed([at(0,60,0),at(2,60,60)])
+    assert r['angular_path_deg']==29.0
+    assert r['angular_average_rate_deg_per_min']==14.48
+    assert r['fastest_angular_seconds_per_degree']==4.14
+    # Wrap across north at el 30, az 350 to 10: cos(separation)
+    # = 0.25 + 0.75 cos(20) = about 0.95477, separation about
+    # 17.30 degrees, rate 8.65 degrees per minute.
+    r=app.pass_angular_speed([at(0,30,350),at(2,30,10)])
+    assert r['angular_path_deg']==17.3
+    assert r['angular_average_rate_deg_per_min']==8.65
+    # Opposite azimuths at el 45: cos(separation) = 0.5 - 0.5
+    # = 0, so the separation is exactly 90 degrees.
+    r=app.pass_angular_speed([at(0,45,0),at(2,45,180)])
+    assert r['angular_path_deg']==90.0
+    assert r['fastest_angular_rate_deg_per_min']==45.0
+    # Stationary sampled direction: zero path and rate, and no
+    # seconds per degree is invented for a zero rate.
+    r=app.pass_angular_speed([at(0,20,80),at(2,20,80)])
+    assert r['angular_path_deg']==0.0
+    assert r['fastest_angular_rate_deg_per_min']==0.0
+    assert r['fastest_angular_seconds_per_degree'] is None
+    # Symmetric climb and descent tie for fastest, earliest shown.
+    r=app.pass_angular_speed([at(0,16,90),at(2,40,90),at(4,16,90)])
+    assert r['fastest_angular_rate_deg_per_min']==12.0
+    assert r['fastest_angular_tie_count']==2
+    assert r['fastest_angular_segment_start']==at(0,0,0)[0].isoformat()
+    assert 'tie for fastest' in r['angular_speed_verdict']
+
+def test_pass_angular_speed_truncated_and_bad_input_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    samples=[at(0,20,80),at(2,40,60),at(4,20,45)]
+    # Truncated at a window edge: the unobserved part could add
+    # path or hold a faster segment, so no observed only path
+    # is claimed as the pass path.
+    r=app.pass_angular_speed(samples,complete=False)
+    assert r['angular_speed_available'] is False
+    assert r['angular_path_deg'] is None
+    assert 'truncated' in r['angular_speed_verdict']
+    # Missing, single sample, unreadable, out of pass, zenith,
+    # gapped and out of order input all return unavailable,
+    # never raise.
+    for bad in ([],None,'nope',[at(0,20,80)],
+                [at(0,20,math.nan),at(2,40,60)],
+                [at(0,math.inf,80),at(2,40,60)],
+                [at(0,20,True),at(2,40,60)],
+                [at(0,10,80),at(2,40,60)],
+                [at(0,95,80),at(2,40,60)],
+                [at(0,90,80),at(2,40,60)],
+                [at(0,20,80),at(6,40,60)],
+                [at(2,40,60),at(0,20,80)],
+                [(t0,20),at(2,40,60)]):
+        r=app.pass_angular_speed(bad)
+        assert r['angular_speed_available'] is False
+        assert r['angular_path_deg'] is None
+        assert r['fastest_angular_rate_deg_per_min'] is None
+        assert r['angular_speed_verdict'].startswith('unavailable, ')
+        assert 'lower bounds' in r['angular_speed_note']
+
+def test_track_passes_carry_angular_speed(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['angular_speed_available'] is True
+    # The sampled path cannot be shorter than the direct first
+    # to last separation (triangle inequality), and the fastest
+    # segment rate is at least the average rate.
+    assert p['angular_path_deg']>=p['angular_direct_separation_deg']-0.1
+    assert p['fastest_angular_rate_deg_per_min']>=(
+        p['angular_average_rate_deg_per_min']-0.01)
+    assert p['angular_speed_sample_count']>=2
+    assert 'sampled angular path' in p['angular_speed_verdict']
+    assert 'lower bounds' in p['angular_speed_note']
+    # Overhead for the whole synthetic window: truncated at both
+    # edges, so angular speed stays unavailable in the pass dict
+    # instead of claiming the observed part.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['angular_speed_available'] is False
+    assert p['angular_path_deg'] is None
+    assert 'truncated' in p['angular_speed_verdict']

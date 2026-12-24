@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 43
+VERSION = 44
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -4573,6 +4573,193 @@ def visible_ball_proximity(frames, min_visible_players=5,
     }
 
 
+def ball_track_audit(frames, jump_speed_mps=40.0,
+                     max_pair_gap_s=1.0):
+    """Audit the stored ball positions every ball stat trusts (v44).
+
+    Possession, ball side overload (v36), visible ball
+    proximity (v43), and detected passes all read the
+    stored ball position, but nothing reported how often
+    a usable ball position exists or whether consecutive
+    positions imply a plausible ball speed. Detection
+    quality covered players, camera, and calibration,
+    never the ball. This audit reports, over timed sampled
+    frames, how many carry a usable ball position (ball
+    coverage), how many have no ball or an unusable ball
+    position, the gaps between consecutive usable ball
+    samples, and the implied speed between consecutive
+    usable samples no more than 1 second apart: straight
+    line distance over time gap, an average between
+    samples and not peak ball speed. Pairs more than
+    1 second apart are counted as long gap pairs and get
+    no speed, because the ball can legitimately travel,
+    stop, and restart across a long loss. Pairs with a
+    nonpositive time step are counted and get no speed.
+    A pair is flagged only when its implied speed is
+    strictly above 40 metres per second (144 km/h):
+    exactly 40 is not flagged. The flag is a prompt to
+    check the replay, not proof of a wrong detection: a
+    hard shot or clearance, a calibration jump, a camera
+    shift, or a detection on a line marking or a white
+    boot can all produce one. The audit never deletes or
+    repairs a position, so every other ball stat still
+    includes flagged positions exactly as stored.
+
+    Coverage counts stored positions, not raw detections:
+    in the real pipeline a stored position can be a
+    smoothed detection or a brief coasted prediction
+    after the ball is lost, so full coverage does not
+    prove the ball was seen in every frame, and a low
+    implied speed does not prove the position is right,
+    because smoothing shrinks jumps. A missing ball can
+    mean occlusion, the ball off screen, or a position
+    mapped outside the pitch, not only detector failure.
+    Low coverage or a long gap means possession, pass,
+    overload, and proximity numbers rest on the frames
+    where a ball position survived, which can bias them
+    toward open play where the ball is easy to see.
+    Untimed frames are excluded and counted, and a ball
+    position with unusable coordinates is counted as bad,
+    never guessed. Consecutive sampled frames are not
+    independent observations, so fewer than 30 speed
+    pairs is flagged small sample. Synthetic tests only
+    so far; no real footage result is claimed for v44.
+    """
+    samples = []
+    timed_frames = 0
+    unusable_frames_excluded = 0
+    frames_no_ball = 0
+    frames_bad_ball = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        timed_frames += 1
+        ball = frame.get("ball")
+        if ball is None:
+            frames_no_ball += 1
+            continue
+        if not usable_point(ball):
+            frames_bad_ball += 1
+            continue
+        samples.append((float(frame["t"]),
+                        (float(ball[0]), float(ball[1]))))
+
+    gaps = []
+    speeds = []
+    pairs_excluded_long_gap = 0
+    pairs_excluded_nonpositive_dt = 0
+    for (t0, point0), (t1, point1) in zip(samples,
+                                          samples[1:]):
+        dt = t1 - t0
+        if dt <= 0:
+            pairs_excluded_nonpositive_dt += 1
+            continue
+        gaps.append(dt)
+        if dt > max_pair_gap_s:
+            pairs_excluded_long_gap += 1
+            continue
+        speeds.append(math.dist(point0, point1) / dt)
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    ball_frames = len(samples)
+    speed_pairs = len(speeds)
+    flagged = sum(1 for speed in speeds
+                  if speed > jump_speed_mps)
+    times = [t for t, _point in samples]
+    return {
+        "jump_speed_mps": jump_speed_mps,
+        "max_pair_gap_s": max_pair_gap_s,
+        "frames_total": len(frames or []),
+        "timed_frames": timed_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "ball_frames": ball_frames,
+        "frames_no_ball": frames_no_ball,
+        "frames_bad_ball": frames_bad_ball,
+        "ball_coverage_pct": (
+            rounded(100 * ball_frames / timed_frames)
+            if timed_frames else None),
+        "first_ball_t_s": (
+            rounded(min(times), 2) if times else None),
+        "last_ball_t_s": (
+            rounded(max(times), 2) if times else None),
+        "ball_span_s": (
+            rounded(max(times) - min(times), 2)
+            if times else None),
+        "gap_pairs": len(gaps),
+        "median_gap_s": rounded(median(gaps), 2),
+        "max_gap_s": (
+            rounded(max(gaps), 2) if gaps else None),
+        "gaps_over_max_pair_gap": pairs_excluded_long_gap,
+        "speed_pairs": speed_pairs,
+        "pairs_excluded_long_gap": pairs_excluded_long_gap,
+        "pairs_excluded_nonpositive_dt":
+            pairs_excluded_nonpositive_dt,
+        "median_implied_speed_mps": rounded(median(speeds)),
+        "mean_implied_speed_mps": (
+            rounded(sum(speeds) / speed_pairs)
+            if speed_pairs else None),
+        "max_implied_speed_mps": (
+            rounded(max(speeds)) if speed_pairs else None),
+        "flagged_jump_pairs": flagged,
+        "flagged_jump_share_pct": (
+            rounded(100 * flagged / speed_pairs)
+            if speed_pairs else None),
+        "small_sample": speed_pairs < 30,
+        "note": ("Ball track audit over timed sampled "
+                 "frames: share carrying a usable stored "
+                 "ball position, gaps between consecutive "
+                 "usable ball samples, and implied speed "
+                 "between samples no more than 1 second "
+                 "apart, flagged only strictly above 40 "
+                 "metres per second, exactly 40 is not "
+                 "flagged. Implied speed is a straight "
+                 "line average between samples, not peak "
+                 "ball speed, and a flag is a prompt to "
+                 "check the replay, not proof of a wrong "
+                 "detection: a hard shot, a calibration "
+                 "jump, a camera shift, or a detection on "
+                 "a line marking can all produce one. "
+                 "Coverage counts stored positions, which "
+                 "can include smoothed or briefly coasted "
+                 "positions, so full coverage does not "
+                 "prove the ball was seen every frame. "
+                 "The audit deletes nothing: other ball "
+                 "stats still include flagged positions. "
+                 "Low coverage means ball stats rest on "
+                 "frames where a ball position survived. "
+                 "Under 30 speed pairs is flagged small "
+                 "sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -5542,7 +5729,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "visible_pairwise_spacing":
                 visible_pairwise_spacing(frames_out),
             "visible_ball_proximity":
-                visible_ball_proximity(frames_out)}
+                visible_ball_proximity(frames_out),
+            "ball_track_audit": ball_track_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -6345,6 +6533,35 @@ def export():
                              proximity.get("frames_excluded_too_few_visible", ""),
                              proximity.get("invalid_position_excluded", ""),
                              proximity.get("unknown_team_excluded", "")])
+    audit = result.get("ball_track_audit") or {}
+    if audit:
+        writer.writerow([]); writer.writerow(["ball_track_audit", "frames_total", "timed_frames", "unusable_frames_excluded", "ball_frames", "frames_no_ball", "frames_bad_ball", "ball_coverage_pct", "first_ball_t_s", "last_ball_t_s", "ball_span_s", "gap_pairs", "median_gap_s", "max_gap_s", "gaps_over_max_pair_gap", "speed_pairs", "pairs_excluded_long_gap", "pairs_excluded_nonpositive_dt", "median_implied_speed_mps_est", "mean_implied_speed_mps_est", "max_implied_speed_mps_est", "flagged_jump_pairs", "flagged_jump_share_pct", "jump_speed_mps", "max_pair_gap_s", "small_sample"])
+        writer.writerow(["ball_track_audit",
+                         audit.get("frames_total", ""),
+                         audit.get("timed_frames", ""),
+                         audit.get("unusable_frames_excluded", ""),
+                         audit.get("ball_frames", ""),
+                         audit.get("frames_no_ball", ""),
+                         audit.get("frames_bad_ball", ""),
+                         audit.get("ball_coverage_pct", ""),
+                         audit.get("first_ball_t_s", ""),
+                         audit.get("last_ball_t_s", ""),
+                         audit.get("ball_span_s", ""),
+                         audit.get("gap_pairs", ""),
+                         audit.get("median_gap_s", ""),
+                         audit.get("max_gap_s", ""),
+                         audit.get("gaps_over_max_pair_gap", ""),
+                         audit.get("speed_pairs", ""),
+                         audit.get("pairs_excluded_long_gap", ""),
+                         audit.get("pairs_excluded_nonpositive_dt", ""),
+                         audit.get("median_implied_speed_mps", ""),
+                         audit.get("mean_implied_speed_mps", ""),
+                         audit.get("max_implied_speed_mps", ""),
+                         audit.get("flagged_jump_pairs", ""),
+                         audit.get("flagged_jump_share_pct", ""),
+                         audit.get("jump_speed_mps", ""),
+                         audit.get("max_pair_gap_s", ""),
+                         audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -6765,7 +6982,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -6787,6 +7004,7 @@ function hullAreaLine(team){const q=result.visible_hull_area&&result.visible_hul
 function coreSpreadLine(team){const q=result.visible_core_spread&&result.visible_core_spread.teams?result.visible_core_spread.teams[team]:null;if(!q||!q.frames_used||q.median_core_x_spread_m===null)return '';return '<br>Visible core spread: median middle half x spread '+q.median_core_x_spread_m+' m (median core x '+q.median_q1_x_m+' to '+q.median_q3_x_m+'), median middle half y spread '+q.median_core_y_spread_m+' m, '+q.stretched_core_share_pct+'% of frames core x spread at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates can move the quartiles either way so this is not a bound, core spread ignores the most extreme visible players and is not total depth, width, or shape quality)';}
 function pairwiseSpacingLine(team){const q=result.visible_pairwise_spacing&&result.visible_pairwise_spacing.teams?result.visible_pairwise_spacing.teams[team]:null;if(!q||!q.frames_used||q.median_mean_pair_distance_m===null)return '';return '<br>Visible pairwise spacing: median mean pair distance '+q.median_mean_pair_distance_m+' m over all visible teammate pairs (median pair '+q.median_median_pair_distance_m+' m), '+q.wide_share_pct+'% of frames mean pair distance at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, '+q.avg_pairs_per_frame+' pairs per frame, off screen teammates can move the mean either way so this is not a bound, mean pair distance is not shape quality, control, or territory)';}
 function ballProximityLine(team){const q=result.visible_ball_proximity&&result.visible_ball_proximity.teams?result.visible_ball_proximity.teams[team]:null;if(!q||!q.frames_used||q.median_nearest_ball_m===null)return '';return '<br>Visible ball proximity: median nearest visible player to the ball '+q.median_nearest_ball_m+' m, closest visible player in '+q.closest_share_pct+'% of frames (tied '+q.tied_share_pct+'%), '+q.close_share_pct+'% of frames nearest within 2 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen players make nearest distance an upper bound and can flip which team looks closest, nearest is not possession or control)';}
+function ballAuditLine(team){if(team!==0)return '';const q=result.ball_track_audit;if(!q||!q.timed_frames||q.ball_coverage_pct===null)return '';const speed=q.speed_pairs?(', median implied ball speed '+q.median_implied_speed_mps+' m/s, max '+q.max_implied_speed_mps+' m/s, '+q.flagged_jump_pairs+' of '+q.speed_pairs+' sample pairs flagged above 40 m/s'):(', no sample pairs close enough in time for an implied speed');const gap=q.max_gap_s===null?'':', longest gap between ball samples '+q.max_gap_s+' s';return '<br>Ball track audit (both teams): usable stored ball position in '+q.ball_coverage_pct+'% of '+q.timed_frames+' timed frames'+gap+speed+' (coverage counts stored positions, which can include smoothed or briefly coasted positions, a flag above 40 m/s is a prompt to check the replay not proof of a wrong detection, and other ball stats still include flagged positions)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

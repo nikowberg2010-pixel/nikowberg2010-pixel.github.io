@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-24 pass azimuth sweep rate'
+VERSION='2026-12-24 pass angular speed across the sky'
 REPEAT_TOLERANCE_DEG=1.0
 REPEAT_MAX_CYCLE_DAYS=30
 # ISS amateur voice downlink. Used as the reference frequency for every
@@ -2351,6 +2351,200 @@ def pass_azimuth_sweep(samples,complete=True):
             'azimuth_sweep_verdict':verdict,
             'azimuth_sweep_note':note}
 
+def pass_angular_speed(samples,complete=True):
+    """Apparent angular speed across the sky for one pass.
+
+    Elevation rate and azimuth sweep rate each describe one axis
+    of the motion, and neither is how fast the satellite actually
+    crosses the sky. Adding them overstates it, because an
+    azimuth swing at high elevation covers less sky than the
+    same swing near the horizon: lines of constant azimuth
+    converge at the zenith, just as lines of longitude converge
+    at the poles. The honest measure is the angular separation
+    between consecutive look directions, from the spherical law
+    of cosines, cos(separation) equals sin(el1) sin(el2) plus
+    cos(el1) cos(el2) cos(azimuth difference), using the
+    elevation and azimuth already recorded for each in pass
+    sample on the 2 minute grid, with no extra propagation.
+    Hand check: at a steady 60 degrees elevation an azimuth
+    swing from 0 to 60 degrees gives cos(separation) equals
+    0.75 plus 0.25 times 0.5 equals 0.875, a separation of
+    about 28.96 degrees, not 60, and not even the 30 degrees a
+    flat cos(elevation) times azimuth difference shortcut
+    gives. The total sampled angular path is the sum of the
+    segment separations, the average rate is that total over
+    the first to last sample minutes, the fastest sampled
+    segment is the largest separation over its minutes, and
+    the direct first to last separation is reported beside the
+    path so a pass that curves across the sky is not read as a
+    straight hop. Seconds per degree at the fastest segment is
+    the pace an observer actually feels.
+
+    Honest limits: each segment separation is the shortest arc
+    between two sampled directions, so by the triangle
+    inequality the summed path is a lower bound on the true
+    angular path, and each segment rate is a segment average,
+    so the fastest sampled segment is a lower bound on the
+    true peak angular speed where the motion is smooth. The
+    total covers the first to the last sample above 10
+    degrees, not the exact rise and set crossings. Unlike raw
+    azimuth rate, angular separation stays finite near the
+    zenith, but azimuth itself is undefined at exactly 90
+    degrees elevation, so a sample there reports unavailable
+    instead of trusting an arbitrary bearing. A pass truncated
+    at the edge of the sampled window has an unobserved part
+    that could add path or hold a faster segment, so it
+    reports unavailable instead of claiming the observed part.
+    Missing, unreadable, out of order or gapped samples,
+    samples outside the above threshold pass, and a single
+    sample pass with no segment to measure get the same
+    unavailable treatment. Bad input never raises.
+    """
+    note=('angular separation between the 2 minute sampled '
+          'look directions above 10 degrees, first to last '
+          'sample, with no extra propagation; the summed path '
+          'and the fastest segment rate are lower bounds on '
+          'the true angular path and peak angular speed, '
+          'azimuth swings cover less sky at high elevation, '
+          'and TLE age can shift the whole pass')
+    def unavailable(reason):
+        return {'angular_path_deg':None,
+                'angular_direct_separation_deg':None,
+                'angular_average_rate_deg_per_min':None,
+                'fastest_angular_rate_deg_per_min':None,
+                'fastest_angular_seconds_per_degree':None,
+                'fastest_angular_segment_start':None,
+                'fastest_angular_segment_end':None,
+                'fastest_angular_segment_start_elevation_deg':None,
+                'fastest_angular_segment_end_elevation_deg':None,
+                'fastest_angular_segment_start_azimuth_deg':None,
+                'fastest_angular_segment_end_azimuth_deg':None,
+                'fastest_angular_segment_separation_deg':None,
+                'fastest_angular_tie_count':None,
+                'angular_speed_duration_minutes':None,
+                'angular_speed_sample_count':None,
+                'angular_speed_available':False,
+                'angular_speed_verdict':'unavailable, '+reason,
+                'angular_speed_note':note}
+    if not complete:
+        return unavailable('the pass is truncated at the edge of '
+                           'the sampled window, so an unobserved '
+                           'part could add angular path or hold '
+                           'a faster segment and no angular '
+                           'speed is claimed')
+    if not isinstance(samples,(tuple,list)) or not samples:
+        return unavailable('the elevation and azimuth samples '
+                           'for this pass are missing, so no '
+                           'angular speed is claimed')
+    parsed=[]
+    for sample in samples:
+        if not isinstance(sample,(tuple,list)) or len(sample)!=3:
+            return unavailable('the elevation and azimuth '
+                               'samples for this pass could not '
+                               'be read, so no angular speed is '
+                               'claimed')
+        when,elevation_deg,azimuth=sample
+        if not isinstance(when,datetime) or any(
+                isinstance(v,bool) or not isinstance(v,(int,float))
+                or not math.isfinite(v)
+                for v in (elevation_deg,azimuth)):
+            return unavailable('the elevation and azimuth '
+                               'samples for this pass could not '
+                               'be read, so no angular speed is '
+                               'claimed')
+        if not 10<float(elevation_deg)<=90:
+            return unavailable('a sample for this pass is '
+                               'outside the above threshold pass, '
+                               'so no angular speed is claimed')
+        if float(elevation_deg)==90:
+            return unavailable('a sample sits at exactly 90 '
+                               'degrees elevation, where azimuth '
+                               'is undefined, so no angular '
+                               'speed is claimed')
+        parsed.append((when,float(elevation_deg),
+                       float(azimuth)%360))
+    if len(parsed)<2:
+        return unavailable('the pass has only one sample above '
+                           '10 degrees, so there is no segment '
+                           'to measure an angular speed from')
+    def separation(first,second):
+        el1,az1=math.radians(first[1]),math.radians(first[2])
+        el2,az2=math.radians(second[1]),math.radians(second[2])
+        cosine=(math.sin(el1)*math.sin(el2)
+                +math.cos(el1)*math.cos(el2)*math.cos(az2-az1))
+        return math.degrees(math.acos(max(-1,min(1,cosine))))
+    segments=[]
+    for first,second in zip(parsed,parsed[1:]):
+        step_minutes=(second[0]-first[0]).total_seconds()/60
+        if step_minutes<=0:
+            return unavailable('the samples for this pass are '
+                               'out of order, so no angular '
+                               'speed is claimed')
+        if step_minutes>3:
+            return unavailable('a gap over 3 minutes between '
+                               'samples means samples are '
+                               'missing, so the observed angular '
+                               'path is not claimed as the pass '
+                               'path')
+        arc=separation(first,second)
+        segments.append((first,second,arc,arc/step_minutes))
+    path=sum(segment[2] for segment in segments)
+    direct=separation(parsed[0],parsed[-1])
+    duration=(parsed[-1][0]-parsed[0][0]).total_seconds()/60
+    fastest_rate=max(segment[3] for segment in segments)
+    fastest=next(segment for segment in segments
+                 if segment[3]==fastest_rate)
+    ties=sum(1 for segment in segments
+             if segment[3]==fastest_rate)
+    def clock(when):
+        return when.strftime('%H:%M')
+    verdict=('sampled angular path '+str(round(path,1))+
+             ' degrees across the sky from the first to the '
+             'last sample above 10 degrees over '+
+             str(round(duration,1))+' minutes, average '+
+             str(round(path/duration,1))+' degrees per minute, '
+             'direct first to last separation '+
+             str(round(direct,1))+' degrees, fastest sampled '
+             'segment '+str(round(fastest_rate,1))+' degrees '
+             'per minute')
+    if fastest_rate>0:
+        verdict+=(' (one degree every '+
+                  str(round(60/fastest_rate,2))+' seconds)')
+    verdict+=(' between '+clock(fastest[0][0])+' and '+
+              clock(fastest[1][0])+' sample times')
+    if ties>1:
+        verdict+=(', earliest segment shown where '+str(ties)+
+                   ' sampled segments tie for fastest')
+    return {'angular_path_deg':round(path,1),
+            'angular_direct_separation_deg':round(direct,1),
+            'angular_average_rate_deg_per_min':round(
+                path/duration,2),
+            'fastest_angular_rate_deg_per_min':round(
+                fastest_rate,2),
+            'fastest_angular_seconds_per_degree':(
+                None if fastest_rate==0
+                else round(60/fastest_rate,2)),
+            'fastest_angular_segment_start':
+                fastest[0][0].isoformat(),
+            'fastest_angular_segment_end':
+                fastest[1][0].isoformat(),
+            'fastest_angular_segment_start_elevation_deg':round(
+                fastest[0][1],1),
+            'fastest_angular_segment_end_elevation_deg':round(
+                fastest[1][1],1),
+            'fastest_angular_segment_start_azimuth_deg':round(
+                fastest[0][2],1),
+            'fastest_angular_segment_end_azimuth_deg':round(
+                fastest[1][2],1),
+            'fastest_angular_segment_separation_deg':round(
+                fastest[2],1),
+            'fastest_angular_tie_count':ties,
+            'angular_speed_duration_minutes':round(duration,2),
+            'angular_speed_sample_count':len(parsed),
+            'angular_speed_available':True,
+            'angular_speed_verdict':verdict,
+            'angular_speed_note':note}
+
 def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
@@ -2531,12 +2725,19 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
         azimuth_sweep=pass_azimuth_sweep(
             p.get('azimuth_samples'),
             complete=(p['pre_sample'] is not None and end_is_crossing))
+        # Apparent angular speed across the sky from the same
+        # elevation and azimuth samples. Truncated at either
+        # window edge means an unobserved part could add path,
+        # so the summary reports unavailable there.
+        angular_speed=pass_angular_speed(
+            p.get('azimuth_samples'),
+            complete=(p['pre_sample'] is not None and end_is_crossing))
         start_dir=direction(p['start_pos'],obs_lat,obs_lon)
         peak_dir=direction(p['max_pos'],obs_lat,obs_lon)
         end_dir=direction(end_pos,obs_lat,obs_lon)
         return {'start':p['start'].isoformat(),'end':end_dt.isoformat(),
                 **timing,**durations,**closest,**mean_elevation,
-                **elevation_rates,**azimuth_sweep,
+                **elevation_rates,**azimuth_sweep,**angular_speed,
                 'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
                 'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
                 'peak_signal':signal_light_time(slant_range_km(p['max_pos'],obs_lat,obs_lon)),
@@ -2628,7 +2829,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
  ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''
