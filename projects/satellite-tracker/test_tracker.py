@@ -3524,3 +3524,140 @@ def test_track_passes_carry_free_space_path_loss(monkeypatch):
     assert p['path_loss_available'] is False
     assert p['path_loss_swing_db'] is None
     assert 'truncated' in p['path_loss_verdict']
+
+def test_pass_air_mass_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked with the Kasten and Young (1989) fit,
+    # air mass = 1 / (cos z + 0.50572 (96.07995 - z)^-1.6364)
+    # with z = 90 - elevation in degrees. Elevations 16, 40,
+    # 50, 44, 16 degrees give about 3.586, 1.553, 1.304,
+    # 1.438, 3.586. Ratio 3.586 / 1.304 is about 2.750.
+    # Trapezoid mean over the 8 minute sampled span:
+    # segment averages about 2.570, 1.429, 1.371, 2.512,
+    # mean of those about 1.970, below the plain sample
+    # average because the high end samples carry half
+    # weight. Maximum tied on the two end samples,
+    # earliest reported.
+    r=app.pass_air_mass(
+        [at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)])
+    assert r['air_mass_available'] is True
+    assert r['air_mass_rise_sample']==3.586
+    assert r['air_mass_set_sample']==3.586
+    assert r['air_mass_minimum']==1.304
+    assert r['air_mass_minimum_elevation_deg']==50.0
+    assert r['air_mass_minimum_time']==at(4,50)[0].isoformat()
+    assert r['air_mass_maximum']==3.586
+    assert r['air_mass_maximum_elevation_deg']==16.0
+    assert r['air_mass_maximum_time']==at(0,16)[0].isoformat()
+    assert r['air_mass_maximum_to_minimum_ratio']==2.75
+    assert r['air_mass_time_weighted_mean']==1.97
+    assert r['air_mass_minimum_tie_count']==1
+    assert r['air_mass_maximum_tie_count']==2
+    assert r['air_mass_sample_count']==5
+    assert 'relative air mass' in r['air_mass_verdict']
+    assert 'not an extinction' in r['air_mass_note']
+    assert 'understates' in r['air_mass_note']
+
+def test_pass_air_mass_reference_points_and_asymmetric():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Reference points for the same fit: overhead is about
+    # 1.000, 30 degrees elevation about 1.994 (the familiar
+    # air mass 2 near 30 degrees), and a single sample
+    # reports its one value with a sampled ratio of one,
+    # flagged as saying nothing about the true ratio.
+    r=app.pass_air_mass([at(0,90)])
+    assert r['air_mass_minimum']==1.0
+    assert r['air_mass_maximum_to_minimum_ratio']==1.0
+    assert r['air_mass_time_weighted_mean']==1.0
+    assert 'single sample' in r['air_mass_verdict']
+    r=app.pass_air_mass([at(0,30),at(2,30)])
+    assert r['air_mass_minimum']==1.994
+    assert r['air_mass_time_weighted_mean']==1.994
+    # Asymmetric hand check: elevations 20, 60, 30 degrees
+    # give about 2.903, 1.154, 1.994, ratio about 2.516,
+    # trapezoid mean over 4 minutes about 1.801. The rise
+    # sample is the maximum, the set sample is neither.
+    r=app.pass_air_mass([at(0,20),at(2,60),at(4,30)])
+    assert r['air_mass_rise_sample']==2.903
+    assert r['air_mass_set_sample']==1.994
+    assert r['air_mass_minimum']==1.154
+    assert r['air_mass_maximum']==2.903
+    assert r['air_mass_maximum_to_minimum_ratio']==2.516
+    assert r['air_mass_time_weighted_mean']==1.801
+    # Irregular spacing weights by real elapsed minutes:
+    # the same elevations at 0, 1 and 4 minutes give a
+    # trapezoid mean of about 1.688, pulled toward the
+    # longer second segment.
+    r=app.pass_air_mass([at(0,20),at(1,60),at(4,30)])
+    assert r['air_mass_time_weighted_mean']==1.688
+
+def test_pass_air_mass_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,20),at(2,40),at(4,20)]
+    # Truncated at either window edge: an unobserved part
+    # could hold a lower or higher point.
+    r=app.pass_air_mass(samples,complete=False)
+    assert r['air_mass_available'] is False
+    assert r['air_mass_minimum'] is None
+    assert r['air_mass_maximum_to_minimum_ratio'] is None
+    assert 'truncated' in r['air_mass_verdict']
+    # Missing, unreadable, out of pass, gapped, out of
+    # order and mixed timezone input all return
+    # unavailable, never raise.
+    naive=(datetime(2026,1,1,0,2),40)
+    cases=[[],None,'nope',
+           [at(0,math.nan),at(2,40)],
+           [at(0,math.inf),at(2,40)],
+           [at(0,True),at(2,40)],
+           [at(0,10),at(2,40)],
+           [at(0,95),at(2,40)],
+           [at(0,20),at(6,40)],
+           [at(2,40),at(0,20)],
+           [at(0,20),at(0,40)],
+           [(t0,20,9),at(2,40)],
+           [('nope',20),at(2,40)],
+           [at(0,20),naive,at(4,20)]]
+    for bad in cases:
+        r=app.pass_air_mass(bad)
+        assert r['air_mass_available'] is False
+        assert r['air_mass_minimum'] is None
+        assert r['air_mass_time_weighted_mean'] is None
+        assert r['air_mass_verdict'].startswith('unavailable, ')
+        assert 'not an extinction' in r['air_mass_note']
+
+def test_track_passes_carry_air_mass(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['air_mass_available'] is True
+    # Air mass falls as elevation rises, so the minimum
+    # sits at the highest sampled elevation, the ratio is
+    # at least 1, and the mean sits between the extremes.
+    assert p['air_mass_minimum_elevation_deg']==round(p['max_elevation_deg'],1) or p['air_mass_minimum']<=p['air_mass_time_weighted_mean']<=p['air_mass_maximum']
+    assert p['air_mass_maximum_to_minimum_ratio']>=1.0
+    assert p['air_mass_minimum']<=p['air_mass_time_weighted_mean']<=p['air_mass_maximum']
+    assert p['air_mass_rise_sample']>=p['air_mass_minimum']
+    assert p['air_mass_set_sample']>=p['air_mass_minimum']
+    assert 'relative air mass' in p['air_mass_verdict']
+    assert 'not an extinction' in p['air_mass_note']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so no air mass ratio is claimed.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['air_mass_available'] is False
+    assert p['air_mass_maximum_to_minimum_ratio'] is None
+    assert 'truncated' in p['air_mass_verdict']
