@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 41
+VERSION = 42
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -4152,6 +4152,196 @@ def visible_core_spread(frames, min_visible_players=5,
     }
 
 
+
+def visible_pairwise_spacing(frames, min_visible_players=5,
+                             wide_spacing_m=20.0):
+    """Visible all pairs teammate spacing per team (v42).
+
+    Teammate support (v34) reports each visible player
+    distance to the single nearest visible teammate, and
+    compactness (v30) reports mean distance from the
+    centroid, but neither says how far apart the visible
+    teammates are from each other across every pair. For
+    each sampled frame and team with at least five visible
+    tracked players, this measures the Euclidean distance
+    for every unordered pair of visible teammates (10 pairs
+    for five players, 55 pairs for eleven), then takes the
+    mean and the median of those pair distances for the
+    frame. Per team it reports frames used, average
+    visible players, average pairs per frame, median,
+    mean, smallest, and largest frame mean pair distance,
+    median and mean frame median pair distance, and the
+    share of used frames whose frame mean pair distance
+    is 20 metres or more. The 20 metre cut is a defined
+    line for comparison, not a coaching standard, and the
+    boundary is inclusive: exactly 20 counts as wide,
+    only values below 20 do not. The frame median sits
+    beside the frame mean because a few very long pairs,
+    for example a deep goalkeeper to a high striker, pull
+    the mean up while most pairs stay close.
+
+    Only visible tracked players count, and that limit is
+    not one way. An off screen teammate near the middle
+    would add short pairs and lower the mean, while an
+    off screen teammate far away would add long pairs and
+    raise it, so the visible mean pair distance is not a
+    lower or upper bound on the whole team value, and
+    camera crop that hides the far side of the team
+    shifts it toward the visible play. More visible
+    players also changes which pairs exist, which is why
+    average visible players and average pairs per frame
+    sit beside every number. Mean pair distance is not
+    shape quality, control, or territory: two tight
+    clusters far apart can give the same mean as one even
+    spread, and opponents between teammates are not
+    counted here. Frames are excluded per team when that
+    team has fewer than five visible players, because
+    pairs from two or three players are not a team
+    spacing; the other team still counts in that frame.
+    Consecutive sampled frames are not independent
+    observations, so fewer than 30 used frames is flagged
+    small sample. Untimed frames, players with unusable
+    positions, and players with unknown team are excluded
+    and counted, never guessed. Synthetic tests only so
+    far; no real footage result is claimed for v42.
+    """
+    rows = {0: [], 1: []}
+    too_few = {0: 0, 1: 0}
+    unusable_frames_excluded = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not (isinstance(pos, (list, tuple))
+                    and len(pos) >= 2
+                    and usable_number(pos[0])
+                    and usable_number(pos[1])):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(
+                (float(pos[0]), float(pos[1])))
+        for team in (0, 1):
+            points = by_team[team]
+            if len(points) < min_visible_players:
+                too_few[team] += 1
+                continue
+            pair_distances = [
+                math.dist(points[i], points[j])
+                for i in range(len(points))
+                for j in range(i + 1, len(points))]
+            rows[team].append({
+                "t": float(frame["t"]),
+                "visible": len(points),
+                "pairs": len(pair_distances),
+                "mean_pair": (sum(pair_distances)
+                              / len(pair_distances)),
+                "median_pair": median(pair_distances),
+            })
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    def finish(team):
+        team_rows = rows[team]
+        count = len(team_rows)
+        mean_pairs = [r["mean_pair"] for r in team_rows]
+        median_pairs = [r["median_pair"] for r in team_rows]
+        wide = sum(
+            1 for value in mean_pairs
+            if value >= wide_spacing_m)
+        return {
+            "team": team,
+            "frames_used": count,
+            "frames_excluded_too_few_visible": too_few[team],
+            "avg_visible_players": (
+                rounded(sum(r["visible"]
+                            for r in team_rows) / count)
+                if count else None),
+            "avg_pairs_per_frame": (
+                rounded(sum(r["pairs"]
+                            for r in team_rows) / count)
+                if count else None),
+            "median_mean_pair_distance_m": rounded(
+                median(mean_pairs)),
+            "mean_mean_pair_distance_m": (
+                rounded(sum(mean_pairs) / count)
+                if count else None),
+            "min_mean_pair_distance_m": (
+                rounded(min(mean_pairs)) if count else None),
+            "max_mean_pair_distance_m": (
+                rounded(max(mean_pairs)) if count else None),
+            "median_median_pair_distance_m": rounded(
+                median(median_pairs)),
+            "mean_median_pair_distance_m": (
+                rounded(sum(median_pairs) / count)
+                if count else None),
+            "wide_frames": wide,
+            "wide_share_pct": (
+                round(100 * wide / count, 1)
+                if count else None),
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "wide_spacing_m": wide_spacing_m,
+        "frames_total": len(frames or []),
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "teams": [finish(0), finish(1)],
+        "note": ("Visible pairwise spacing is the mean "
+                 "distance over every unordered pair of "
+                 "visible tracked teammates in each "
+                 "frame, with the median pair distance "
+                 "beside it. Visible players only: an "
+                 "off screen teammate can move the mean "
+                 "either way, so this is not a bound and "
+                 "camera crop shifts it toward the "
+                 "visible play. Mean pair distance is "
+                 "not shape quality, control, or "
+                 "territory, and two tight clusters far "
+                 "apart can match one even spread. "
+                 "Exactly 20 metres counts as wide, "
+                 "only below 20 does not. Frames are "
+                 "excluded per team when that team has "
+                 "fewer than five visible players. "
+                 "Under 30 used frames is flagged small "
+                 "sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -5117,7 +5307,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "visible_hull_area":
                 visible_hull_area(frames_out),
             "visible_core_spread":
-                visible_core_spread(frames_out)}
+                visible_core_spread(frames_out),
+            "visible_pairwise_spacing":
+                visible_pairwise_spacing(frames_out)}
 
 
 def demo_result() -> dict:
@@ -5867,6 +6059,30 @@ def export():
                              core_spread.get("unusable_frames_excluded", ""),
                              core_spread.get("invalid_position_excluded", ""),
                              core_spread.get("unknown_team_excluded", "")])
+    pairwise = result.get("visible_pairwise_spacing") or {}
+    if pairwise:
+        writer.writerow([]); writer.writerow(["visible_pairwise_spacing", "team", "frames_used", "frames_excluded_too_few_visible", "avg_visible_players", "avg_pairs_per_frame", "median_mean_pair_distance_m_est", "mean_mean_pair_distance_m_est", "min_mean_pair_distance_m_est", "max_mean_pair_distance_m_est", "median_median_pair_distance_m_est", "mean_median_pair_distance_m_est", "wide_frames_at_least_20m", "wide_share_pct", "wide_spacing_m", "min_visible_players", "small_sample", "frames_total", "unusable_frames_excluded", "invalid_position_excluded", "unknown_team_excluded"])
+        for q in pairwise.get("teams", []):
+            writer.writerow(["visible_pairwise_spacing", q.get("team", ""),
+                             q.get("frames_used", ""),
+                             q.get("frames_excluded_too_few_visible", ""),
+                             q.get("avg_visible_players", ""),
+                             q.get("avg_pairs_per_frame", ""),
+                             q.get("median_mean_pair_distance_m", ""),
+                             q.get("mean_mean_pair_distance_m", ""),
+                             q.get("min_mean_pair_distance_m", ""),
+                             q.get("max_mean_pair_distance_m", ""),
+                             q.get("median_median_pair_distance_m", ""),
+                             q.get("mean_median_pair_distance_m", ""),
+                             q.get("wide_frames", ""),
+                             q.get("wide_share_pct", ""),
+                             pairwise.get("wide_spacing_m", ""),
+                             pairwise.get("min_visible_players", ""),
+                             q.get("small_sample", ""),
+                             pairwise.get("frames_total", ""),
+                             pairwise.get("unusable_frames_excluded", ""),
+                             pairwise.get("invalid_position_excluded", ""),
+                             pairwise.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -6287,7 +6503,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -6307,6 +6523,7 @@ function lineGapLine(team){const q=result.visible_line_gap&&result.visible_line_
 function centroidSeparationLine(team){if(team!==0)return '';const q=result.visible_centroid_separation;if(!q||!q.frames_used||q.median_separation_m===null)return '';return '<br>Visible centroid separation (both teams): median '+q.median_separation_m+' m between visible team centroids, x split median '+q.median_x_separation_m+' m, y split median '+q.median_y_separation_m+' m, '+q.close_share_pct+'% of frames under 10 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players_team0+' vs '+q.avg_visible_players_team1+' visible, camera crop biases both centroids toward the ball and play, separation is not shape quality or pressing)';}
 function hullAreaLine(team){const q=result.visible_hull_area&&result.visible_hull_area.teams?result.visible_hull_area.teams[team]:null;if(!q||!q.frames_used||q.median_hull_area_m2===null)return '';return '<br>Visible hull area: median '+q.median_hull_area_m2+' sq m enclosed by outermost visible players, '+q.compact_share_pct+'% of frames under 500 sq m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates can only grow the hull so area is a lower bound, hull area is not shape quality, control, or territory)';}
 function coreSpreadLine(team){const q=result.visible_core_spread&&result.visible_core_spread.teams?result.visible_core_spread.teams[team]:null;if(!q||!q.frames_used||q.median_core_x_spread_m===null)return '';return '<br>Visible core spread: median middle half x spread '+q.median_core_x_spread_m+' m (median core x '+q.median_q1_x_m+' to '+q.median_q3_x_m+'), median middle half y spread '+q.median_core_y_spread_m+' m, '+q.stretched_core_share_pct+'% of frames core x spread at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates can move the quartiles either way so this is not a bound, core spread ignores the most extreme visible players and is not total depth, width, or shape quality)';}
+function pairwiseSpacingLine(team){const q=result.visible_pairwise_spacing&&result.visible_pairwise_spacing.teams?result.visible_pairwise_spacing.teams[team]:null;if(!q||!q.frames_used||q.median_mean_pair_distance_m===null)return '';return '<br>Visible pairwise spacing: median mean pair distance '+q.median_mean_pair_distance_m+' m over all visible teammate pairs (median pair '+q.median_median_pair_distance_m+' m), '+q.wide_share_pct+'% of frames mean pair distance at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, '+q.avg_pairs_per_frame+' pairs per frame, off screen teammates can move the mean either way so this is not a bound, mean pair distance is not shape quality, control, or territory)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

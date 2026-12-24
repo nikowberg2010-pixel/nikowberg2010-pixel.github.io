@@ -2052,3 +2052,147 @@ def test_track_passes_carry_mean_elevation(monkeypatch):
     assert p['mean_elevation_available'] is False
     assert p['mean_elevation_above_10_deg'] is None
     assert 'truncated' in p['mean_elevation_verdict']
+
+def test_pass_elevation_rates_hand_checked_segments():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked on the same synthetic pass as the durations
+    # and mean tests. Segment slopes in degrees per minute over
+    # each 2 minute segment: plus 6 (4 to 16), plus 12 (16 to
+    # 40), plus 5 (40 to 50), minus 3 (50 to 44), minus 14 (44
+    # to 16), minus 6 (16 to 4). Steepest climb is 12.0 on the
+    # 0 to 2 minute segment, steepest descent is 14.0 on the 6
+    # to 8 minute segment, fastest sampled change 14.0, which
+    # is one degree every 60/14 = 4.29 seconds. The 10 degree
+    # crossings sit at minus 1 and plus 9 minutes and the peak
+    # sample is 50 degrees at 4 minutes, so the average climb
+    # and average descent are both (50 minus 10) over 5 minutes,
+    # exactly 8.0 degrees per minute, even though the steepest
+    # segments are not symmetric.
+    r=app.pass_elevation_rates(
+        at(-2,4),[at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)],at(10,4))
+    assert r['elevation_rates_available'] is True
+    assert r['steepest_climb_deg_per_min']==12.0
+    assert r['steepest_climb_segment_start']==at(0,0)[0].isoformat()
+    assert r['steepest_climb_segment_end']==at(2,0)[0].isoformat()
+    assert r['steepest_climb_tie_count']==1
+    assert r['steepest_descent_deg_per_min']==14.0
+    assert r['steepest_descent_segment_start']==at(6,0)[0].isoformat()
+    assert r['steepest_descent_segment_end']==at(8,0)[0].isoformat()
+    assert r['steepest_descent_tie_count']==1
+    assert r['average_climb_deg_per_min']==8.0
+    assert r['average_descent_deg_per_min']==8.0
+    assert r['fastest_sampled_change_deg_per_min']==14.0
+    assert r['fastest_sampled_seconds_per_degree']==4.29
+    assert r['elevation_rate_threshold_deg']==10
+    assert r['elevation_rate_sample_count']==5
+    assert 'steepest sampled climb 12.0 degrees per minute' in r['elevation_rate_verdict']
+    assert 'one degree every 4.29 seconds' in r['elevation_rate_verdict']
+    assert 'lower bound on the true peak elevation rate' in r['elevation_rate_note']
+    assert 'TLE age can shift the whole pass' in r['elevation_rate_note']
+
+def test_pass_elevation_rates_low_single_and_tie():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked low pass peaking at 25 degrees. Slopes: plus
+    # 7.5 (0 to 15), plus 5 (15 to 25), minus 5 (25 to 15),
+    # minus 5 (15 to 5). Steepest climb 7.5, steepest descent
+    # 5.0 with the two falling segments tied, earliest shown.
+    # Rise crossing at minus 0.667 minutes, peak 25 at 2
+    # minutes, average climb 15 over 2.667 = 5.625 exactly,
+    # reported 5.62. Set crossing
+    # at 5 minutes, average descent 15 over 3 = 5.0. Fastest
+    # 7.5 degrees per minute is one degree every 8.0 seconds.
+    r=app.pass_elevation_rates(
+        at(-2,0),[at(0,15),at(2,25),at(4,15)],at(6,5))
+    assert r['steepest_climb_deg_per_min']==7.5
+    assert r['steepest_descent_deg_per_min']==5.0
+    assert r['steepest_descent_tie_count']==2
+    assert r['steepest_descent_segment_start']==at(2,0)[0].isoformat()
+    assert r['average_climb_deg_per_min']==5.62
+    assert r['average_descent_deg_per_min']==5.0
+    assert r['fastest_sampled_seconds_per_degree']==8.0
+    assert 'tie for steepest' in r['elevation_rate_verdict']
+    # Single sample pass: 4 to 16 to 4 gives plus 6 and minus 6
+    # degree per minute segments, crossings 1 minute either
+    # side of the peak sample, so both average rates are 6.0.
+    r=app.pass_elevation_rates(at(-2,4),[at(0,16)],at(2,4))
+    assert r['steepest_climb_deg_per_min']==6.0
+    assert r['steepest_descent_deg_per_min']==6.0
+    assert r['average_climb_deg_per_min']==6.0
+    assert r['average_descent_deg_per_min']==6.0
+    assert r['fastest_sampled_seconds_per_degree']==10.0
+    assert r['elevation_rate_sample_count']==1
+
+def test_pass_elevation_rates_truncated_and_bad_input_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,15),at(2,25),at(4,15)]
+    # Truncated at either window edge: an unobserved part could
+    # hold a steeper segment, so no observed only slope is
+    # claimed as the pass rate.
+    for pre,end in ((None,at(6,5)),(at(-2,0),None),(None,None)):
+        r=app.pass_elevation_rates(pre,samples,end)
+        assert r['elevation_rates_available'] is False
+        assert r['steepest_climb_deg_per_min'] is None
+        assert r['steepest_descent_deg_per_min'] is None
+        assert 'truncated' in r['elevation_rate_verdict']
+    # Missing, unreadable, gapped, out of order, out of pass and
+    # unbracketed input all return unavailable, never raise.
+    for pre,bad,end in ((at(-2,0),[],at(6,5)),
+                        (at(-2,0),None,at(6,5)),
+                        (at(-2,0),'nope',at(6,5)),
+                        (at(-2,0),[at(0,math.nan)],at(6,5)),
+                        (at(-2,0),[at(0,True)],at(6,5)),
+                        (at(-2,0),[at(0,10)],at(6,5)),
+                        (at(-2,0),[at(0,95)],at(6,5)),
+                        (at(-2,0),[at(0,15),at(6,15)],at(8,5)),
+                        (at(-2,0),[at(2,25),at(0,15)],at(6,5)),
+                        (at(-2,15),samples,at(6,5)),
+                        (at(-2,0),samples,at(6,15)),
+                        ((t0,),samples,at(6,5))):
+        r=app.pass_elevation_rates(pre,bad,end)
+        assert r['elevation_rates_available'] is False
+        assert r['fastest_sampled_change_deg_per_min'] is None
+        assert r['average_climb_deg_per_min'] is None
+        assert r['elevation_rate_verdict'].startswith('unavailable, ')
+        assert 'lower bound' in r['elevation_rate_note']
+
+def test_track_passes_carry_elevation_rates(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['elevation_rates_available'] is True
+    # Both directions exist in a bracketed pass, the fastest
+    # sampled change is the larger of the two steepest segment
+    # magnitudes, and the seconds per degree pace matches it.
+    assert p['steepest_climb_deg_per_min']>0
+    assert p['steepest_descent_deg_per_min']>0
+    assert p['fastest_sampled_change_deg_per_min']==max(
+        p['steepest_climb_deg_per_min'],
+        p['steepest_descent_deg_per_min'])
+    assert abs(p['fastest_sampled_seconds_per_degree']
+               -60/p['fastest_sampled_change_deg_per_min'])<0.02
+    assert p['average_climb_deg_per_min']>0
+    assert p['average_descent_deg_per_min']>0
+    assert 'steepest sampled climb' in p['elevation_rate_verdict']
+    assert 'lower bound' in p['elevation_rate_note']
+    # Overhead for the whole synthetic window: truncated at both
+    # edges, so elevation rates stay unavailable in the pass
+    # dict instead of claiming the observed slopes.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['elevation_rates_available'] is False
+    assert p['steepest_climb_deg_per_min'] is None
+    assert 'truncated' in p['elevation_rate_verdict']
