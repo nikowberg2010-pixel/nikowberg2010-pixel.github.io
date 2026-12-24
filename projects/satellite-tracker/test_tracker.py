@@ -1077,3 +1077,99 @@ def test_track_carries_ground_track_longitude_shift(monkeypatch):
     assert current['total_ground_track_shift_deg_per_orbit'] is None
     assert current['earth_rotation_shift_deg_per_orbit'] is None
     assert 'unavailable' in current['ground_track_shift_verdict']
+
+def test_sun_synchronous_inclination_sample_iss_tle():
+    import app
+    # Synthetic check on the sample ISS TLE: inclination 51.64
+    # degrees, eccentricity 0.0006703, mean motion 15.49560532 rev
+    # per day, semi major axis about 6796.1 km. The J2 coefficient
+    # 1.5 J2 (Re over p) squared times mean motion is about 7.9789
+    # degrees per day, so the actual nodal rate is minus that times
+    # cos(51.64 degrees), about minus 4.9517 degrees per day, nowhere
+    # near the sun synchronous target of plus 0.985647 degrees per
+    # day. Solving minus target over coefficient for the cosine gives
+    # a required inclination near 97.10 degrees at this altitude,
+    # about 45.46 degrees more retrograde than the station flies.
+    r=app.sun_synchronous_inclination_estimate(app.SAMPLE_TLE[1])
+    assert r['actual_inclination_deg']==51.64
+    assert r['required_sun_sync_inclination_deg']==97.1
+    assert r['sun_sync_inclination_difference_deg']==-45.46
+    assert r['sun_sync_actual_nodal_rate_deg_per_day']==-4.9517
+    assert r['sun_sync_required_nodal_rate_deg_per_day']==0.985647
+    assert r['is_near_sun_synchronous'] is False
+    assert 'not sun synchronous' in r['sun_sync_verdict']
+
+def test_sun_synchronous_inclination_700km_impossible_and_bad_tle():
+    import app, math, pytest
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f}   0.0000   0.0000 {mm:11.8f}    10"
+    # Circular orbit near 700 km altitude: semi major axis about
+    # 7078.137 km means mean motion about 14.57888518 rev per day by
+    # Kepler third law. Known sun synchronous design point there is
+    # inclination about 98.2 degrees, so a line at exactly 98.2
+    # degrees should come back near sun synchronous, with required
+    # inclination inside 97.5 to 98.8 degrees.
+    r=app.sun_synchronous_inclination_estimate(line2(98.2,0,14.57888518))
+    assert r['actual_inclination_deg']==98.2
+    assert 97.5<=r['required_sun_sync_inclination_deg']<=98.8
+    assert r['required_sun_sync_inclination_deg']==98.19
+    assert r['sun_sync_inclination_difference_deg']==0.01
+    assert r['sun_sync_actual_nodal_rate_deg_per_day']==0.9871
+    assert r['is_near_sun_synchronous'] is True
+    assert 'near sun synchronous' in r['sun_sync_verdict']
+    # Independent plug back check, computed here from the formula
+    # rather than through the app: feeding the required inclination
+    # into minus 1.5 J2 (Re over p) squared n cos(i) must return the
+    # sun synchronous rate, 360 over 365.2422 degrees per day.
+    mu=398600.4418; j2=1.08262668e-3; re=6378.137
+    n_rad_s=14.57888518*2*math.pi/86400
+    semi_major_km=(mu/n_rad_s**2)**(1/3)
+    assert abs(semi_major_km-re-700)<1
+    rate=math.degrees(-1.5*j2*(re/semi_major_km)**2*n_rad_s
+                      *math.cos(math.radians(
+                          r['required_sun_sync_inclination_deg'])))*86400
+    assert abs(rate-360/365.2422)<0.001
+    # GPS altitude style line, mean motion 2.005 rev per day: the J2
+    # coefficient is only about 0.0676 degrees per day, far below
+    # the 0.985647 target, so the solved cosine is about minus 14.6,
+    # outside minus 1 to 1, and no inclination can be sun
+    # synchronous there. Geostationary altitude is weaker still.
+    gps=app.sun_synchronous_inclination_estimate(line2(55,0,2.005))
+    assert gps['required_sun_sync_inclination_deg'] is None
+    assert gps['sun_sync_inclination_difference_deg'] is None
+    assert gps['is_near_sun_synchronous'] is False
+    assert 'impossible at this altitude' in gps['sun_sync_verdict']
+    geo=app.sun_synchronous_inclination_estimate(line2(0,0,1.00273791))
+    assert geo['required_sun_sync_inclination_deg'] is None
+    assert 'impossible at this altitude' in geo['sun_sync_verdict']
+    # Unreadable TLE raises the same way sibling estimates do, so
+    # track() can report unavailable instead of a fake inclination.
+    with pytest.raises(ValueError):
+        app.sun_synchronous_inclination_estimate('not a tle')
+    with pytest.raises(ValueError):
+        app.sun_synchronous_inclination_estimate(line2(51.6,0,0))
+
+def test_track_carries_sun_synchronous_inclination(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    expected=app.sun_synchronous_inclination_estimate(app.SAMPLE_TLE[1])
+    assert current['actual_inclination_deg']==expected['actual_inclination_deg']==51.64
+    assert current['required_sun_sync_inclination_deg']==97.1
+    assert current['sun_sync_inclination_difference_deg']==-45.46
+    assert current['sun_sync_actual_nodal_rate_deg_per_day']==-4.9517
+    assert current['sun_sync_required_nodal_rate_deg_per_day']==0.985647
+    assert current['is_near_sun_synchronous'] is False
+    assert 'not sun synchronous' in current['sun_sync_verdict']
+    # The older nodal regression fields stay in place beside it.
+    assert current['nodal_regression_deg_per_day']==-4.95
+    # Unreadable TLE fields report unavailable with null values, the
+    # same honesty pattern as the sibling estimates in track().
+    def unreadable(line2): raise ValueError('unreadable')
+    monkeypatch.setattr(app,'sun_synchronous_inclination_estimate',unreadable)
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['actual_inclination_deg'] is None
+    assert current['required_sun_sync_inclination_deg'] is None
+    assert current['sun_sync_actual_nodal_rate_deg_per_day'] is None
+    assert 'unavailable' in current['sun_sync_verdict']
