@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-24 pass elevation durations'
+VERSION='2026-12-24 pass mean elevation'
 REPEAT_TOLERANCE_DEG=1.0
 REPEAT_MAX_CYCLE_DAYS=30
 # ISS amateur voice downlink. Used as the reference frequency for every
@@ -1808,6 +1808,152 @@ def pass_closest_approach(samples,peak_time,complete=True):
             'closest_approach_verdict':verdict,
             'closest_approach_note':note}
 
+def pass_mean_elevation(pre_sample,samples,end_sample,threshold_deg=10):
+    """Time weighted mean elevation while a pass is above threshold.
+
+    Peak elevation says how high a pass gets and the threshold
+    durations say how long it stays above fixed heights, but
+    neither says how high it sits on average during the usable
+    part. A pass that spikes briefly to 50 degrees and one that
+    cruises near 40 degrees can share a duration while looking
+    very different. This integrates elevation over time, in
+    degree minutes, over exactly the part of the pass above the
+    threshold and divides by the minutes above it, using the
+    sampled elevation series already collected for the pass on
+    the same 2 minute grid as the timing refinement, with no
+    extra propagation. Between samples elevation is treated as a
+    straight line, so each segment contributes a trapezoid, and
+    the rise and set segments are clipped at the interpolated
+    threshold crossing. It is a time weighted mean, not a plain
+    average of the sample values, which would overweight the
+    samples near the edges relative to the time they represent.
+
+    Honest limits: sampled grid interpolation is an estimate, not
+    exact. Elevation does not really change in a straight line
+    between samples, so a brief spike between two samples would
+    be missed and the mean would read low, and TLE age error,
+    reported separately, can shift the whole pass in time. A pass
+    truncated at the edge of the sampled window has an unobserved
+    part that could raise or lower the true mean, so it reports
+    unavailable instead of averaging only the observed part and
+    calling that the pass mean. Missing, unreadable, out of
+    order or gapped samples, samples outside the above threshold
+    pass, and brackets that do not sit at or below the threshold
+    get the same unavailable treatment. Bad input never raises.
+    """
+    note=('time weighted mean of elevation while above '
+          +str(threshold_deg)+' degrees, integrated with straight '
+          'line interpolation between the 2 minute samples and '
+          'clipped at the interpolated crossings, with no extra '
+          'propagation; sampled grid interpolation is an estimate, '
+          'not exact, a brief spike between samples would be '
+          'missed, and TLE age can shift the whole pass')
+    def unavailable(reason):
+        return {'mean_elevation_above_10_deg':None,
+                'mean_excess_above_10_deg':None,
+                'peak_minus_mean_elevation_deg':None,
+                'mean_elevation_duration_minutes':None,
+                'mean_elevation_threshold_deg':threshold_deg,
+                'mean_elevation_sample_count':None,
+                'mean_elevation_available':False,
+                'mean_elevation_verdict':'unavailable, '+reason,
+                'mean_elevation_note':note}
+    def parse(sample):
+        if not isinstance(sample,(tuple,list)) or len(sample)!=2:
+            return None
+        when,elevation_deg=sample
+        if not isinstance(when,datetime):
+            return None
+        if isinstance(elevation_deg,bool) or not isinstance(
+                elevation_deg,(int,float)) or not math.isfinite(
+                elevation_deg):
+            return None
+        return (when,float(elevation_deg))
+    if isinstance(threshold_deg,bool) or not isinstance(
+            threshold_deg,(int,float)) or not math.isfinite(
+            threshold_deg) or not 0<=threshold_deg<90:
+        return unavailable('the elevation threshold could not be '
+                           'read, so no mean elevation is claimed')
+    if not isinstance(samples,(tuple,list)) or not samples:
+        return unavailable('the elevation samples for this pass are '
+                           'missing, so no mean elevation is claimed')
+    parsed=[parse(sample) for sample in samples]
+    if any(sample is None for sample in parsed):
+        return unavailable('the elevation samples for this pass could '
+                           'not be read, so no mean elevation is claimed')
+    if any(not threshold_deg<sample[1]<=90 for sample in parsed):
+        return unavailable('an elevation sample for this pass is '
+                           'outside the above threshold pass, so no '
+                           'mean elevation is claimed')
+    if pre_sample is None or end_sample is None:
+        return unavailable('the pass is truncated at the edge of the '
+                           'sampled window, so an unobserved part '
+                           'could raise or lower the true mean and '
+                           'no mean elevation is claimed')
+    pre=parse(pre_sample); end=parse(end_sample)
+    if pre is None or end is None:
+        return unavailable('the bracketing elevation samples for this '
+                           'pass could not be read, so no mean '
+                           'elevation is claimed')
+    if pre[1]>threshold_deg or end[1]>threshold_deg:
+        return unavailable('the pass has no sampled bracket at or '
+                           'below the threshold on both sides, so it '
+                           'is truncated or unbracketed and no mean '
+                           'elevation is claimed')
+    sequence=[pre]+parsed+[end]
+    integral_deg_minutes=0.0; duration_minutes=0.0
+    for (t0,el0),(t1,el1) in zip(sequence,sequence[1:]):
+        step_minutes=(t1-t0).total_seconds()/60
+        if step_minutes<=0:
+            return unavailable('the elevation samples for this pass '
+                               'are out of order, so no mean '
+                               'elevation is claimed')
+        if step_minutes>3:
+            return unavailable('a gap over 3 minutes between samples '
+                               'means samples are missing, so '
+                               'interpolating across it would invent '
+                               'the pass shape')
+        # Clip the straight line segment to the part at or above
+        # the threshold, then add its trapezoid area. A segment
+        # entirely below the threshold cannot occur here because
+        # every in pass sample is above it and only the two
+        # bracket segments touch it, but the clip stays general.
+        if el0<threshold_deg and el1<threshold_deg:
+            continue
+        if el0>=threshold_deg and el1>=threshold_deg:
+            start_el,end_el,span=el0,el1,step_minutes
+        elif el0<threshold_deg<=el1:
+            fraction=(threshold_deg-el0)/(el1-el0)
+            start_el,end_el=threshold_deg,el1
+            span=step_minutes*(1-fraction)
+        else:
+            fraction=(el0-threshold_deg)/(el0-el1)
+            start_el,end_el=el0,threshold_deg
+            span=step_minutes*fraction
+        integral_deg_minutes+=span*(start_el+end_el)/2
+        duration_minutes+=span
+    if duration_minutes<=0:
+        return unavailable('the pass spends no sampled time above '
+                           'the threshold, so no mean elevation is '
+                           'claimed')
+    mean_deg=integral_deg_minutes/duration_minutes
+    peak_deg=max(sample[1] for sample in parsed)
+    verdict=('mean elevation while above '+str(threshold_deg)+
+             ' degrees is '+str(round(mean_deg,1))+' degrees, '+
+             str(round(mean_deg-threshold_deg,1))+
+             ' degrees above the threshold on average over '+
+             str(round(duration_minutes,2))+' minutes, against a '+
+             'sampled peak of '+str(round(peak_deg,1))+' degrees')
+    return {'mean_elevation_above_10_deg':round(mean_deg,2),
+            'mean_excess_above_10_deg':round(mean_deg-threshold_deg,2),
+            'peak_minus_mean_elevation_deg':round(peak_deg-mean_deg,2),
+            'mean_elevation_duration_minutes':round(duration_minutes,2),
+            'mean_elevation_threshold_deg':threshold_deg,
+            'mean_elevation_sample_count':len(parsed),
+            'mean_elevation_available':True,
+            'mean_elevation_verdict':verdict,
+            'mean_elevation_note':note}
+
 def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
@@ -1971,11 +2117,16 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
         closest=pass_closest_approach(
             p.get('range_samples'),p['max_time'],
             complete=(p['pre_sample'] is not None and end_is_crossing))
+        # Time weighted mean elevation above 10 degrees from the
+        # same sampled series. A truncated pass reports it
+        # unavailable, never an average of only the observed part.
+        mean_elevation=pass_mean_elevation(
+            p['pre_sample'],p['samples'],end_sample)
         start_dir=direction(p['start_pos'],obs_lat,obs_lon)
         peak_dir=direction(p['max_pos'],obs_lat,obs_lon)
         end_dir=direction(end_pos,obs_lat,obs_lon)
         return {'start':p['start'].isoformat(),'end':end_dt.isoformat(),
-                **timing,**durations,**closest,
+                **timing,**durations,**closest,**mean_elevation,
                 'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
                 'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
                 'peak_signal':signal_light_time(slant_range_km(p['max_pos'],obs_lat,obs_lon)),
@@ -2063,7 +2214,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
  ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

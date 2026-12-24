@@ -1932,3 +1932,123 @@ def test_track_passes_carry_closest_approach(monkeypatch):
     assert p['closest_approach_available'] is False
     assert p['sampled_closest_range_km'] is None
     assert 'truncated' in p['closest_approach_verdict']
+
+def test_pass_mean_elevation_hand_checked_time_weighted():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked on the same synthetic pass as the durations
+    # test. Above 10 degrees from minus 1 to 9 minutes, so 10.0
+    # minutes. Trapezoid areas in degree minutes, rise and set
+    # segments clipped at the 10 degree crossings: 13 (10 to 16
+    # over 1 minute) plus 56 plus 90 plus 94 plus 60 plus 13
+    # (16 to 10 over 1 minute) equals 326, and 326 over 10.0 is
+    # a mean of exactly 32.6 degrees. That is not the plain
+    # sample average, (16+40+50+44+16)/5 = 33.2, because the
+    # mean is weighted by time and includes the clipped edges.
+    r=app.pass_mean_elevation(
+        at(-2,4),[at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)],at(10,4))
+    assert r['mean_elevation_available'] is True
+    assert r['mean_elevation_above_10_deg']==32.6
+    assert r['mean_excess_above_10_deg']==22.6
+    assert r['peak_minus_mean_elevation_deg']==17.4
+    assert r['mean_elevation_duration_minutes']==10.0
+    assert r['mean_elevation_threshold_deg']==10
+    assert r['mean_elevation_sample_count']==5
+    assert 'mean elevation while above 10 degrees is 32.6 degrees' in r['mean_elevation_verdict']
+    assert 'time weighted mean' in r['mean_elevation_note']
+    assert 'not exact' in r['mean_elevation_note']
+    assert 'TLE age can shift the whole pass' in r['mean_elevation_note']
+
+def test_pass_mean_elevation_low_and_single_sample():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked low pass peaking at 25 degrees. Above 10 from
+    # minus 0.667 to 5.0 minutes, 5.667 minutes. Areas: clipped
+    # rise 12.5 average over 0.667 minutes is 8.333, then 40,
+    # then 40, then clipped set 12.5 over 1 minute, total
+    # 100.833 degree minutes. 100.833 over 5.667 is 17.794,
+    # reported 17.79, excess 7.79, peak minus mean 7.21.
+    r=app.pass_mean_elevation(
+        at(-2,0),[at(0,15),at(2,25),at(4,15)],at(6,5))
+    assert r['mean_elevation_above_10_deg']==17.79
+    assert r['mean_excess_above_10_deg']==7.79
+    assert r['peak_minus_mean_elevation_deg']==7.21
+    assert r['mean_elevation_duration_minutes']==5.67
+    # Single sample pass: 4 to 16 to 4 crosses 10 halfway on
+    # both sides, 2.0 minutes above, two trapezoids averaging
+    # 13 degrees, so the mean is exactly 13.0.
+    r=app.pass_mean_elevation(at(-2,4),[at(0,16)],at(2,4))
+    assert r['mean_elevation_above_10_deg']==13.0
+    assert r['mean_elevation_duration_minutes']==2.0
+    assert r['mean_elevation_sample_count']==1
+    # The mean always sits between the threshold and the peak.
+    assert 10<r['mean_elevation_above_10_deg']<16
+
+def test_pass_mean_elevation_truncated_and_bad_input_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,15),at(2,25),at(4,15)]
+    # Truncated at either window edge: the unobserved part could
+    # raise or lower the true mean, so no observed only average
+    # is claimed as the pass mean.
+    for pre,end in ((None,at(6,5)),(at(-2,0),None),(None,None)):
+        r=app.pass_mean_elevation(pre,samples,end)
+        assert r['mean_elevation_available'] is False
+        assert r['mean_elevation_above_10_deg'] is None
+        assert r['mean_excess_above_10_deg'] is None
+        assert 'truncated' in r['mean_elevation_verdict']
+    # Missing, unreadable, gapped, out of order, out of pass and
+    # unbracketed input all return unavailable, never raise.
+    for pre,bad,end in ((at(-2,0),[],at(6,5)),
+                        (at(-2,0),None,at(6,5)),
+                        (at(-2,0),'nope',at(6,5)),
+                        (at(-2,0),[at(0,math.nan)],at(6,5)),
+                        (at(-2,0),[at(0,True)],at(6,5)),
+                        (at(-2,0),[at(0,10)],at(6,5)),
+                        (at(-2,0),[at(0,95)],at(6,5)),
+                        (at(-2,0),[at(0,15),at(6,15)],at(8,5)),
+                        (at(-2,0),[at(2,25),at(0,15)],at(6,5)),
+                        (at(-2,15),samples,at(6,5)),
+                        (at(-2,0),samples,at(6,15)),
+                        ((t0,),samples,at(6,5))):
+        r=app.pass_mean_elevation(pre,bad,end)
+        assert r['mean_elevation_available'] is False
+        assert r['mean_elevation_above_10_deg'] is None
+        assert r['peak_minus_mean_elevation_deg'] is None
+        assert r['mean_elevation_verdict'].startswith('unavailable, ')
+        assert 'time weighted mean' in r['mean_elevation_note']
+
+def test_track_passes_carry_mean_elevation(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['mean_elevation_available'] is True
+    # The mean sits above the 10 degree threshold and at or
+    # below the sampled peak, and its duration basis is the
+    # same above 10 minutes the durations report.
+    assert 10<p['mean_elevation_above_10_deg']<=p['max_elevation_deg']
+    assert p['mean_excess_above_10_deg']>0
+    assert p['peak_minus_mean_elevation_deg']>=0
+    assert abs(p['mean_elevation_duration_minutes']
+               -p['minutes_above_10_deg'])<0.011
+    assert 'mean elevation while above 10 degrees is' in p['mean_elevation_verdict']
+    assert 'not exact' in p['mean_elevation_note']
+    # Overhead for the whole synthetic window: truncated at both
+    # edges, so mean elevation stays unavailable in the pass
+    # dict instead of averaging only the observed part.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['mean_elevation_available'] is False
+    assert p['mean_elevation_above_10_deg'] is None
+    assert 'truncated' in p['mean_elevation_verdict']
