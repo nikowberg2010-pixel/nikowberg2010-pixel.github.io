@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 28
+    assert result["version"] == 29
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 28
+    assert demo["version"] == 29
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,14 +644,14 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 28
+    assert demo["version"] == 29
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
 
 
 def test_pass_completion_by_third_synthetic():
     from app import pass_completion_by_third, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, start_x, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [start_x, 34]},
@@ -728,14 +728,14 @@ def test_pass_completion_by_third_edges():
     assert all(t["completion_pct"] is None for t in empty["thirds"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 28
+    assert demo["version"] == 29
     assert "pass_completion_by_third" in demo
     assert demo["pass_completion_by_third"]["attempted"] >= 0
 
 
 def test_pass_completion_by_channel_synthetic():
     from app import pass_completion_by_channel, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, start_y, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, start_y]},
@@ -818,14 +818,14 @@ def test_pass_completion_by_channel_edges():
     assert all(c["completion_pct"] is None for c in empty["channels"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 28
+    assert demo["version"] == 29
     assert "pass_completion_by_channel" in demo
     assert demo["pass_completion_by_channel"]["attempted"] >= 0
 
 
 def test_pass_completion_by_phase_synthetic():
     from app import pass_completion_by_phase, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team, "t_start": t}
     events = []
@@ -910,14 +910,14 @@ def test_pass_completion_by_phase_edges():
     assert all(p["completion_pct"] is None for p in empty["phases"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 28
+    assert demo["version"] == 29
     assert "pass_completion_by_phase" in demo
     assert demo["pass_completion_by_phase"]["attempted"] >= 0
 
 
 def test_pass_streaks_synthetic():
     from app import pass_streaks, VERSION
-    assert VERSION == 28
+    assert VERSION == 29
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "t_start": t, "t_end": t + 0.5,
@@ -1006,6 +1006,106 @@ def test_pass_streaks_edges():
     assert only_cut["streak_count"] == 0
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 28
+    assert demo["version"] == 29
     assert "pass_streaks" in demo
     assert demo["pass_streaks"]["completed"] >= 0
+
+
+def test_pass_speed_distribution_synthetic():
+    from app import pass_speed_distribution, VERSION
+    assert VERSION == 29
+    def ev(team, speed, outcome="completed"):
+        # A 20 m straight line pass taking 20 / speed seconds,
+        # so the estimated average speed is exactly speed m/s.
+        return {"outcome": outcome, "from_team": team,
+                "t_start": 0.0, "t_end": 20.0 / speed,
+                "path": [{"ball": [40, 34]}, {"ball": [60, 34]}]}
+    events = []
+    # Team 0 zips it: median 11.0 m/s, 60.0 percent fast plus.
+    # Team 1 rolls it: median 6.0 m/s, 20.0 percent fast plus.
+    # Same pass count, very different ball speed.
+    events += [ev(0, s) for s in (2, 4, 6, 8, 10, 12, 14, 16, 20, 25)]
+    events += [ev(1, s) for s in (3, 3, 4, 4, 6, 6, 8, 9, 11, 13)]
+    events += [ev(0, 30, "unknown"), ev(1, 30, "intercepted"),
+               {"outcome": "completed", "from_team": 0, "path": []},
+               {"outcome": "completed", "from_team": 1,
+                "t_start": 5.0, "t_end": 5.0,
+                "path": [{"ball": [40, 34]}, {"ball": [60, 34]}]}]
+    out = pass_speed_distribution(events)
+    # Unknown, intercepted, and unusable passes are excluded
+    # and counted, never guessed into a bucket, so the two
+    # 30 m/s non completed passes do not become the fastest.
+    assert out["unknown_excluded"] == 1
+    assert out["intercepted_excluded"] == 1
+    assert out["unusable_excluded"] == 2
+    assert out["completed_with_speed"] == 20
+    assert out["median_speed_mps"] == 8.0
+    assert out["mean_speed_mps"] == 9.2
+    assert out["fastest_mps"] == 25.0
+    assert out["fast_plus_count"] == 8
+    assert out["fast_plus_share_pct"] == 40.0
+    assert [b["count"] for b in out["buckets"]] == [6, 6, 5, 3]
+    assert [b["share_pct"] for b in out["buckets"]] == [
+        30.0, 30.0, 25.0, 15.0]
+    assert out["small_sample"] is False
+    # Buckets under five passes say so.
+    assert out["buckets"][3]["small_sample"] is True
+    assert out["buckets"][0]["small_sample"] is False
+    team0, team1 = out["teams"]
+    assert team0["completed_with_speed"] == 10
+    assert team0["median_speed_mps"] == 11.0
+    assert team0["mean_speed_mps"] == 11.7
+    assert team0["fastest_mps"] == 25.0
+    assert team0["fast_plus_share_pct"] == 60.0
+    assert [b["count"] for b in team0["buckets"]] == [2, 2, 3, 3]
+    assert team1["completed_with_speed"] == 10
+    assert team1["median_speed_mps"] == 6.0
+    assert team1["mean_speed_mps"] == 6.7
+    assert team1["fastest_mps"] == 13.0
+    assert team1["fast_plus_share_pct"] == 20.0
+    assert [b["count"] for b in team1["buckets"]] == [4, 4, 2, 0]
+    assert "not peak ball speed" in out["note"]
+    assert "small sample" in out["note"]
+
+
+def test_pass_speed_distribution_edges():
+    from app import pass_speed_distribution, demo_result
+    def ev(team, speed, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "t_start": 0.0, "t_end": 20.0 / speed,
+                "path": [{"ball": [40, 34]}, {"ball": [60, 34]}]}
+    # Bucket edges: exactly 5 m/s starts medium, exactly 10
+    # starts fast, exactly 15 starts very fast. Unknown team
+    # counts overall only. Zero movement, negative duration,
+    # and nan timing are unusable, not zero speed passes.
+    out = pass_speed_distribution([
+        ev(0, 5), ev(0, 10), ev(0, 15), ev(None, 4),
+        {"outcome": "completed", "from_team": 0,
+         "t_start": 0.0, "t_end": 1.0,
+         "path": [{"ball": [50, 34]}, {"ball": [50, 34]}]},
+        {"outcome": "completed", "from_team": 0,
+         "t_start": 2.0, "t_end": 1.0,
+         "path": [{"ball": [40, 34]}, {"ball": [60, 34]}]},
+        {"outcome": "completed", "from_team": 0,
+         "t_start": float("nan"), "t_end": 1.0,
+         "path": [{"ball": [40, 34]}, {"ball": [60, 34]}]},
+    ])
+    assert out["completed_with_speed"] == 4
+    assert out["unusable_excluded"] == 3
+    assert [b["count"] for b in out["buckets"]] == [1, 1, 1, 1]
+    assert out["teams"][0]["completed_with_speed"] == 3
+    assert out["teams"][0]["small_sample"] is True
+    assert out["teams"][1]["completed_with_speed"] == 0
+    # No completed passes invents no speed.
+    empty = pass_speed_distribution([])
+    assert empty["completed_with_speed"] == 0
+    assert empty["median_speed_mps"] is None
+    assert empty["mean_speed_mps"] is None
+    assert empty["fastest_mps"] is None
+    assert empty["fast_plus_share_pct"] is None
+    assert all(b["share_pct"] is None for b in empty["buckets"])
+    # The demo result carries the new stat end to end.
+    demo = demo_result()
+    assert demo["version"] == 29
+    assert "pass_speed_distribution" in demo
+    assert demo["pass_speed_distribution"]["completed_with_speed"] >= 0

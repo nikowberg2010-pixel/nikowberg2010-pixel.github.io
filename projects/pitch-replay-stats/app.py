@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 28
+VERSION = 29
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1709,6 +1709,139 @@ def pass_streaks(events):
     return result
 
 
+def pass_speed_distribution(events):
+    """How fast completed passes travel, in speed buckets (v29).
+
+    Pass length (v18) says how far completed passes go and
+    pass tempo (v21) says how often they start, but neither
+    says how quickly the ball itself moves. A side can play
+    the same lengths as another while rolling the ball slowly
+    or zipping it, and the receiver gets a very different
+    amount of time either way. Completed passes are bucketed
+    by estimated average ball speed, slow under 5 m/s, medium
+    5 to under 10 m/s, fast 10 to under 15 m/s, and very fast
+    15 m/s or more, with count, share, median, mean and
+    fastest speed, and the fast plus share at 10 m/s or more,
+    overall and per team. Speed is the straight line length
+    from release to reception, the same length pass_metrics
+    reports, divided by the detected release to reception
+    time. It is an average over the pass, not peak ball
+    speed, and not the distance the ball actually rolled or
+    flew. Release and reception times come from sampled
+    detection, so a short pass timed a fraction of a second
+    off can land a bucket away, and the fastest single pass
+    is the least reliable number here. Only completed passes
+    count, so an intercepted ball travelling quickly does not
+    inflate a team speed line. Unknown outcome and
+    intercepted passes are excluded and counted separately,
+    and completed passes without usable ball positions, a
+    positive duration, or any ball movement are excluded and
+    counted as unusable, never guessed. Buckets with fewer
+    than five passes are flagged small sample, because one
+    pass in three is not a 33 percent truth.
+    """
+    bucket_defs = [("slow", "slow under 5 m/s", 0.0, 5.0),
+                   ("medium", "medium 5 to under 10 m/s", 5.0, 10.0),
+                   ("fast", "fast 10 to under 15 m/s", 10.0, 15.0),
+                   ("very_fast", "very fast 15 m/s or more",
+                    15.0, None)]
+    speeds = []
+    team_speeds = {0: [], 1: []}
+    unknown_excluded = 0
+    intercepted_excluded = 0
+    unusable_excluded = 0
+    for ev in events or []:
+        if ev.get("outcome") != "completed":
+            if ev.get("outcome") == "unknown":
+                unknown_excluded += 1
+            elif ev.get("outcome") == "intercepted":
+                intercepted_excluded += 1
+            continue
+        balls = [q["ball"] for q in ev.get("path", []) if q.get("ball")]
+        t_start, t_end = ev.get("t_start"), ev.get("t_end")
+        if len(balls) < 2 or not all(
+                isinstance(q, (list, tuple)) and len(q) >= 2
+                and isinstance(q[0], (int, float))
+                and isinstance(q[1], (int, float))
+                and math.isfinite(q[0]) and math.isfinite(q[1])
+                for q in (balls[0], balls[-1])) or not (
+                isinstance(t_start, (int, float))
+                and isinstance(t_end, (int, float))
+                and math.isfinite(t_start) and math.isfinite(t_end)
+                and t_end > t_start):
+            unusable_excluded += 1
+            continue
+        length = math.dist(balls[0], balls[-1])
+        if length <= 0:
+            unusable_excluded += 1
+            continue
+        speed = length / (t_end - t_start)
+        speeds.append(speed)
+        if ev.get("from_team") in team_speeds:
+            team_speeds[ev["from_team"]].append(speed)
+
+    def pct(part, whole):
+        return round(100 * part / whole, 1) if whole else None
+
+    def finish(rows, team=None):
+        ordered = sorted(rows)
+        count = len(ordered)
+        if count:
+            middle = count // 2
+            median = (ordered[middle] if count % 2
+                      else (ordered[middle - 1]
+                            + ordered[middle]) / 2)
+        else:
+            median = None
+        fast_plus = sum(1 for q in rows if q >= 10.0)
+        row = {}
+        if team is not None:
+            row["team"] = team
+        row.update({
+            "completed_with_speed": count,
+            "median_speed_mps": (round(median, 1)
+                                 if median is not None else None),
+            "mean_speed_mps": (round(sum(rows) / count, 1)
+                               if count else None),
+            "fastest_mps": (round(max(rows), 1) if count else None),
+            "fast_plus_count": fast_plus,
+            "fast_plus_share_pct": pct(fast_plus, count),
+            "small_sample": count < 5,
+        })
+        buckets = []
+        for name, label, lo, hi in bucket_defs:
+            bucket_count = sum(1 for q in rows
+                               if q >= lo
+                               and (hi is None or q < hi))
+            buckets.append({
+                "bucket": name, "label": label,
+                "min_mps": lo, "max_mps": hi,
+                "count": bucket_count,
+                "share_pct": pct(bucket_count, count),
+                "small_sample": bucket_count < 5})
+            row[name + "_count"] = bucket_count
+            row[name + "_share_pct"] = pct(bucket_count, count)
+        row["buckets"] = buckets
+        return row
+
+    result = finish(speeds)
+    result["unknown_excluded"] = unknown_excluded
+    result["intercepted_excluded"] = intercepted_excluded
+    result["unusable_excluded"] = unusable_excluded
+    result["teams"] = [finish(team_speeds[t], team=t) for t in (0, 1)]
+    result["note"] = ("Speed is estimated average ball speed, the "
+                      "straight line length from release to "
+                      "reception divided by the detected release "
+                      "to reception time. It is not peak ball "
+                      "speed, and sampled detection timing makes "
+                      "short passes especially noisy. Only "
+                      "completed passes count. Unknown outcome, "
+                      "intercepted, and unusable passes are "
+                      "excluded and counted, not guessed. Buckets "
+                      "under five passes are flagged small sample.")
+    return result
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -2653,7 +2786,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                 pass_completion_by_phase(
                     passes["events"],
                     clip_duration_s=(info or {}).get("duration")),
-            "pass_streaks": pass_streaks(passes["events"])}
+            "pass_streaks": pass_streaks(passes["events"]),
+            "pass_speed_distribution":
+                pass_speed_distribution(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -3087,6 +3222,27 @@ def export():
                                  streaks.get("unknown_excluded", ""),
                                  streaks.get("untimed_excluded", ""),
                                  streaks.get("unknown_team_excluded", "")])
+    speeds = result.get("pass_speed_distribution") or {}
+    if speeds:
+        writer.writerow([]); writer.writerow(["pass_speed_distribution", "team", "bucket", "min_mps", "max_mps", "count", "share_pct", "small_sample", "completed_with_speed", "median_speed_mps", "mean_speed_mps", "fastest_mps", "fast_plus_count", "fast_plus_share_pct", "unknown_excluded", "intercepted_excluded", "unusable_excluded"])
+        for q in [dict(speeds, team="overall")] + list(speeds.get("teams", [])):
+            for brow in q.get("buckets", []):
+                writer.writerow(["pass_speed_distribution", q.get("team", ""),
+                                 brow.get("bucket", ""),
+                                 brow.get("min_mps", ""),
+                                 brow.get("max_mps", ""),
+                                 brow.get("count", ""),
+                                 brow.get("share_pct", ""),
+                                 brow.get("small_sample", ""),
+                                 q.get("completed_with_speed", ""),
+                                 q.get("median_speed_mps", ""),
+                                 q.get("mean_speed_mps", ""),
+                                 q.get("fastest_mps", ""),
+                                 q.get("fast_plus_count", ""),
+                                 q.get("fast_plus_share_pct", ""),
+                                 speeds.get("unknown_excluded", ""),
+                                 speeds.get("intercepted_excluded", ""),
+                                 speeds.get("unusable_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -3507,7 +3663,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -3515,6 +3671,7 @@ function thirdLine(team){const q=result.pass_completion_by_third&&result.pass_co
 function channelLine(team){const q=result.pass_completion_by_channel&&result.pass_completion_by_channel.teams?result.pass_completion_by_channel.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low y wide',q.low_y_wide_attempted,q.low_y_wide_completion_pct),part('central',q.central_attempted,q.central_completion_pct),part('high y wide',q.high_y_wide_attempted,q.high_y_wide_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting channel: '+bits.join(', '):'';}
 function phaseLine(team){const q=result.pass_completion_by_phase&&result.pass_completion_by_phase.teams?result.pass_completion_by_phase.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('first third',q.first_attempted,q.first_completion_pct),part('middle third',q.middle_attempted,q.middle_completion_pct),part('final third',q.final_attempted,q.final_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by clip phase: '+bits.join(', '):'';}
 function streakLine(team){const q=result.pass_streaks&&result.pass_streaks.teams?result.pass_streaks.teams[team]:null;if(!q||!q.streak_count)return '';return '<br>Pass streaks: longest '+q.longest_streak+' completed in a row, average '+q.avg_streak_length+' over '+q.streak_count+' streaks, '+q.five_plus_share_of_completed_pct+'% of completed passes in streaks of 5 plus';}
+function speedLine(team){const q=result.pass_speed_distribution&&result.pass_speed_distribution.teams?result.pass_speed_distribution.teams[team]:null;if(!q||!q.completed_with_speed)return '';return '<br>Pass speed: median '+q.median_speed_mps+' m/s estimated average ball speed, '+q.fast_plus_share_pct+'% fast plus at 10 m/s or more over '+q.completed_with_speed+' completed passes';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

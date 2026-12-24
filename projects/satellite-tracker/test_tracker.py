@@ -793,3 +793,71 @@ def test_track_carries_apsidal_precession(monkeypatch):
     assert current['apsidal_precession_deg_per_day']==3.69
     assert current['perigee_drift_direction']=='advancing'
     assert current['perigee_full_rotation_days']==97.5
+
+def test_drag_decay_sample_iss_tle():
+    import app
+    # Reference check: the sample ISS TLE prints the mean motion
+    # derivative divided by 2 as 0.00016717 rev per day squared, so
+    # mean motion rises by 0.00033434 rev per day each day. Kepler
+    # third law, da/dt equals minus two thirds a over n times dn/dt
+    # with a about 6796 km and n 15.4956 rev per day, gives about
+    # 97.8 m of altitude lost per day. That matches the roughly
+    # 100 m per day the ISS is reported to lose near solar maximum,
+    # about 2 to 3 km per month, which is why it needs reboosts.
+    r=app.drag_decay_estimate(*app.SAMPLE_TLE)
+    assert r['mean_motion_increase_rev_per_day_per_day']==0.00033434
+    assert r['altitude_loss_m_per_day']==97.8
+    assert r['altitude_loss_km_per_month']==2.98
+    assert r['period_shortening_s_per_day']==0.1203
+    assert r['assumed_scale_height_km']==55
+    # Exponential atmosphere timescale, scale height over decay rate:
+    # 55 km over about 0.098 km per day is roughly 1.54 years, the
+    # right order for an unreboosted ISS near solar maximum. It is a
+    # timescale, not a reentry date, and the verdict says years.
+    assert r['rough_lifetime_years']==1.54
+    assert 'without reboost' in r['drag_decay_verdict']
+
+def test_drag_decay_altitude_bands_and_no_signal():
+    import app, pytest
+    # Synthetic lines carrying only the columns read here.
+    def line1(ndot_half):
+        return f"1 00000U 98067A   24001.50000000 {ndot_half:10.8f}  00000-0  10270-3 0  9000"
+    def line2(mm):
+        return f"2 00000  51.6400   0.0000 0006703   0.0000   0.0000 {mm:11.8f}    10"
+    # Weather satellite altitude near 850 km with a tiny derivative:
+    # under a metre a day lost and a centuries scale lifetime, so
+    # drag is not what ends that orbit.
+    high=app.drag_decay_estimate(line1(0.000001),line2(14.12))
+    assert high['altitude_loss_m_per_day']==0.7
+    assert high['assumed_scale_height_km']==80
+    assert high['rough_lifetime_years']==320.79
+    assert 'centuries' in high['drag_decay_verdict']
+    # Low near 300 km with a large derivative: over half a km a day
+    # lost and a months scale lifetime. Lower always decays faster
+    # for a comparable derivative, the runaway at the end of life.
+    low=app.drag_decay_estimate(line1(0.001),line2(15.9))
+    assert low['altitude_loss_m_per_day']==560.2
+    assert low['rough_lifetime_years']==0.22
+    assert 'months' in low['drag_decay_verdict']
+    assert low['altitude_loss_m_per_day']>high['altitude_loss_m_per_day']
+    # Zero or negative derivative is readable but carries no drag
+    # signal, so it reports unavailable fields, never a fake lifetime.
+    for ndot_half in (0.0,-0.00001):
+        none=app.drag_decay_estimate(line1(ndot_half),line2(15.49560532))
+        assert none['altitude_loss_m_per_day'] is None
+        assert none['rough_lifetime_years'] is None
+        assert 'unavailable' in none['drag_decay_verdict']
+    with pytest.raises(ValueError):
+        app.drag_decay_estimate('not a tle','also not')
+    with pytest.raises(ValueError):
+        app.drag_decay_estimate(line1(0.0001),line2(0))
+
+def test_track_carries_drag_decay(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    expected=app.drag_decay_estimate(*app.SAMPLE_TLE)
+    assert current['altitude_loss_m_per_day']==expected['altitude_loss_m_per_day']==97.8
+    assert current['rough_lifetime_years']==1.54
+    assert current['drag_decay_verdict']
