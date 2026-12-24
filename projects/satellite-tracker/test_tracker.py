@@ -2674,3 +2674,186 @@ def test_track_passes_carry_culmination_symmetry(monkeypatch):
     assert p['symmetry_available'] is False
     assert p['symmetry_rise_minutes'] is None
     assert 'truncated' in p['symmetry_verdict']
+
+def test_pass_range_rate_profile_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    # Ranges 1800, 1200, 900, 1100, 1700 km on the 2 minute
+    # grid: interval rates -600/120, -300/120, +200/120 and
+    # +600/120, that is -5.0, -2.5, +1.67 and +5.0 km/s.
+    # Mean absolute rate 14.17/4 is about 3.54 km/s, the sign
+    # flips once at the 900 km closest sample at 4 minutes,
+    # and the total range change is 1700 minus 1800, -100 km.
+    r=app.pass_range_rate_profile(
+        [at(0,16,1800),at(2,40,1200),at(4,50,900),
+         at(6,40,1100),at(8,16,1700)])
+    assert r['range_rate_available'] is True
+    assert r['range_rate_min_km_s']==-5.0
+    assert r['range_rate_min_interval_start']==at(0,0,0)[0].isoformat()
+    assert r['range_rate_min_interval_end']==at(2,0,0)[0].isoformat()
+    assert r['range_rate_min_tie_count']==1
+    assert r['range_rate_max_km_s']==5.0
+    assert r['range_rate_max_interval_start']==at(6,0,0)[0].isoformat()
+    assert r['range_rate_max_interval_end']==at(8,0,0)[0].isoformat()
+    assert r['range_rate_max_tie_count']==1
+    assert r['range_rate_mean_abs_km_s']==3.54
+    assert r['range_rate_sign_change_count']==1
+    assert r['range_rate_single_approach_to_recession_flip'] is True
+    assert r['range_rate_flip_start']==at(4,0,0)[0].isoformat()
+    assert r['range_rate_flip_end']==at(4,0,0)[0].isoformat()
+    assert r['range_rate_min_range_sample_time']==at(4,0,0)[0].isoformat()
+    assert r['range_rate_total_range_change_km']==-100.0
+    assert r['range_rate_first_sample_range_km']==1800.0
+    assert r['range_rate_last_sample_range_km']==1700.0
+    assert r['range_rate_duration_minutes']==8.0
+    assert r['range_rate_interval_count']==4
+    assert r['range_rate_sample_count']==5
+    assert 'fastest sampled approach -5.0 km/s' in r['range_rate_verdict']
+    assert 'fastest sampled recession +5.0 km/s' in r['range_rate_verdict']
+    assert 'approach flips to recession once' in r['range_rate_verdict']
+    assert 'smooth the true peak rate' in r['range_rate_note']
+    assert 'do not replace the instantaneous doppler_estimate' in r['range_rate_note']
+    assert 'TLE age can shift the whole pass' in r['range_rate_note']
+
+def test_pass_range_rate_profile_no_flip_and_multiple_flips():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,range_km):
+        return (t0+timedelta(minutes=minutes),30,range_km)
+    # Still approaching at the last sample: rates -2.5 and
+    # -2.5 km/s tie, no recession interval is invented, the
+    # sign never flips, total change -600 km.
+    r=app.pass_range_rate_profile([at(0,1800),at(2,1500),at(4,1200)])
+    assert r['range_rate_min_km_s']==-2.5
+    assert r['range_rate_max_km_s']==-2.5
+    assert r['range_rate_min_tie_count']==2
+    assert r['range_rate_max_tie_count']==2
+    assert r['range_rate_mean_abs_km_s']==2.5
+    assert r['range_rate_sign_change_count']==0
+    assert r['range_rate_single_approach_to_recession_flip'] is False
+    assert r['range_rate_flip_start'] is None
+    assert r['range_rate_total_range_change_km']==-600.0
+    assert 'no sampled recession interval' in r['range_rate_verdict']
+    # Already receding at the first sample: rates +2.5 and
+    # +5.0 km/s, no approach interval, total change +900 km.
+    r=app.pass_range_rate_profile([at(0,900),at(2,1200),at(4,1800)])
+    assert r['range_rate_min_km_s']==2.5
+    assert r['range_rate_max_km_s']==5.0
+    assert r['range_rate_sign_change_count']==0
+    assert r['range_rate_total_range_change_km']==900.0
+    assert 'no sampled approach interval' in r['range_rate_verdict']
+    # Range bouncing down and up: rates -1.67, +1.67, -1.67,
+    # +1.67 km/s change sign three times, so no single flip
+    # is claimed even though the total change is zero.
+    r=app.pass_range_rate_profile(
+        [at(0,1000),at(2,800),at(4,1000),at(6,800),at(8,1000)])
+    assert r['range_rate_min_km_s']==-1.67
+    assert r['range_rate_max_km_s']==1.67
+    assert r['range_rate_min_tie_count']==2
+    assert r['range_rate_max_tie_count']==2
+    assert r['range_rate_mean_abs_km_s']==1.67
+    assert r['range_rate_sign_change_count']==3
+    assert r['range_rate_single_approach_to_recession_flip'] is False
+    assert r['range_rate_total_range_change_km']==0.0
+    assert 'changes sign 3 times' in r['range_rate_verdict']
+
+def test_pass_range_rate_profile_flat_minimum_and_irregular_spacing():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,range_km):
+        return (t0+timedelta(minutes=minutes),30,range_km)
+    # Flat minimum: rates -2.5, 0 and +2.5 km/s. The zero
+    # interval is ignored for sign flips, so this is still
+    # one approach to recession flip, bracketed by the tied
+    # 900 km samples at 2 and 4 minutes. Mean absolute rate
+    # is 5/3, about 1.67 km/s.
+    r=app.pass_range_rate_profile(
+        [at(0,1200),at(2,900),at(4,900),at(6,1200)])
+    assert r['range_rate_mean_abs_km_s']==1.67
+    assert r['range_rate_sign_change_count']==1
+    assert r['range_rate_single_approach_to_recession_flip'] is True
+    assert r['range_rate_flip_start']==at(2,0)[0].isoformat()
+    assert r['range_rate_flip_end']==at(4,0)[0].isoformat()
+    assert r['range_rate_min_range_sample_time']==at(2,0)[0].isoformat()
+    assert 'flat stretch' in r['range_rate_verdict']
+    # Irregular spacing divides by the real elapsed seconds,
+    # not an assumed 120: -300 km in 60 s is -5.0 km/s, then
+    # -300 km in 180 s is -1.67 km/s, mean absolute 3.33.
+    r=app.pass_range_rate_profile([at(0,1800),at(1,1500),at(4,1200)])
+    assert r['range_rate_min_km_s']==-5.0
+    assert r['range_rate_min_interval_end']==at(1,0)[0].isoformat()
+    assert r['range_rate_max_km_s']==-1.67
+    assert r['range_rate_mean_abs_km_s']==3.33
+    assert r['range_rate_duration_minutes']==4.0
+
+def test_pass_range_rate_profile_truncated_and_bad_input_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    samples=[at(0,16,1800),at(2,50,900),at(4,16,1800)]
+    r=app.pass_range_rate_profile(samples,complete=False)
+    assert r['range_rate_available'] is False
+    assert r['range_rate_min_km_s'] is None
+    assert r['range_rate_single_approach_to_recession_flip'] is None
+    assert 'truncated' in r['range_rate_verdict']
+    # Missing, unreadable, too few, out of pass, gapped, out
+    # of order and mixed timezone input all return
+    # unavailable and never raise.
+    naive=(datetime(2026,1,1,0,2),50,900)
+    cases=[None,[],'nope',[at(0,16,1800)],
+           [at(0,16,1800),at(2,50,900)],
+           [at(0,math.nan,1800),at(2,50,900),at(4,16,1800)],
+           [at(0,16,math.inf),at(2,50,900),at(4,16,1800)],
+           [at(0,True,1800),at(2,50,900),at(4,16,1800)],
+           [at(0,10,1800),at(2,50,900),at(4,16,1800)],
+           [at(0,95,1800),at(2,50,900),at(4,16,1800)],
+           [at(0,16,0),at(2,50,900),at(4,16,1800)],
+           [at(0,16,-5),at(2,50,900),at(4,16,1800)],
+           [at(0,16,1800),at(6,50,900),at(8,16,1800)],
+           [at(2,50,900),at(0,16,1800),at(4,16,1800)],
+           [at(0,16,1800),at(0,50,900),at(4,16,1800)],
+           [(t0,16),at(2,50,900),at(4,16,1800)],
+           [('nope',16,1800),at(2,50,900),at(4,16,1800)],
+           [at(0,16,1800),naive,at(4,16,1800)]]
+    for bad in cases:
+        r=app.pass_range_rate_profile(bad)
+        assert r['range_rate_available'] is False
+        assert r['range_rate_mean_abs_km_s'] is None
+        assert r['range_rate_verdict'].startswith('unavailable, ')
+        assert 'smooth the true peak rate' in r['range_rate_note']
+
+def test_track_passes_carry_range_rate_profile(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['range_rate_available'] is True
+    assert p['range_rate_min_km_s']<0<p['range_rate_max_km_s']
+    assert p['range_rate_mean_abs_km_s']>0
+    assert p['range_rate_single_approach_to_recession_flip'] is True
+    assert p['range_rate_sample_count']>=3
+    assert p['range_rate_interval_count']==p['range_rate_sample_count']-1
+    assert 'sampled range rate profile' in p['range_rate_verdict']
+    assert 'do not replace the instantaneous doppler_estimate' in p['range_rate_note']
+    # The instantaneous Doppler estimates still sit beside
+    # the sampled profile, unchanged.
+    assert 'range_rate_km_s' in p['doppler_peak']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so the profile stays unavailable in the
+    # pass dict instead of profiling the observed part.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['range_rate_available'] is False
+    assert p['range_rate_min_km_s'] is None
+    assert 'truncated' in p['range_rate_verdict']

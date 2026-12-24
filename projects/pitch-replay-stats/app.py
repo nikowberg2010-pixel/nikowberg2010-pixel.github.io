@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 45
+VERSION = 46
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -5048,6 +5048,267 @@ def player_track_audit(frames, segment_gap_s=1.0,
     }
 
 
+def frame_sampling_audit(frames, long_gap_multiple=2.0,
+                         jitter_tolerance_pct=10.0):
+    """Audit the stored frame timestamps themselves (v46).
+
+    Every speed, distance, tempo, and pass speed number
+    divides by a time step or assumes a sampling cadence,
+    and the ball track audit (v44) and player track audit
+    (v45) both trust that stored timestamps run forward
+    at a regular rate. Nothing reported whether they do.
+    This audit works over usable timestamps in stored
+    order: a timestamp is usable when it is a finite
+    number and not a bool. Unusable frames are excluded
+    and counted, never guessed, and steps are then taken
+    between consecutive usable timestamps, so a step can
+    span over an excluded frame and look longer than the
+    sampling cadence for that reason alone. It reports
+    usable and unusable counts, first and last usable
+    timestamp in stored order, the stored span (last
+    minus first, which can be small or negative when
+    timestamps run backwards) beside the full time range
+    (maximum minus minimum), duplicate steps (time step
+    exactly zero), backwards steps (negative time step),
+    and, over positive steps only, the interval median,
+    mean, minimum, maximum, and 10th and 90th percentiles
+    by nearest rank. Typical sampled frames per second
+    is one over the median interval. Overall stored
+    frames per second is usable frames minus one, over
+    the stored span: long gaps pull it down, while
+    duplicate and backwards steps can inflate it, so it
+    is reported beside the typical value and never
+    instead of it. Jitter is the share of positive
+    intervals within 10 percent of the median interval,
+    boundary included, plus the share strictly below
+    half the median. A long gap is a positive interval
+    strictly over twice the median: exactly twice the
+    median is not a long gap. For long gaps it reports
+    the count, share, longest, total time, share of
+    positive step time, and estimated missing sampled
+    frames: for each long gap, the gap over the median
+    interval rounded to the nearest whole number, minus
+    one, summed. That estimate assumes the median cadence
+    was meant to run through the gap.
+
+    Limits, stated plainly. Stored frames are sampled
+    frames, taken well below the source frame rate, so
+    this audit cannot see dropped source frames between
+    samples, and sampled frames per second is not the
+    source video frame rate. It cannot check the source
+    container timestamps, audio sync, or whether the
+    whole timeline is shifted or uniformly scaled: a
+    uniform shift or scale leaves intervals regular
+    while every speed is still wrong, because there is
+    no external clock to compare against. Regular
+    timestamps do not prove the positions, identities,
+    or calibration are right. Irregular timestamps do
+    not prove the stats are wrong either: stored
+    timestamps are rounded to hundredths of a second in
+    this app, which makes small interval jitter on its
+    own, and a variable frame rate source, a deliberate
+    pause, a trimmed section, a clip splice, or a
+    sampling rate change can all produce a long gap with
+    no sampled frame missing, so the missing frame
+    estimate is an estimate under a stated assumption,
+    not a count of dropped frames. The audit deletes and
+    repairs nothing: every other stat still uses the
+    stored timestamps exactly as stored, so duplicate,
+    backwards, or long gap steps mean speed and distance
+    numbers around them deserve a look, not automatic
+    distrust of the whole clip. With no positive interval
+    the median, frames per second, jitter, and long gap
+    share are unavailable, not zero. Fewer than 30
+    positive intervals is flagged small sample, and
+    consecutive intervals are not independent
+    observations. Bad input never raises: anything that
+    is not a list or tuple of frames is treated as no
+    frames, and an unusable threshold falls back to its
+    default. Synthetic tests only so far; no real
+    footage result is claimed for v46.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    if not (usable_number(long_gap_multiple)
+            and long_gap_multiple > 0):
+        long_gap_multiple = 2.0
+    if not (usable_number(jitter_tolerance_pct)
+            and jitter_tolerance_pct >= 0):
+        jitter_tolerance_pct = 10.0
+    long_gap_multiple = float(long_gap_multiple)
+    jitter_tolerance_pct = float(jitter_tolerance_pct)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    times = []
+    unusable_frames_excluded = 0
+    for frame in frame_list:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        times.append(float(frame["t"]))
+
+    steps = [later - earlier
+             for earlier, later in zip(times, times[1:])]
+    intervals = [step for step in steps if step > 0]
+    duplicate_steps = sum(1 for step in steps if step == 0)
+    backwards_steps = sum(1 for step in steps if step < 0)
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def percentile(values, pct):
+        if not values:
+            return None
+        ordered = sorted(values)
+        rank = max(1, math.ceil(pct / 100 * len(ordered)))
+        return ordered[rank - 1]
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    timed_frames = len(times)
+    median_interval = median(intervals)
+    stored_span = (times[-1] - times[0]
+                   if times else None)
+    # Float timestamps rounded to hundredths can land a
+    # hair either side of a boundary; a tiny epsilon keeps
+    # an interval that is exactly on a boundary by the
+    # stored values on the stated side of it.
+    eps = 1e-9 * max(1.0, median_interval or 0.0)
+    within_tolerance = 0
+    below_half_median = 0
+    long_gaps = []
+    if median_interval is not None:
+        tolerance = (median_interval
+                     * jitter_tolerance_pct / 100)
+        for interval in intervals:
+            if abs(interval - median_interval) <= tolerance + eps:
+                within_tolerance += 1
+            if interval < median_interval / 2 - eps:
+                below_half_median += 1
+            if interval > long_gap_multiple * median_interval + eps:
+                long_gaps.append(interval)
+    estimated_missing = sum(
+        max(0, int(math.floor(gap / median_interval + 0.5)) - 1)
+        for gap in long_gaps) if median_interval else 0
+    interval_total = sum(intervals)
+    interval_count = len(intervals)
+
+    def share_pct(count):
+        if not interval_count:
+            return None
+        return rounded(100 * count / interval_count)
+
+    return {
+        "long_gap_multiple": long_gap_multiple,
+        "jitter_tolerance_pct": jitter_tolerance_pct,
+        "frames_total": len(frame_list),
+        "timed_frames": timed_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "first_t_s": (rounded(times[0], 3)
+                      if times else None),
+        "last_t_s": (rounded(times[-1], 3)
+                     if times else None),
+        "min_t_s": (rounded(min(times), 3)
+                    if times else None),
+        "max_t_s": (rounded(max(times), 3)
+                    if times else None),
+        "stored_span_s": rounded(stored_span, 3),
+        "time_range_s": (
+            rounded(max(times) - min(times), 3)
+            if times else None),
+        "steps_total": len(steps),
+        "positive_steps": interval_count,
+        "duplicate_steps": duplicate_steps,
+        "backwards_steps": backwards_steps,
+        "nonpositive_steps": duplicate_steps + backwards_steps,
+        "intervals": interval_count,
+        "median_interval_s": rounded(median_interval, 3),
+        "mean_interval_s": (
+            rounded(interval_total / interval_count, 3)
+            if interval_count else None),
+        "min_interval_s": (
+            rounded(min(intervals), 3)
+            if intervals else None),
+        "max_interval_s": (
+            rounded(max(intervals), 3)
+            if intervals else None),
+        "p10_interval_s": rounded(
+            percentile(intervals, 10), 3),
+        "p90_interval_s": rounded(
+            percentile(intervals, 90), 3),
+        "typical_sampled_fps_est": (
+            rounded(1 / median_interval)
+            if median_interval else None),
+        "overall_stored_fps_est": (
+            rounded((timed_frames - 1) / stored_span)
+            if stored_span is not None and stored_span > 0
+            else None),
+        "intervals_within_tolerance": within_tolerance,
+        "intervals_within_tolerance_share_pct":
+            share_pct(within_tolerance),
+        "intervals_below_half_median": below_half_median,
+        "intervals_below_half_median_share_pct":
+            share_pct(below_half_median),
+        "long_gap_steps": len(long_gaps),
+        "long_gap_share_pct": share_pct(len(long_gaps)),
+        "longest_long_gap_s": (
+            rounded(max(long_gaps), 3)
+            if long_gaps else None),
+        "long_gap_time_s": (
+            rounded(sum(long_gaps), 3)
+            if interval_count else None),
+        "long_gap_time_share_pct": (
+            rounded(100 * sum(long_gaps) / interval_total)
+            if interval_total > 0 else None),
+        "estimated_missing_sampled_frames":
+            estimated_missing,
+        "small_sample": interval_count < 30,
+        "note": ("Frame sampling audit over usable stored "
+                 "timestamps in stored order: duplicate "
+                 "and backwards steps, positive interval "
+                 "median, mean, extremes, and 10th and "
+                 "90th percentiles, typical sampled "
+                 "frames per second from the median "
+                 "interval, share of intervals within "
+                 "10 percent of the median, and long "
+                 "gaps strictly over twice the median, "
+                 "exactly twice is not a long gap, with "
+                 "estimated missing sampled frames "
+                 "assuming the median cadence was meant "
+                 "to run through the gap. Stored frames "
+                 "are sampled frames, so this cannot see "
+                 "dropped source frames between samples "
+                 "and sampled frames per second is not "
+                 "the source video frame rate. It cannot "
+                 "check a uniform timeline shift or "
+                 "scale, and regular timestamps do not "
+                 "prove positions or tracking are right. "
+                 "Small jitter can come from timestamps "
+                 "rounded to hundredths, and a pause, "
+                 "trim, splice, or sampling change can "
+                 "make a long gap with nothing missing. "
+                 "The audit deletes and repairs nothing: "
+                 "other stats still use stored timestamps "
+                 "as stored. Under 30 positive intervals "
+                 "is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -6020,7 +6281,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                 visible_ball_proximity(frames_out),
             "ball_track_audit": ball_track_audit(frames_out),
             "player_track_audit":
-                player_track_audit(frames_out)}
+                player_track_audit(frames_out),
+            "frame_sampling_audit":
+                frame_sampling_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -6897,6 +7160,46 @@ def export():
                          player_audit.get("segment_gap_s", ""),
                          player_audit.get("short_track_appearances", ""),
                          player_audit.get("small_sample", "")])
+    sampling_audit = result.get("frame_sampling_audit") or {}
+    if sampling_audit:
+        writer.writerow([]); writer.writerow(["frame_sampling_audit", "frames_total", "timed_frames", "unusable_frames_excluded", "first_t_s", "last_t_s", "min_t_s", "max_t_s", "stored_span_s", "time_range_s", "steps_total", "positive_steps", "duplicate_steps", "backwards_steps", "nonpositive_steps", "intervals", "median_interval_s", "mean_interval_s", "min_interval_s", "max_interval_s", "p10_interval_s", "p90_interval_s", "typical_sampled_fps_est", "overall_stored_fps_est", "intervals_within_tolerance", "intervals_within_tolerance_share_pct", "intervals_below_half_median", "intervals_below_half_median_share_pct", "long_gap_steps", "long_gap_share_pct", "longest_long_gap_s", "long_gap_time_s", "long_gap_time_share_pct", "estimated_missing_sampled_frames", "long_gap_multiple", "jitter_tolerance_pct", "small_sample"])
+        writer.writerow(["frame_sampling_audit",
+                         sampling_audit.get("frames_total", ""),
+                         sampling_audit.get("timed_frames", ""),
+                         sampling_audit.get("unusable_frames_excluded", ""),
+                         sampling_audit.get("first_t_s", ""),
+                         sampling_audit.get("last_t_s", ""),
+                         sampling_audit.get("min_t_s", ""),
+                         sampling_audit.get("max_t_s", ""),
+                         sampling_audit.get("stored_span_s", ""),
+                         sampling_audit.get("time_range_s", ""),
+                         sampling_audit.get("steps_total", ""),
+                         sampling_audit.get("positive_steps", ""),
+                         sampling_audit.get("duplicate_steps", ""),
+                         sampling_audit.get("backwards_steps", ""),
+                         sampling_audit.get("nonpositive_steps", ""),
+                         sampling_audit.get("intervals", ""),
+                         sampling_audit.get("median_interval_s", ""),
+                         sampling_audit.get("mean_interval_s", ""),
+                         sampling_audit.get("min_interval_s", ""),
+                         sampling_audit.get("max_interval_s", ""),
+                         sampling_audit.get("p10_interval_s", ""),
+                         sampling_audit.get("p90_interval_s", ""),
+                         sampling_audit.get("typical_sampled_fps_est", ""),
+                         sampling_audit.get("overall_stored_fps_est", ""),
+                         sampling_audit.get("intervals_within_tolerance", ""),
+                         sampling_audit.get("intervals_within_tolerance_share_pct", ""),
+                         sampling_audit.get("intervals_below_half_median", ""),
+                         sampling_audit.get("intervals_below_half_median_share_pct", ""),
+                         sampling_audit.get("long_gap_steps", ""),
+                         sampling_audit.get("long_gap_share_pct", ""),
+                         sampling_audit.get("longest_long_gap_s", ""),
+                         sampling_audit.get("long_gap_time_s", ""),
+                         sampling_audit.get("long_gap_time_share_pct", ""),
+                         sampling_audit.get("estimated_missing_sampled_frames", ""),
+                         sampling_audit.get("long_gap_multiple", ""),
+                         sampling_audit.get("jitter_tolerance_pct", ""),
+                         sampling_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -7317,7 +7620,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -7341,6 +7644,7 @@ function pairwiseSpacingLine(team){const q=result.visible_pairwise_spacing&&resu
 function ballProximityLine(team){const q=result.visible_ball_proximity&&result.visible_ball_proximity.teams?result.visible_ball_proximity.teams[team]:null;if(!q||!q.frames_used||q.median_nearest_ball_m===null)return '';return '<br>Visible ball proximity: median nearest visible player to the ball '+q.median_nearest_ball_m+' m, closest visible player in '+q.closest_share_pct+'% of frames (tied '+q.tied_share_pct+'%), '+q.close_share_pct+'% of frames nearest within 2 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen players make nearest distance an upper bound and can flip which team looks closest, nearest is not possession or control)';}
 function ballAuditLine(team){if(team!==0)return '';const q=result.ball_track_audit;if(!q||!q.timed_frames||q.ball_coverage_pct===null)return '';const speed=q.speed_pairs?(', median implied ball speed '+q.median_implied_speed_mps+' m/s, max '+q.max_implied_speed_mps+' m/s, '+q.flagged_jump_pairs+' of '+q.speed_pairs+' sample pairs flagged above 40 m/s'):(', no sample pairs close enough in time for an implied speed');const gap=q.max_gap_s===null?'':', longest gap between ball samples '+q.max_gap_s+' s';return '<br>Ball track audit (both teams): usable stored ball position in '+q.ball_coverage_pct+'% of '+q.timed_frames+' timed frames'+gap+speed+' (coverage counts stored positions, which can include smoothed or briefly coasted positions, a flag above 40 m/s is a prompt to check the replay not proof of a wrong detection, and other ball stats still include flagged positions)';}
 function playerAuditLine(team){if(team!==0)return '';const q=result.player_track_audit;if(!q||!q.timed_frames||!q.distinct_tracks||q.within_span_coverage_pct===null)return '';const gap=q.max_return_gap_s===null?'':', longest return gap '+q.max_return_gap_s+' s';return '<br>Player track audit (both teams): '+q.distinct_tracks+' stored tracks in '+q.total_segments+' segments, '+q.multi_segment_tracks+' tracks broken into more than one segment, within span coverage '+q.within_span_coverage_pct+'% ('+q.missing_frames_in_span+' missing frames inside track spans)'+gap+', '+q.short_tracks+' short tracks under 5 appearances, '+q.duplicate_track_entries+' duplicate id entries (absence can mean off screen, substituted, occluded, or camera crop, distinct tracks are not distinct people and an id can swap player while staying present, stored frames are after stitching and cleaning so this audits the tracks the stats used not raw detections, and other stats still include fragmented and short tracks)';}
+function samplingAuditLine(team){if(team!==0)return '';const q=result.frame_sampling_audit;if(!q||q.median_interval_s===null||q.median_interval_s===undefined)return '';const gap=q.long_gap_steps?(', '+q.long_gap_steps+' long gaps over twice the median, longest '+q.longest_long_gap_s+' s, about '+q.estimated_missing_sampled_frames+' missing sampled frames estimated if the median cadence was meant to run through them'):(', no long gaps over twice the median');return '<br>Frame sampling audit (both teams): '+q.timed_frames+' timed frames over a stored span of '+q.stored_span_s+' s, median interval '+q.median_interval_s+' s (about '+q.typical_sampled_fps_est+' sampled fps), '+q.intervals_within_tolerance_share_pct+'% of intervals within 10% of the median, '+q.duplicate_steps+' duplicate and '+q.backwards_steps+' backwards steps'+gap+' (stored frames are sampled frames, so this cannot see dropped source frames between samples and sampled fps is not the source video frame rate, regular timestamps do not prove positions or tracking are right, small jitter can come from timestamps rounded to hundredths, and other stats still use stored timestamps as stored)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
