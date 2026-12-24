@@ -4032,3 +4032,108 @@ def test_track_carries_refraction_current_and_peak(monkeypatch):
             >peak['refraction_geometric_elevation_deg'])
     assert 'Apparent elevation (refraction estimate)' in app.HTML
     assert 'Refraction at peak' in app.HTML
+
+def test_equatorial_look_vector_hand_checked():
+    import app
+    # Vector (1, 0, 0) at LST 0: RA 0h, Dec 0, on the meridian.
+    r=app._equatorial_look_from_vector((1,0,0),0)
+    assert r['look_right_ascension_hours']==0.0
+    assert r['look_right_ascension_formatted']=='0h 00m 00s'
+    assert r['look_declination_deg']==0.0
+    assert r['look_hour_angle_hours']==0.0
+    # Vector (0, 1, 0): RA 90 degrees is 6h, and at LST 0 the
+    # hour angle is minus 6h, east of the meridian.
+    r=app._equatorial_look_from_vector((0,1,0),0)
+    assert r['look_right_ascension_deg']==90.0
+    assert r['look_right_ascension_hours']==6.0
+    assert r['look_hour_angle_deg']==-90.0
+    assert r['look_hour_angle_hours']==-6.0
+    # Vector (1, 0, 1) at LST 45 degrees: Dec plus 45 degrees
+    # from asin(1 over sqrt(2)), hour angle plus 3h, west.
+    r=app._equatorial_look_from_vector((1,0,1),45)
+    assert r['look_declination_deg']==45.0
+    assert r['look_declination_formatted']=='+45 deg 00 arcmin 00 arcsec'
+    assert r['look_hour_angle_hours']==3.0
+    assert r['look_local_sidereal_time_formatted']=='3h 00m 00s'
+    # Formatting carries instead of printing 60 seconds, and a
+    # small negative declination keeps its sign.
+    assert app._format_ra_hours(23.9999)=='0h 00m 00s'
+    assert app._format_declination_deg(-0.5)=='-0 deg 30 arcmin 00 arcsec'
+
+def test_equatorial_look_overhead_and_below_horizon():
+    import app
+    pos={'lat':38.8943,'lon':-77.4311,'alt_km':420}
+    # Overhead Chantilly at any time: Dec equals observer
+    # latitude, RA equals LST, hour angle zero, by definition
+    # of the zenith crossing the meridian.
+    for dt in (datetime(2026,12,23,23,tzinfo=timezone.utc),
+               datetime(2026,6,1,3,4,5,tzinfo=timezone.utc)):
+        r=app.equatorial_look_coordinates(pos,dt,38.8943,-77.4311)
+        assert r['look_declination_deg']==38.894
+        assert r['look_right_ascension_deg']==r['look_local_sidereal_time_deg']
+        assert r['look_hour_angle_deg']==0.0
+        assert r['look_above_horizon'] is True
+        assert 'meridian' in r['look_coordinates_verdict']
+        assert 'not J2000' in r['look_coordinates_note']
+    # Equator observer, satellite over lon plus 90 at 420 km:
+    # topocentric vector is (minus 6371, 6791, 0) in Earth fixed
+    # terms, so Dec 0, hour angle minus atan2(6791, minus 6371)
+    # about minus 133.172 degrees, elevation about minus
+    # 43.172 degrees, reported but flagged not observable.
+    r=app.equatorial_look_coordinates(
+        {'lat':0,'lon':90,'alt_km':420},
+        datetime(2026,12,23,23,tzinfo=timezone.utc),0,0)
+    assert r['look_declination_deg']==0.0
+    assert r['look_hour_angle_deg']==-133.172
+    assert r['look_elevation_deg']==-43.172
+    assert r['look_above_horizon'] is False
+    assert 'not observable' in r['look_coordinates_verdict']
+
+def test_equatorial_look_pole_and_bad_input():
+    import app, math, pytest
+    # At the celestial pole RA and hour angle are undefined,
+    # so they are None instead of atan2 dust, Dec still 90.
+    r=app._equatorial_look_from_vector((0,0,5),123)
+    assert r['look_declination_deg']==90.0
+    assert r['look_right_ascension_deg'] is None
+    assert r['look_hour_angle_deg'] is None
+    pos={'lat':38.8943,'lon':-77.4311,'alt_km':420}
+    dt=datetime(2026,12,23,23,tzinfo=timezone.utc)
+    # A naive datetime is rejected rather than silently read
+    # as local time, which would rotate coordinates by hours.
+    with pytest.raises(ValueError):
+        app.equatorial_look_coordinates(
+            pos,datetime(2026,12,23,23),38.8943,-77.4311)
+    for bad in (None,{}, {'lat':91,'lon':0,'alt_km':420},
+                {'lat':0,'lon':0,'alt_km':-1},
+                {'lat':math.nan,'lon':0,'alt_km':420}):
+        with pytest.raises(ValueError):
+            app.equatorial_look_coordinates(bad,dt,38.8943,-77.4311)
+    for bad_obs in [(91,0),(0,181),(True,0)]:
+        with pytest.raises(ValueError):
+            app.equatorial_look_coordinates(pos,dt,*bad_obs)
+    with pytest.raises(ValueError):
+        app._equatorial_look_from_vector((0,0,0),0)
+    with pytest.raises(ValueError):
+        app._equatorial_look_from_vector((1,0),0)
+
+def test_track_carries_equatorial_current_and_peak(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    assert 0<=current['look_right_ascension_deg']<360
+    assert -90<=current['look_declination_deg']<=90
+    assert -180<=current['look_hour_angle_deg']<180
+    assert 'not J2000' in current['look_coordinates_note']
+    peak=result['passes'][0]['peak_equatorial']
+    assert peak['look_above_horizon'] is True
+    assert 0<=peak['look_right_ascension_hours']<24
+    assert peak['look_coordinates_verdict']
+    assert 'Equatorial look coordinates' in app.HTML
+    assert 'Equatorial coordinates at peak' in app.HTML

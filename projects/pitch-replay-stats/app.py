@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 54
+VERSION = 55
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -8424,6 +8424,481 @@ def team_count_balance_audit(frames, max_team_players=11,
     }
 
 
+def boundary_clamp_audit(frames, edge_tolerance_m=0.01,
+                         near_band_m=1.0):
+    """Audit player positions pinned on a pitch line (v55).
+
+    The pitch bounds audit (v48) reports positions stored
+    strictly outside the 105 m by 68 m rectangle and
+    counts a position exactly on a line as inside, but
+    nothing reported how many stored positions sit
+    exactly on a line. That gap matters because the
+    cleaning step clamps every smoothed player position
+    into the pitch rectangle before storing it, so a
+    calibration that maps a player past a touchline or
+    goal line does not store an outside position for
+    v48 to count. It stores the line itself, and the
+    overshoot distance is lost. A pile up of positions
+    exactly on one line, especially the same track
+    pinned to the same line sample after sample, is
+    the visible fingerprint that clamping may have
+    hidden. This audit works over usable stored frames
+    in stored order: a usable frame is a dict whose
+    players value is a list or tuple and whose t value
+    is a usable number, the same frame rule as the
+    team count balance audit. A frame that is not a
+    dict, whose players value is missing or not a list
+    or tuple, or whose t value is unusable is excluded
+    and counted by cause, never read as an empty pitch
+    or a zero time, and it breaks any pinned run
+    because continuity across it is unknown. A player
+    entry counts when it is a dict with a usable track
+    id (an integer that is not a bool, or a non empty
+    string) and a usable position (at least two finite
+    numbers). Entries failing that rule are excluded
+    and counted by cause, and a duplicate track id in
+    one frame adds an entry but not an appearance, so
+    one track is never counted twice in one frame,
+    with duplicate entries and frames carrying one
+    reported separately. An appearance has a known
+    team only when its team value is the integer 0 or
+    the integer 1, so a bool, a string, or any other
+    value is an unknown team appearance.
+
+    An appearance is outside when x is below 0 or
+    above 105 or y is below 0 or above 68, strictly
+    past a line, the same outside rule as v48, and an
+    outside appearance is never also on boundary. For
+    an inside appearance the distance to the nearest
+    line is the smallest of x, 105 minus x, y, and 68
+    minus y. It is on boundary when that distance is
+    at most 0.01 m, exactly 0.01 counts, which is the
+    centimetre rounding cleaned positions are stored
+    at, so a clamped position and a position rounded
+    onto the line both land in this bucket. Each on
+    boundary appearance is counted by side, low x,
+    high x, low y, and high y, and a corner appearance
+    within tolerance of two lines counts on both
+    sides and once as a corner, so the side counts
+    can sum to more than the on boundary total. An
+    inside appearance that is not on boundary is in
+    the near band when its nearest line distance is
+    at most 1 m, exactly 1 counts, and interior when
+    it is more than 1 m from every line. The band is
+    the comparison that gives the pile up meaning:
+    players who honestly play near a touchline should
+    also populate the metre just inside it, while
+    clamped overshoot lands on the line itself and
+    adds nothing to the band, so the audit reports
+    the on boundary to near band ratio beside both
+    counts. A pinned run is a maximal run of
+    consecutive usable frames where the same track is
+    on boundary on the same side, its duration is the
+    last frame time of the run minus the first, and a
+    run is a sustained run at 3 or more frames. A
+    corner track pinned in a corner carries one run
+    per side. The audit reports on boundary, near
+    band, interior, and outside appearances with
+    shares, on boundary appearances by side, corner
+    appearances, and by team label, frames carrying
+    an on boundary appearance with median, mean, and
+    largest on boundary count per usable frame,
+    distinct tracks and tracks ever on boundary with
+    the largest on boundary count on one track, and
+    pinned runs with median, mean, and longest run in
+    frames and seconds, sustained runs and their
+    share of runs, and tracks with a sustained run.
+    The ball is not audited here: the clamp in the
+    cleaning step applies to player tracks, the ball
+    position is not clamped there, and the pitch
+    bounds audit already reports ball positions
+    outside the rectangle on their own samples.
+
+    Limits, stated plainly. An on boundary position
+    does not prove clamping or calibration failed. A
+    winger hugging the touchline, a full back taking
+    a throw in, a corner taker at the flag, and a
+    goalkeeper standing on the goal line can all
+    honestly store on a line, and centimetre rounding
+    puts a position a few millimetres inside the line
+    onto the line itself. The near band comparison is
+    context, not proof either: a team playing very
+    wide populates the line and the band together,
+    and a clip cropped to one touchline can show many
+    honest line positions with little band. The run
+    length is the stronger diagnostic, and even that
+    is not proof, because a wide player can stay on
+    the touchline for a whole phase of play. The
+    reverse does not hold either: no on boundary pile
+    up does not prove calibration is right, because a
+    shifted or squeezed homography can keep every
+    stored point inside the rectangle and off the
+    lines while putting each one in the wrong place,
+    and clamping only ever hides overshoot past the
+    rectangle, never error inside it. Stored frames
+    are after stitching, merging, cleaning, and
+    smoothing, so this audits the positions the stats
+    used, not raw detections, and the original
+    overshoot distance of a clamped position cannot
+    be recovered from the stored line value. The
+    audit deletes and repairs nothing: every other
+    stat still uses the stored positions exactly as
+    stored, including pinned ones, so distance along
+    a line and team width for a pinned stretch can be
+    understated, and a large sustained pile up on one
+    side means shape and width numbers for that
+    stretch deserve a look, not automatic distrust of
+    the whole clip. With no usable appearance the
+    shares and the ratio are unavailable, not zero,
+    and with appearances but no pinned run the run
+    stats and sustained share stay unavailable rather
+    than zero. Fewer than 30 usable frames is flagged
+    small sample, and neighbouring frames are not
+    independent observations because the same tracks
+    persist across them. Bad input never raises:
+    anything that is not a list or tuple of frames is
+    treated as no frames, and unusable tolerance or
+    band values fall back to their defaults.
+    Synthetic tests only so far; no real footage
+    result is claimed for v55.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(edge_tolerance_m)
+            and 0 <= edge_tolerance_m < PITCH_H / 2):
+        edge_tolerance_m = 0.01
+    edge_tolerance_m = float(edge_tolerance_m)
+    if not (usable_number(near_band_m)
+            and near_band_m > edge_tolerance_m
+            and near_band_m < PITCH_H / 2):
+        near_band_m = 1.0
+    near_band_m = float(near_band_m)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances = 0
+    on_boundary = 0
+    near_band = 0
+    interior = 0
+    outside = 0
+    sides = {"low_x": 0, "high_x": 0,
+             "low_y": 0, "high_y": 0}
+    corner_appearances = 0
+    on_boundary_team0 = 0
+    on_boundary_team1 = 0
+    on_boundary_unknown_team = 0
+    on_boundary_per_frame = []
+    frames_with_on_boundary = 0
+    tracks_seen = set()
+    pinned_by_track = {}
+    run_frames = []
+    run_durations = []
+    run_tracks = []
+    active_runs = {}
+
+    def close_run(key):
+        count, start_t, end_t = active_runs.pop(key)
+        run_frames.append(count)
+        run_durations.append(end_t - start_t)
+        run_tracks.append(key[0])
+
+    def close_all_runs():
+        for key in list(active_runs):
+            close_run(key)
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            close_all_runs()
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            close_all_runs()
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            close_all_runs()
+            continue
+        usable_frames += 1
+        t = float(frame["t"])
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        frame_on_boundary = 0
+        pinned_this_frame = set()
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            team = entry.get("team")
+            known_team = (team if isinstance(team, int)
+                          and not isinstance(team, bool)
+                          and team in (0, 1) else None)
+            if known_team is None:
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            tracks_seen.add(track_id)
+            appearances += 1
+            x = float(entry["pos"][0])
+            y = float(entry["pos"][1])
+            if x < 0 or x > PITCH_W or y < 0 or y > PITCH_H:
+                outside += 1
+                continue
+            nearest = min(x, PITCH_W - x, y, PITCH_H - y)
+            if nearest > near_band_m + 1e-9:
+                interior += 1
+                continue
+            if nearest > edge_tolerance_m + 1e-9:
+                near_band += 1
+                continue
+            on_boundary += 1
+            frame_on_boundary += 1
+            pinned_by_track[track_id] = (
+                pinned_by_track.get(track_id, 0) + 1)
+            if known_team == 0:
+                on_boundary_team0 += 1
+            elif known_team == 1:
+                on_boundary_team1 += 1
+            else:
+                on_boundary_unknown_team += 1
+            on_x_side = False
+            on_y_side = False
+            if x <= edge_tolerance_m + 1e-9:
+                sides["low_x"] += 1
+                on_x_side = True
+                pinned_this_frame.add((track_id, "low_x"))
+            if PITCH_W - x <= edge_tolerance_m + 1e-9:
+                sides["high_x"] += 1
+                on_x_side = True
+                pinned_this_frame.add((track_id, "high_x"))
+            if y <= edge_tolerance_m + 1e-9:
+                sides["low_y"] += 1
+                on_y_side = True
+                pinned_this_frame.add((track_id, "low_y"))
+            if PITCH_H - y <= edge_tolerance_m + 1e-9:
+                sides["high_y"] += 1
+                on_y_side = True
+                pinned_this_frame.add((track_id, "high_y"))
+            if on_x_side and on_y_side:
+                corner_appearances += 1
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        on_boundary_per_frame.append(frame_on_boundary)
+        if frame_on_boundary:
+            frames_with_on_boundary += 1
+        for key in list(active_runs):
+            if key not in pinned_this_frame:
+                close_run(key)
+        for key in pinned_this_frame:
+            if key in active_runs:
+                count, start_t, _ = active_runs[key]
+                active_runs[key] = (count + 1, start_t, t)
+            else:
+                active_runs[key] = (1, t, t)
+    close_all_runs()
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    def mean_of(values):
+        if not values:
+            return None
+        return rounded(sum(values) / len(values))
+
+    pinned_runs = len(run_frames)
+    sustained_runs = sum(
+        1 for count in run_frames if count >= 3)
+    tracks_with_sustained = len({
+        track for track, count in zip(run_tracks, run_frames)
+        if count >= 3})
+    return {
+        "edge_tolerance_m": edge_tolerance_m,
+        "near_band_m": near_band_m,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "distinct_tracks": len(tracks_seen),
+        "appearances": appearances,
+        "on_boundary_appearances": on_boundary,
+        "on_boundary_share_pct": share_pct(
+            on_boundary, appearances),
+        "near_band_appearances": near_band,
+        "near_band_share_pct": share_pct(
+            near_band, appearances),
+        "interior_appearances": interior,
+        "interior_share_pct": share_pct(
+            interior, appearances),
+        "outside_appearances": outside,
+        "outside_share_pct": share_pct(
+            outside, appearances),
+        "on_boundary_to_near_band_ratio": (
+            rounded(on_boundary / near_band, 2)
+            if near_band else None),
+        "on_boundary_low_x": sides["low_x"],
+        "on_boundary_high_x": sides["high_x"],
+        "on_boundary_low_y": sides["low_y"],
+        "on_boundary_high_y": sides["high_y"],
+        "corner_appearances": corner_appearances,
+        "on_boundary_team0": on_boundary_team0,
+        "on_boundary_team1": on_boundary_team1,
+        "on_boundary_unknown_team": on_boundary_unknown_team,
+        "frames_with_on_boundary": frames_with_on_boundary,
+        "frames_with_on_boundary_share_pct": share_pct(
+            frames_with_on_boundary, usable_frames),
+        "median_on_boundary_per_frame": rounded(
+            median(on_boundary_per_frame)),
+        "mean_on_boundary_per_frame": mean_of(
+            on_boundary_per_frame),
+        "max_on_boundary_per_frame": (
+            max(on_boundary_per_frame)
+            if on_boundary_per_frame else None),
+        "tracks_ever_on_boundary": len(pinned_by_track),
+        "tracks_ever_on_boundary_share_pct": share_pct(
+            len(pinned_by_track), len(tracks_seen)),
+        "max_on_boundary_per_track": (
+            max(pinned_by_track.values())
+            if pinned_by_track else None),
+        "pinned_runs": pinned_runs,
+        "median_run_frames": rounded(median(run_frames)),
+        "mean_run_frames": mean_of(run_frames),
+        "max_run_frames": (
+            max(run_frames) if run_frames else None),
+        "median_run_duration_s": rounded(
+            median(run_durations), 2),
+        "mean_run_duration_s": (
+            rounded(sum(run_durations) / pinned_runs, 2)
+            if pinned_runs else None),
+        "max_run_duration_s": (
+            rounded(max(run_durations), 2)
+            if pinned_runs else None),
+        "sustained_runs": sustained_runs,
+        "sustained_share_of_runs_pct": share_pct(
+            sustained_runs, pinned_runs),
+        "tracks_with_sustained_run": tracks_with_sustained,
+        "small_sample": usable_frames < 30,
+        "note": ("Boundary clamp audit over usable "
+                 "stored frames in stored order: "
+                 "appearances are distinct track ids "
+                 "per frame, an appearance is outside "
+                 "strictly past a pitch line and never "
+                 "also on boundary, an inside "
+                 "appearance is on boundary when its "
+                 "nearest line distance is at most "
+                 "0.01 m with exactly 0.01 counted, in "
+                 "the near band when that distance is "
+                 "at most 1 m with exactly 1 counted, "
+                 "and interior beyond that, a corner "
+                 "appearance counts on both of its "
+                 "sides and once as a corner, and a "
+                 "pinned run is consecutive usable "
+                 "frames with the same track on "
+                 "boundary on the same side with a "
+                 "sustained run at 3 or more frames. "
+                 "The cleaning step clamps smoothed "
+                 "player positions into the pitch "
+                 "rectangle, so calibration overshoot "
+                 "past a line can store as the line "
+                 "itself with the overshoot distance "
+                 "lost, which the pitch bounds audit "
+                 "cannot see because it counts exactly "
+                 "on a line as inside. An on boundary "
+                 "position does not prove clamping or "
+                 "calibration failed: a winger hugging "
+                 "the touchline, a throw in, a corner "
+                 "taker, and a goalkeeper on the goal "
+                 "line can all honestly store on a "
+                 "line, and centimetre rounding puts "
+                 "a position just inside the line onto "
+                 "it. The near band ratio is context, "
+                 "not proof, because a team playing "
+                 "very wide populates the line and the "
+                 "band together. No on boundary pile "
+                 "up does not prove calibration is "
+                 "right, because a shifted or squeezed "
+                 "homography can keep every point "
+                 "inside and off the lines while "
+                 "putting each one in the wrong place. "
+                 "The ball is not audited here because "
+                 "the player clamp does not apply to "
+                 "it and the pitch bounds audit "
+                 "already reports ball positions "
+                 "outside. Stored frames are after "
+                 "stitching, merging, cleaning, and "
+                 "smoothing, so this audits the "
+                 "positions the stats used, not raw "
+                 "detections. The audit deletes and "
+                 "repairs nothing: other stats still "
+                 "use stored positions as stored, "
+                 "including pinned ones. Under 30 "
+                 "usable frames is flagged small "
+                 "sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -9414,7 +9889,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "player_acceleration_audit":
                 player_acceleration_audit(frames_out),
             "team_count_balance_audit":
-                team_count_balance_audit(frames_out)}
+                team_count_balance_audit(frames_out),
+            "boundary_clamp_audit":
+                boundary_clamp_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -10729,6 +11206,61 @@ def export():
                          balance_audit.get("sustained_runs", ""),
                          balance_audit.get("sustained_share_of_runs_pct", ""),
                          balance_audit.get("small_sample", ""),])
+    clamp_audit = result.get("boundary_clamp_audit") or {}
+    if clamp_audit:
+        writer.writerow([]); writer.writerow(["boundary_clamp_audit", "edge_tolerance_m", "near_band_m", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "distinct_tracks", "appearances", "on_boundary_appearances", "on_boundary_share_pct", "near_band_appearances", "near_band_share_pct", "interior_appearances", "interior_share_pct", "outside_appearances", "outside_share_pct", "on_boundary_to_near_band_ratio", "on_boundary_low_x", "on_boundary_high_x", "on_boundary_low_y", "on_boundary_high_y", "corner_appearances", "on_boundary_team0", "on_boundary_team1", "on_boundary_unknown_team", "frames_with_on_boundary", "frames_with_on_boundary_share_pct", "median_on_boundary_per_frame", "mean_on_boundary_per_frame", "max_on_boundary_per_frame", "tracks_ever_on_boundary", "tracks_ever_on_boundary_share_pct", "max_on_boundary_per_track", "pinned_runs", "median_run_frames", "mean_run_frames", "max_run_frames", "median_run_duration_s", "mean_run_duration_s", "max_run_duration_s", "sustained_runs", "sustained_share_of_runs_pct", "tracks_with_sustained_run", "small_sample"])
+        writer.writerow(["boundary_clamp_audit",
+                         clamp_audit.get("edge_tolerance_m", ""),
+                         clamp_audit.get("near_band_m", ""),
+                         clamp_audit.get("frames_total", ""),
+                         clamp_audit.get("usable_frames", ""),
+                         clamp_audit.get("unusable_frames_excluded", ""),
+                         clamp_audit.get("frames_bad_players", ""),
+                         clamp_audit.get("frames_bad_time", ""),
+                         clamp_audit.get("player_entries", ""),
+                         clamp_audit.get("invalid_track_entries", ""),
+                         clamp_audit.get("invalid_position_entries", ""),
+                         clamp_audit.get("unknown_team_entries", ""),
+                         clamp_audit.get("duplicate_track_entries", ""),
+                         clamp_audit.get("frames_with_duplicate_track", ""),
+                         clamp_audit.get("distinct_tracks", ""),
+                         clamp_audit.get("appearances", ""),
+                         clamp_audit.get("on_boundary_appearances", ""),
+                         clamp_audit.get("on_boundary_share_pct", ""),
+                         clamp_audit.get("near_band_appearances", ""),
+                         clamp_audit.get("near_band_share_pct", ""),
+                         clamp_audit.get("interior_appearances", ""),
+                         clamp_audit.get("interior_share_pct", ""),
+                         clamp_audit.get("outside_appearances", ""),
+                         clamp_audit.get("outside_share_pct", ""),
+                         clamp_audit.get("on_boundary_to_near_band_ratio", ""),
+                         clamp_audit.get("on_boundary_low_x", ""),
+                         clamp_audit.get("on_boundary_high_x", ""),
+                         clamp_audit.get("on_boundary_low_y", ""),
+                         clamp_audit.get("on_boundary_high_y", ""),
+                         clamp_audit.get("corner_appearances", ""),
+                         clamp_audit.get("on_boundary_team0", ""),
+                         clamp_audit.get("on_boundary_team1", ""),
+                         clamp_audit.get("on_boundary_unknown_team", ""),
+                         clamp_audit.get("frames_with_on_boundary", ""),
+                         clamp_audit.get("frames_with_on_boundary_share_pct", ""),
+                         clamp_audit.get("median_on_boundary_per_frame", ""),
+                         clamp_audit.get("mean_on_boundary_per_frame", ""),
+                         clamp_audit.get("max_on_boundary_per_frame", ""),
+                         clamp_audit.get("tracks_ever_on_boundary", ""),
+                         clamp_audit.get("tracks_ever_on_boundary_share_pct", ""),
+                         clamp_audit.get("max_on_boundary_per_track", ""),
+                         clamp_audit.get("pinned_runs", ""),
+                         clamp_audit.get("median_run_frames", ""),
+                         clamp_audit.get("mean_run_frames", ""),
+                         clamp_audit.get("max_run_frames", ""),
+                         clamp_audit.get("median_run_duration_s", ""),
+                         clamp_audit.get("mean_run_duration_s", ""),
+                         clamp_audit.get("max_run_duration_s", ""),
+                         clamp_audit.get("sustained_runs", ""),
+                         clamp_audit.get("sustained_share_of_runs_pct", ""),
+                         clamp_audit.get("tracks_with_sustained_run", ""),
+                         clamp_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
