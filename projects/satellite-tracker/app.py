@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-24 pass angular speed across the sky'
+VERSION='2026-12-24 solar phase angle and illuminated fraction'
 REPEAT_TOLERANCE_DEG=1.0
 REPEAT_MAX_CYCLE_DAYS=30
 # ISS amateur voice downlink. Used as the reference frequency for every
@@ -4486,6 +4486,140 @@ def pass_doppler_profile(range_samples,
             'doppler_profile_verdict':verdict,
             'doppler_profile_note':note}
 
+def _solar_phase_from_vectors(sun_direction,satellite_eci,observer_eci):
+    """Phase geometry from explicit vectors, split out for hand checks.
+
+    The phase angle is the Sun, satellite, observer angle, measured
+    at the satellite between the direction to the Sun and the
+    direction to the observer. Zero degrees is full, with the sunlit
+    face turned toward the observer. Ninety degrees is half. One
+    hundred eighty degrees is backlit, with the dark face toward the
+    observer. For a sphere the lit share of the visible disk is
+    (1 plus cos(phase)) over 2. A diffuse Lambert sphere dims faster
+    than that share suggests, by the phase factor ((pi minus phase)
+    cos(phase) plus sin(phase)) over pi, so at 90 degrees half the
+    disk is lit but the brightness factor is only about 0.318 of
+    full, a penalty of about 1.24 magnitudes. At 180 degrees that
+    factor is zero and the magnitude penalty is reported as None
+    rather than a meaningless huge number from floating point dust.
+    """
+    def checked(vector,label):
+        if (not isinstance(vector,(tuple,list)) or len(vector)!=3
+                or any(isinstance(c,bool)
+                       or not isinstance(c,(int,float))
+                       or not math.isfinite(c) for c in vector)):
+            raise ValueError(label+' must be three finite numbers.')
+        return tuple(float(c) for c in vector)
+    sun=checked(sun_direction,'Sun direction')
+    satellite=checked(satellite_eci,'Satellite position')
+    observer=checked(observer_eci,'Observer position')
+    sun_norm=math.sqrt(sum(c*c for c in sun))
+    to_observer=tuple(o-s for o,s in zip(observer,satellite))
+    observer_norm=math.sqrt(sum(c*c for c in to_observer))
+    if sun_norm==0 or observer_norm==0:
+        raise ValueError('Sun direction and observer offset must be nonzero.')
+    cos_phase=max(-1,min(1,sum(a*b for a,b in zip(sun,to_observer))
+                         /(sun_norm*observer_norm)))
+    phase_rad=math.acos(cos_phase)
+    lambert=max(0.0,((math.pi-phase_rad)*cos_phase
+                     +math.sin(phase_rad))/math.pi)
+    return {'solar_phase_angle_deg':round(math.degrees(phase_rad),1),
+            'solar_phase_illuminated_fraction_pct':
+                round(100*(1+cos_phase)/2,1),
+            'solar_phase_lambert_factor':round(lambert,4),
+            'solar_phase_magnitude_penalty_vs_full':
+                (None if lambert<=1e-12
+                 else round(-2.5*math.log10(lambert),3)+0.0)}
+
+def solar_phase_estimate(pos,dt,obs_lat,obs_lon):
+    """How much of the sunlit side faces the observer, and phase dimming.
+
+    The eclipse check says whether sunlight reaches the satellite
+    and the twilight verdict says whether the sky is dark enough,
+    but neither says which face the observer is looking at. A pass
+    can be sunlit against a dark sky and still be faint because the
+    observer mostly sees the dark side, the same reason a crescent
+    Moon is dimmer than a full Moon. This reports the phase angle,
+    the lit share of the visible disk for a sphere, a Lambert
+    diffuse sphere brightness factor relative to full phase, and
+    that factor as a magnitude penalty. Hand checks: 0 degrees is
+    100 percent lit with factor 1.0 and no penalty, 60 degrees is
+    75 percent lit with factor about 0.609 and a penalty of about
+    0.538 magnitudes, 90 degrees is 50 percent lit with factor
+    about 0.318 and a penalty of about 1.243 magnitudes, and 180
+    degrees is 0 percent lit with factor 0 and no finite penalty.
+
+    Estimate only, and the limits matter. A real satellite is not a
+    diffuse sphere: flat solar panels and polished surfaces throw
+    specular glints that can briefly outshine this model, while
+    orientation, size, surface reflectivity, slant range and air
+    mass are all left out, so this is a relative phase penalty and
+    never an apparent magnitude or a promise of brightness. The Sun
+    direction is the same low precision direction as the shadow
+    check and positions sit on the same spherical Earth. Phase
+    alone does not make a pass visible: the satellite also has to
+    be above the horizon, out of Earth shadow, and against a dark
+    enough sky. In Earth shadow the geometric phase is still
+    reported, but the verdict says plainly that no sunlight is
+    reaching the satellite, so the lit share is not actual light.
+    """
+    values=[pos.get(k) if isinstance(pos,dict) else None
+            for k in ('lat','lon','alt_km')]
+    if (any(isinstance(v,bool) or not isinstance(v,(int,float))
+            or not math.isfinite(v) for v in values)
+            or not -90<=values[0]<=90 or not -180<=values[1]<=180
+            or values[2]<0):
+        raise ValueError('Position latitude, longitude and altitude must be finite and in range, altitude at or above zero.')
+    if (any(isinstance(v,bool) or not isinstance(v,(int,float))
+            or not math.isfinite(v) for v in (obs_lat,obs_lon))
+            or not -90<=obs_lat<=90 or not -180<=obs_lon<=180):
+        raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
+    re=6371
+    def eci(lat_deg,lon_deg,radius):
+        lat,lon=math.radians(lat_deg),math.radians(lon_deg)
+        ecef=(radius*math.cos(lat)*math.cos(lon),
+              radius*math.cos(lat)*math.sin(lon),
+              radius*math.sin(lat))
+        theta=gmst(dt)
+        return (math.cos(theta)*ecef[0]-math.sin(theta)*ecef[1],
+                math.sin(theta)*ecef[0]+math.cos(theta)*ecef[1],
+                ecef[2])
+    result=_solar_phase_from_vectors(
+        sun_direction_eci(dt),
+        eci(values[0],values[1],re+values[2]),
+        eci(obs_lat,obs_lon,re))
+    eclipse=eclipse_status(pos,dt)
+    phase=result['solar_phase_angle_deg']
+    if eclipse['eclipse_status']=='in earth shadow':
+        verdict=('in Earth shadow, so the geometric phase lights '
+                 'nothing right now and the satellite is dark '
+                 'whatever face points at you')
+    elif eclipse['eclipse_status']=='near shadow edge':
+        verdict=('near the shadow edge, so sunlight itself is '
+                 'uncertain and the phase figures may not apply '
+                 'until it clears the edge')
+    elif phase<=45:
+        verdict=('mostly sunlit face toward you, a bright phase '
+                 'for a sunlit pass')
+    elif phase<=90:
+        verdict=('more than half the visible disk lit, a '
+                 'favourable phase though dimmer than full')
+    elif phase<=135:
+        verdict=('less than half the visible disk lit, a '
+                 'crescent like phase that dims the pass')
+    else:
+        verdict=('mostly the dark side toward you, backlit and '
+                 'faint even though the satellite is sunlit')
+    result['solar_phase_eclipse_status']=eclipse['eclipse_status']
+    result['solar_phase_verdict']=verdict
+    result['solar_phase_note']=(
+        'relative phase penalty for a diffuse sphere only, not an '
+        'apparent magnitude: real panels glint specularly and '
+        'orientation, size, reflectivity, range and air mass are '
+        'left out, and visibility still needs the satellite above '
+        'the horizon, out of shadow and against a dark sky')
+    return result
+
 def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
@@ -4506,6 +4640,9 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     current.update(orbital_velocity_energy(current['alt_km']))
     current.update(eclipse_status(current,now))
     current.update(visibility_assessment(current,now,obs_lat,obs_lon,current['elevation_deg']))
+    # Which face is lit toward the observer: a sunlit satellite can
+    # still be faint at a crescent like phase.
+    current.update(solar_phase_estimate(current,now,obs_lat,obs_lon))
     try:
         beta_deg=orbit_beta_angle_deg(line2,now)
     except ValueError:
@@ -4763,6 +4900,9 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                 # Geometry quality is not visibility: the peak verdict
                 # also needs a sunlit satellite and a dark enough sky.
                 'peak_visibility':visibility_assessment(p['max_pos'],p['max_time'],obs_lat,obs_lon,p['max_el']),
+                # Phase at peak: sunlit and dark sky can still be
+                # faint if the dark side faces the observer.
+                'peak_solar_phase':solar_phase_estimate(p['max_pos'],p['max_time'],obs_lat,obs_lon),
                 # Doppler swings from positive while approaching, through
                 # near zero at closest approach, to negative while receding.
                 'doppler_start':doppler_estimate(downlink_mhz,range_rate_km_s(sat,p['start'],obs_lat,obs_lon)),
@@ -4839,9 +4979,9 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Solar phase estimate','phase angle '+c.solar_phase_angle_deg+'°, '+c.solar_phase_illuminated_fraction_pct+'% of the visible disk lit, Lambert factor '+c.solar_phase_lambert_factor+(c.solar_phase_magnitude_penalty_vs_full===null?', no finite magnitude penalty at backlit phase':', about '+c.solar_phase_magnitude_penalty_vs_full+' magnitudes dimmer than full phase')+', '+c.solar_phase_verdict+' ('+c.solar_phase_note+')'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Azimuth continuity audit: ${p.azimuth_continuity_verdict} (${p.azimuth_continuity_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Culmination symmetry: ${p.symmetry_verdict} (${p.symmetry_note}). Range rate profile: ${p.range_rate_verdict} (${p.range_rate_note}). Crossing timing sensitivity: ${p.crossing_timing_verdict} (${p.crossing_timing_note}). Elevation profile shape: ${p.profile_shape_verdict} (${p.profile_shape_note}). Free space path loss: ${p.path_loss_verdict} (${p.path_loss_note}). Air mass: ${p.air_mass_verdict} (${p.air_mass_note}). Sampled Doppler profile: ${p.doppler_profile_verdict} (${p.doppler_profile_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Azimuth continuity audit: ${p.azimuth_continuity_verdict} (${p.azimuth_continuity_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Culmination symmetry: ${p.symmetry_verdict} (${p.symmetry_note}). Range rate profile: ${p.range_rate_verdict} (${p.range_rate_note}). Crossing timing sensitivity: ${p.crossing_timing_verdict} (${p.crossing_timing_note}). Elevation profile shape: ${p.profile_shape_verdict} (${p.profile_shape_note}). Free space path loss: ${p.path_loss_verdict} (${p.path_loss_note}). Air mass: ${p.air_mass_verdict} (${p.air_mass_note}). Sampled Doppler profile: ${p.doppler_profile_verdict} (${p.doppler_profile_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. Peak solar phase: phase angle ${p.peak_solar_phase.solar_phase_angle_deg}°, ${p.peak_solar_phase.solar_phase_illuminated_fraction_pct}% of the visible disk lit, ${p.peak_solar_phase.solar_phase_verdict} (${p.peak_solar_phase.solar_phase_note}). ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

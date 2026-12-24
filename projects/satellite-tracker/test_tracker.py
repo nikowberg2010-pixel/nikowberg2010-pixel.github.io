@@ -3821,3 +3821,127 @@ def test_track_passes_carry_doppler_profile(monkeypatch):
     assert p['doppler_profile_available'] is False
     assert p['doppler_profile_total_swing_khz'] is None
     assert 'truncated' in p['doppler_profile_verdict']
+
+def test_solar_phase_hand_checked_angles():
+    import app, math
+    # Sun toward +x, satellite at (7000, 0, 0), observer placed
+    # 1000 km from it at the stated phase angle, so the angle at
+    # the satellite is exact by construction.
+    def at_phase(deg):
+        observer=(7000+1000*math.cos(math.radians(deg)),
+                  1000*math.sin(math.radians(deg)),0)
+        return app._solar_phase_from_vectors(
+            (1,0,0),(7000,0,0),observer)
+    # Full: lit share 100 percent, Lambert factor 1, no penalty.
+    r=at_phase(0)
+    assert r['solar_phase_angle_deg']==0.0
+    assert r['solar_phase_illuminated_fraction_pct']==100.0
+    assert r['solar_phase_lambert_factor']==1.0
+    assert r['solar_phase_magnitude_penalty_vs_full']==0.0
+    # 60 degrees: (1+cos60)/2 is 75 percent lit, Lambert factor
+    # ((pi-pi/3)*0.5+sin60)/pi is about 0.609, penalty about
+    # 0.538 magnitudes. Brightness falls faster than lit share.
+    r=at_phase(60)
+    assert r['solar_phase_angle_deg']==60.0
+    assert r['solar_phase_illuminated_fraction_pct']==75.0
+    assert r['solar_phase_lambert_factor']==0.609
+    assert r['solar_phase_magnitude_penalty_vs_full']==0.538
+    # Half phase: 50 percent lit but factor 1/pi, about 0.318,
+    # penalty about 1.243 magnitudes.
+    r=at_phase(90)
+    assert r['solar_phase_illuminated_fraction_pct']==50.0
+    assert r['solar_phase_lambert_factor']==0.3183
+    assert r['solar_phase_magnitude_penalty_vs_full']==1.243
+    # 120 degrees: 25 percent lit, factor about 0.109.
+    r=at_phase(120)
+    assert r['solar_phase_illuminated_fraction_pct']==25.0
+    assert r['solar_phase_lambert_factor']==0.109
+    assert r['solar_phase_magnitude_penalty_vs_full']==2.406
+    # Backlit: nothing lit, factor zero, and no finite penalty
+    # is invented from floating point dust.
+    r=at_phase(180)
+    assert r['solar_phase_angle_deg']==180.0
+    assert r['solar_phase_illuminated_fraction_pct']==0.0
+    assert r['solar_phase_lambert_factor']==0.0
+    assert r['solar_phase_magnitude_penalty_vs_full'] is None
+
+def test_solar_phase_overhead_chantilly_and_shadow_honesty():
+    import app
+    pos={'lat':38.8943,'lon':-77.4311,'alt_km':420}
+    obs=(38.8943,-77.4311)
+    # 6 PM Eastern Dec 23 2026 (23:00 UTC), the classic dusk
+    # pass window: sunlit, phase about 77.2 degrees, about
+    # 61.1 percent of the visible disk lit.
+    r=app.solar_phase_estimate(
+        pos,datetime(2026,12,23,23,tzinfo=timezone.utc),*obs)
+    assert r['solar_phase_eclipse_status']=='sunlit'
+    assert r['solar_phase_angle_deg']==77.2
+    assert r['solar_phase_illuminated_fraction_pct']==61.1
+    assert r['solar_phase_lambert_factor']==0.4369
+    assert r['solar_phase_magnitude_penalty_vs_full']==0.899
+    assert 'more than half' in r['solar_phase_verdict']
+    assert 'not an apparent magnitude' in r['solar_phase_note']
+    # Noon Eastern the same day: still sunlit overhead, but the
+    # phase is about 117.6 degrees, only about 26.8 percent lit,
+    # so geometry dims it before the bright sky is even counted.
+    r=app.solar_phase_estimate(
+        pos,datetime(2026,12,23,17,tzinfo=timezone.utc),*obs)
+    assert r['solar_phase_angle_deg']==117.6
+    assert r['solar_phase_illuminated_fraction_pct']==26.8
+    assert 'less than half' in r['solar_phase_verdict']
+    # Midnight Eastern: geometric phase is near full, about
+    # 15.6 degrees and 98.2 percent, but the satellite is in
+    # Earth shadow, so the verdict must not call it lit.
+    r=app.solar_phase_estimate(
+        pos,datetime(2026,12,24,5,tzinfo=timezone.utc),*obs)
+    assert r['solar_phase_eclipse_status']=='in earth shadow'
+    assert r['solar_phase_angle_deg']==15.6
+    assert r['solar_phase_illuminated_fraction_pct']==98.2
+    assert 'lights nothing' in r['solar_phase_verdict']
+
+def test_solar_phase_bad_input():
+    import app, math, pytest
+    pos={'lat':38.8943,'lon':-77.4311,'alt_km':420}
+    dt=datetime(2026,12,23,23,tzinfo=timezone.utc)
+    bad_positions=[None,{}, {'lat':91,'lon':0,'alt_km':420},
+                   {'lat':0,'lon':181,'alt_km':420},
+                   {'lat':0,'lon':0,'alt_km':-1},
+                   {'lat':True,'lon':0,'alt_km':420},
+                   {'lat':math.nan,'lon':0,'alt_km':420}]
+    for bad in bad_positions:
+        with pytest.raises(ValueError):
+            app.solar_phase_estimate(bad,dt,38.8943,-77.4311)
+    for bad_obs in [(91,0),(0,181),(True,0),(math.inf,0)]:
+        with pytest.raises(ValueError):
+            app.solar_phase_estimate(pos,dt,*bad_obs)
+    # Degenerate vectors raise instead of dividing by zero.
+    with pytest.raises(ValueError):
+        app._solar_phase_from_vectors((0,0,0),(7000,0,0),(6371,0,0))
+    with pytest.raises(ValueError):
+        app._solar_phase_from_vectors((1,0,0),(7000,0,0),(7000,0,0))
+    with pytest.raises(ValueError):
+        app._solar_phase_from_vectors((1,0),(7000,0,0),(6371,0,0))
+
+def test_track_carries_solar_phase_current_and_peak(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    assert 0<=current['solar_phase_angle_deg']<=180
+    assert 0<=current['solar_phase_illuminated_fraction_pct']<=100
+    assert 0<=current['solar_phase_lambert_factor']<=1
+    assert 'not an apparent magnitude' in current['solar_phase_note']
+    peak=result['passes'][0]['peak_solar_phase']
+    assert 0<=peak['solar_phase_angle_deg']<=180
+    assert peak['solar_phase_eclipse_status'] in (
+        'sunlit','in earth shadow','near shadow edge')
+    assert peak['solar_phase_verdict']
+    # Phase sits beside, and does not replace, the visibility
+    # and eclipse verdicts.
+    assert 'visibility_verdict' in result['passes'][0]['peak_visibility']
+    assert 'eclipse_status' in result['passes'][0]['peak_eclipse']

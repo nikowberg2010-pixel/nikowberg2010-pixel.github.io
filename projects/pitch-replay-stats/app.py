@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 52
+VERSION = 53
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -7528,6 +7528,420 @@ def direction_reversal_audit(frames, reversal_angle_deg=150.0,
     }
 
 
+def player_acceleration_audit(frames, accel_flag_mps2=8.0,
+                              max_pair_gap_s=1.0):
+    """Audit implied player acceleration between steps (v53).
+
+    The player motion audit (v49) flags steps that are too
+    fast, the frozen position audit (v51) flags steps that
+    barely move, and the direction reversal audit (v52)
+    flags heading flips, but none of them reports how
+    abruptly a track velocity changes. A track can stay
+    under the 11 m/s speed gate and never reverse heading
+    yet jump from standing to near sprint, or stop dead,
+    between two samples, which no player does and which
+    distance and top speed stats still credit as real.
+    This audit works over usable stored frames in stored
+    order: a usable frame is a dict whose players value is
+    a list or tuple and whose t value is a usable number,
+    the same frame rule as the direction reversal audit.
+    A frame that is not a dict, whose players value is
+    missing or not a list or tuple, or whose t value is
+    unusable is excluded and counted by cause, never read
+    as an empty pitch or a zero time. A player entry
+    counts when it is a dict with a usable track id (an
+    integer that is not a bool, or a non empty string)
+    and a usable position (at least two finite numbers).
+    Entries failing that rule are excluded and counted by
+    cause, an entry with an unknown team label still
+    counts, and a duplicate track id in one frame adds an
+    entry but not an appearance, with duplicate entries
+    and frames carrying one reported separately.
+
+    For each track, consecutive appearances in stored
+    order form a step when the time step is positive and
+    at most 1 second, exactly 1 second counts, and the
+    step velocity is the displacement divided by the time
+    step. Pairs over a longer gap or with a nonpositive
+    time step are counted and given no velocity. Two
+    consecutive steps of one track form an acceleration
+    candidate, eligible only when both steps are valid.
+    The implied acceleration is the magnitude of the
+    velocity change divided by the time between the two
+    step midpoints, which is half the sum of the two time
+    steps, so uneven sampling is handled by the same
+    formula. A candidate is flagged when the implied
+    acceleration is strictly above 8 metres per second
+    squared, exactly 8 does not count. A flagged run is a
+    maximal run of consecutive flagged candidates for one
+    track, its duration is the last appearance time of
+    the run minus the first, and a run is a burst run
+    when it holds at least 3 flagged candidates. It
+    reports eligible candidates and candidates touching
+    an excluded step, flagged candidates and their share
+    of eligible candidates, median, mean, and largest
+    implied acceleration and velocity change, run count
+    with median, mean, and longest run duration, the most
+    flagged candidates in one run, burst runs and their
+    share of runs, tracks with a flag or a burst run, and
+    the most flags on one track. The run length is the
+    diagnostic: one flag can be a real explosive first
+    step or a hard stop, while one track flagging sample
+    after sample is the spot to check in the replay.
+
+    Limits, stated plainly. A flag does not prove a wrong
+    detection or an identity swap. A real explosive first
+    step, a hard deceleration into a tackle or a turn, a
+    jump and landing, or a goalkeeper diving can honestly
+    change velocity fast, and this is an average over the
+    time between step midpoints, not a peak acceleration,
+    so it can miss a brief real burst inside one step.
+    Short time steps cut the other way: the same mapping
+    noise divided by a shorter midpoint gap gives a
+    larger implied acceleration, so clips sampled faster
+    flag more for the same position noise and flag shares
+    are not comparable across sample rates. The reverse
+    does not hold either: no flag does not prove positions
+    or identities are right, because a swap onto a player
+    moving at a similar velocity changes little. Stored
+    frames are after stitching, cleaning, and smoothing,
+    so this audits the positions the stats used, not raw
+    detections, and smoothing can both hide a real burst
+    and spread one bad position over neighbouring steps.
+    The audit deletes and repairs nothing: every other
+    stat still uses the stored positions exactly as
+    stored, including flagged ones, so a long burst run
+    means distance and speed numbers for that track
+    deserve a look, not automatic distrust of the whole
+    clip. With no eligible candidate the flagged share
+    and acceleration stats are unavailable, not zero, and
+    with eligible candidates but no flagged run the run
+    duration stats and burst share stay unavailable
+    rather than zero. Fewer than 30 eligible candidates
+    is flagged small sample, and consecutive candidates
+    share a step, so they are not independent
+    observations. Bad input never raises: anything that
+    is not a list or tuple of frames is treated as no
+    frames, and unusable threshold or gap values fall
+    back to their defaults. Synthetic tests only so far;
+    no real footage result is claimed for v53.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(accel_flag_mps2)
+            and accel_flag_mps2 > 0):
+        accel_flag_mps2 = 8.0
+    accel_flag_mps2 = float(accel_flag_mps2)
+    if not (usable_number(max_pair_gap_s)
+            and max_pair_gap_s > 0):
+        max_pair_gap_s = 1.0
+    max_pair_gap_s = float(max_pair_gap_s)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances_by_track = {}
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            continue
+        usable_frames += 1
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances_by_track.setdefault(
+                track_id, []).append(
+                    (float(frame["t"]),
+                     float(entry["pos"][0]),
+                     float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+
+    appearance_pairs = 0
+    step_pairs = 0
+    pairs_excluded_long_gap = 0
+    pairs_excluded_nonpositive_dt = 0
+    accel_candidates = 0
+    eligible_candidates = 0
+    candidates_excluded_invalid_step = 0
+    flagged_candidates = 0
+    accelerations = []
+    velocity_changes = []
+    run_durations = []
+    run_candidates = []
+    tracks_with_step_pairs = 0
+    tracks_with_eligible_candidates = 0
+    tracks_with_flag = 0
+    tracks_with_burst_run = 0
+    max_flags_per_track = None
+    for appearances in appearances_by_track.values():
+        # One step record per consecutive appearance pair:
+        # (dt, vx, vy). Invalid pairs keep a placeholder
+        # so candidates touching them are counted, not
+        # silently skipped.
+        steps = []
+        for (t0, x0, y0), (t1, x1, y1) in zip(
+                appearances, appearances[1:]):
+            appearance_pairs += 1
+            dt = t1 - t0
+            if dt <= 0:
+                pairs_excluded_nonpositive_dt += 1
+                steps.append(None)
+                continue
+            if dt > max_pair_gap_s:
+                pairs_excluded_long_gap += 1
+                steps.append(None)
+                continue
+            step_pairs += 1
+            steps.append((dt, (x1 - x0) / dt, (y1 - y0) / dt))
+        if any(step is not None for step in steps):
+            tracks_with_step_pairs += 1
+        track_eligible = 0
+        track_flags = 0
+        track_has_burst_run = False
+        current_run = 0
+        current_run_start_t = None
+        current_run_end_t = None
+
+        def close_run():
+            nonlocal current_run, track_has_burst_run
+            if current_run:
+                run_durations.append(
+                    current_run_end_t - current_run_start_t)
+                run_candidates.append(current_run)
+                if current_run >= 3:
+                    track_has_burst_run = True
+            current_run = 0
+
+        for index in range(len(steps) - 1):
+            accel_candidates += 1
+            first, second = steps[index], steps[index + 1]
+            if first is None or second is None:
+                candidates_excluded_invalid_step += 1
+                close_run()
+                continue
+            eligible_candidates += 1
+            track_eligible += 1
+            dv = math.hypot(second[1] - first[1],
+                            second[2] - first[2])
+            midpoint_gap = (first[0] + second[0]) / 2
+            accel = dv / midpoint_gap
+            velocity_changes.append(dv)
+            accelerations.append(accel)
+            if accel > accel_flag_mps2 + 1e-9:
+                flagged_candidates += 1
+                track_flags += 1
+                if not current_run:
+                    current_run_start_t = appearances[index][0]
+                current_run += 1
+                current_run_end_t = appearances[index + 2][0]
+            else:
+                close_run()
+        close_run()
+        if track_eligible:
+            tracks_with_eligible_candidates += 1
+            if track_flags:
+                tracks_with_flag += 1
+            if track_has_burst_run:
+                tracks_with_burst_run += 1
+            if (max_flags_per_track is None
+                    or track_flags > max_flags_per_track):
+                max_flags_per_track = track_flags
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    flagged_runs = len(run_durations)
+    burst_runs = sum(
+        1 for count in run_candidates if count >= 3)
+    return {
+        "accel_flag_mps2": accel_flag_mps2,
+        "max_pair_gap_s": max_pair_gap_s,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "distinct_tracks": len(appearances_by_track),
+        "appearances": sum(
+            len(values)
+            for values in appearances_by_track.values()),
+        "tracks_with_step_pairs": tracks_with_step_pairs,
+        "appearance_pairs": appearance_pairs,
+        "step_pairs": step_pairs,
+        "pairs_excluded_long_gap": pairs_excluded_long_gap,
+        "pairs_excluded_nonpositive_dt":
+            pairs_excluded_nonpositive_dt,
+        "accel_candidates": accel_candidates,
+        "eligible_candidates": eligible_candidates,
+        "candidates_excluded_invalid_step":
+            candidates_excluded_invalid_step,
+        "flagged_candidates": flagged_candidates,
+        "flagged_share_of_eligible_pct": share_pct(
+            flagged_candidates, eligible_candidates),
+        "median_accel_mps2": rounded(median(accelerations)),
+        "mean_accel_mps2": (
+            rounded(sum(accelerations) / eligible_candidates)
+            if eligible_candidates else None),
+        "max_accel_mps2": (
+            rounded(max(accelerations))
+            if eligible_candidates else None),
+        "median_velocity_change_mps": rounded(
+            median(velocity_changes)),
+        "mean_velocity_change_mps": (
+            rounded(sum(velocity_changes)
+                    / eligible_candidates)
+            if eligible_candidates else None),
+        "max_velocity_change_mps": (
+            rounded(max(velocity_changes))
+            if eligible_candidates else None),
+        "flagged_runs": flagged_runs,
+        "median_run_duration_s": rounded(
+            median(run_durations), 2),
+        "mean_run_duration_s": (
+            rounded(sum(run_durations) / flagged_runs, 2)
+            if flagged_runs else None),
+        "max_run_duration_s": (
+            rounded(max(run_durations), 2)
+            if flagged_runs else None),
+        "max_run_candidates": (
+            max(run_candidates) if flagged_runs else None),
+        "burst_runs": burst_runs,
+        "burst_share_of_runs_pct": share_pct(
+            burst_runs, flagged_runs),
+        "tracks_with_eligible_candidates":
+            tracks_with_eligible_candidates,
+        "tracks_with_flag": tracks_with_flag,
+        "tracks_with_flag_share_pct": share_pct(
+            tracks_with_flag, tracks_with_eligible_candidates),
+        "tracks_with_burst_run": tracks_with_burst_run,
+        "tracks_with_burst_share_pct": share_pct(
+            tracks_with_burst_run,
+            tracks_with_eligible_candidates),
+        "max_flags_per_track": max_flags_per_track,
+        "small_sample": eligible_candidates < 30,
+        "note": ("Player acceleration audit over usable "
+                 "stored frames in stored order: "
+                 "consecutive appearances of the same "
+                 "track no more than 1 second apart, "
+                 "exactly 1 second counted, step "
+                 "velocity is displacement over time "
+                 "step, implied acceleration is the "
+                 "velocity change magnitude over the "
+                 "time between step midpoints, flagged "
+                 "strictly above 8 metres per second "
+                 "squared with exactly 8 not counted, "
+                 "a burst run at 3 or more consecutive "
+                 "flagged candidates, with candidates "
+                 "touching a longer gap or nonpositive "
+                 "time step counted, given no "
+                 "acceleration, and breaking any run. "
+                 "A flag does not prove a wrong "
+                 "detection or an identity swap: a "
+                 "real explosive first step, a hard "
+                 "deceleration into a tackle or a "
+                 "turn, or a goalkeeper diving can "
+                 "honestly change velocity fast, and "
+                 "this average over step midpoints is "
+                 "not a peak acceleration. Shorter "
+                 "time steps turn the same mapping "
+                 "noise into larger implied "
+                 "acceleration, so flag shares are not "
+                 "comparable across sample rates. One "
+                 "flag can be a real burst, while one "
+                 "track flagging sample after sample "
+                 "points at an identity swap, a "
+                 "detection bouncing between nearby "
+                 "players, or mapping jitter, and no "
+                 "flag does not prove positions or "
+                 "identities are right. Stored frames "
+                 "are after stitching, cleaning, and "
+                 "smoothing, so this audits the "
+                 "positions the stats used, not raw "
+                 "detections. The audit deletes and "
+                 "repairs nothing: other stats still "
+                 "use stored positions as stored, "
+                 "including flagged ones. Under 30 "
+                 "eligible candidates is flagged "
+                 "small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -8514,7 +8928,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "frozen_position_audit":
                 frozen_position_audit(frames_out),
             "direction_reversal_audit":
-                direction_reversal_audit(frames_out)}
+                direction_reversal_audit(frames_out),
+            "player_acceleration_audit":
+                player_acceleration_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -9711,6 +10127,55 @@ def export():
                          reversal_audit.get("tracks_with_zigzag_share_pct", ""),
                          reversal_audit.get("max_reversals_per_track", ""),
                          reversal_audit.get("small_sample", "")])
+    accel_audit = result.get("player_acceleration_audit") or {}
+    if accel_audit:
+        writer.writerow([]); writer.writerow(["player_acceleration_audit", "accel_flag_mps2", "max_pair_gap_s", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "distinct_tracks", "appearances", "tracks_with_step_pairs", "appearance_pairs", "step_pairs", "pairs_excluded_long_gap", "pairs_excluded_nonpositive_dt", "accel_candidates", "eligible_candidates", "candidates_excluded_invalid_step", "flagged_candidates", "flagged_share_of_eligible_pct", "median_accel_mps2", "mean_accel_mps2", "max_accel_mps2", "median_velocity_change_mps", "mean_velocity_change_mps", "max_velocity_change_mps", "flagged_runs", "median_run_duration_s", "mean_run_duration_s", "max_run_duration_s", "max_run_candidates", "burst_runs", "burst_share_of_runs_pct", "tracks_with_eligible_candidates", "tracks_with_flag", "tracks_with_flag_share_pct", "tracks_with_burst_run", "tracks_with_burst_share_pct", "max_flags_per_track", "small_sample"])
+        writer.writerow(["player_acceleration_audit",
+                         accel_audit.get("accel_flag_mps2", ""),
+                         accel_audit.get("max_pair_gap_s", ""),
+                         accel_audit.get("frames_total", ""),
+                         accel_audit.get("usable_frames", ""),
+                         accel_audit.get("unusable_frames_excluded", ""),
+                         accel_audit.get("frames_bad_players", ""),
+                         accel_audit.get("frames_bad_time", ""),
+                         accel_audit.get("player_entries", ""),
+                         accel_audit.get("invalid_track_entries", ""),
+                         accel_audit.get("invalid_position_entries", ""),
+                         accel_audit.get("unknown_team_entries", ""),
+                         accel_audit.get("duplicate_track_entries", ""),
+                         accel_audit.get("frames_with_duplicate_track", ""),
+                         accel_audit.get("distinct_tracks", ""),
+                         accel_audit.get("appearances", ""),
+                         accel_audit.get("tracks_with_step_pairs", ""),
+                         accel_audit.get("appearance_pairs", ""),
+                         accel_audit.get("step_pairs", ""),
+                         accel_audit.get("pairs_excluded_long_gap", ""),
+                         accel_audit.get("pairs_excluded_nonpositive_dt", ""),
+                         accel_audit.get("accel_candidates", ""),
+                         accel_audit.get("eligible_candidates", ""),
+                         accel_audit.get("candidates_excluded_invalid_step", ""),
+                         accel_audit.get("flagged_candidates", ""),
+                         accel_audit.get("flagged_share_of_eligible_pct", ""),
+                         accel_audit.get("median_accel_mps2", ""),
+                         accel_audit.get("mean_accel_mps2", ""),
+                         accel_audit.get("max_accel_mps2", ""),
+                         accel_audit.get("median_velocity_change_mps", ""),
+                         accel_audit.get("mean_velocity_change_mps", ""),
+                         accel_audit.get("max_velocity_change_mps", ""),
+                         accel_audit.get("flagged_runs", ""),
+                         accel_audit.get("median_run_duration_s", ""),
+                         accel_audit.get("mean_run_duration_s", ""),
+                         accel_audit.get("max_run_duration_s", ""),
+                         accel_audit.get("max_run_candidates", ""),
+                         accel_audit.get("burst_runs", ""),
+                         accel_audit.get("burst_share_of_runs_pct", ""),
+                         accel_audit.get("tracks_with_eligible_candidates", ""),
+                         accel_audit.get("tracks_with_flag", ""),
+                         accel_audit.get("tracks_with_flag_share_pct", ""),
+                         accel_audit.get("tracks_with_burst_run", ""),
+                         accel_audit.get("tracks_with_burst_share_pct", ""),
+                         accel_audit.get("max_flags_per_track", ""),
+                         accel_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -10131,7 +10596,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}${frozenPositionLine(t.team)}${directionReversalLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}${frozenPositionLine(t.team)}${directionReversalLine(t.team)}${playerAccelerationLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -10162,6 +10627,7 @@ function playerMotionLine(team){if(team!==0)return '';const q=result.player_moti
 function coincidentTrackLine(team){if(team!==0)return '';const q=result.coincident_track_audit;if(!q||!q.pair_frames||q.median_closest_pair_distance_m===null)return '';const close=q.close_pair_instances?(', '+q.close_pair_instances+' close pair instances at most '+q.close_m+' m apart in '+q.frames_with_close_pair+' of '+q.pair_frames+' pair frames ('+q.frames_with_close_pair_share_pct+'%), '+q.near_identical_pair_instances+' near identical at most '+q.near_identical_m+' m, '+q.distinct_close_pairs+' distinct close pairs with the most persistent pair close in '+q.max_close_frames_per_pair+' frames ('+q.most_frequent_close_pair_share_pct+'% of close instances), '+q.tracks_ever_close+' of '+q.distinct_tracks+' tracks ever close, same team '+q.close_same_team_instances+', cross team '+q.close_cross_team_instances+', unknown team '+q.close_unknown_team_instances):(', no close pair observed');return '<br>Coincident track audit (both teams): median closest pair distance '+q.median_closest_pair_distance_m+' m, mean '+q.mean_closest_pair_distance_m+' m, smallest '+q.min_closest_pair_distance_m+' m over '+q.pair_frames+' frames with at least two stored tracks'+close+' (a close pair does not prove a duplicate detection, two real players shoulder to shoulder in a duel, a wall, or a corner crowd can have mapped centres within half a metre and mapping noise can pull nearby players together, one pair close in most frames points at a duplicated or merged track while brief close pairs across many pairings look like ordinary contests, no close pair does not prove every track is a different player, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including close pairs)';}
 function frozenPositionLine(team){if(team!==0)return '';const q=result.frozen_position_audit;if(!q||!q.step_pairs||q.frozen_share_of_step_pairs_pct===null)return '';const runs=q.frozen_runs?(', '+q.frozen_runs+' frozen runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_steps+' steps, '+q.long_runs+' long runs at '+q.long_run_s+' s or more, '+q.tracks_with_long_run+' of '+q.tracks_with_step_pairs+' tracks with a long run, most frozen steps on one track '+q.max_frozen_steps_per_track):(', no frozen run observed');return '<br>Frozen position audit (both teams): '+q.frozen_step_pairs+' of '+q.step_pairs+' step pairs frozen at most '+q.frozen_step_m+' m ('+q.frozen_share_of_step_pairs_pct+'%), '+q.exact_zero_step_pairs+' exact zero, frozen time '+q.frozen_time_s+' s of '+q.step_time_s+' s step time ('+q.frozen_time_share_pct+'%)'+runs+' (a frozen step does not prove a stale detection, a goalkeeper set for a shot, a player in a wall, or anyone standing still at a stoppage can honestly stay within a centimetre of mapped centre for seconds, a brief frozen step or two is ordinary centimetre rounding while one track frozen for many seconds while play moves points at a stale or coasted detection or a position clamped at a pitch boundary, no frozen step does not prove every position is fresh, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including frozen ones)';}
 function directionReversalLine(team){if(team!==0)return '';const q=result.direction_reversal_audit;if(!q||!q.eligible_turns||q.reversal_share_of_eligible_pct===null)return '';const runs=q.reversal_runs?(', '+q.reversal_runs+' reversal runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_turns+' turns, '+q.zigzag_runs+' zigzag runs at 3 or more consecutive reversals, '+q.tracks_with_zigzag_run+' of '+q.tracks_with_eligible_turns+' tracks with a zigzag run, most reversals on one track '+q.max_reversals_per_track):(', no reversal run observed');const excluded=(q.turns_excluded_short_step+q.turns_excluded_invalid_step)?(', '+q.turns_excluded_short_step+' turn candidates excluded for a short step and '+q.turns_excluded_invalid_step+' touching a longer gap or nonpositive time step given no angle'):'';return '<br>Direction reversal audit (both teams): '+q.reversal_turns+' of '+q.eligible_turns+' eligible turns reversing strictly above '+q.reversal_angle_deg+' degrees ('+q.reversal_share_of_eligible_pct+'%), median heading change '+q.median_heading_change_deg+' degrees, mean '+q.mean_heading_change_deg+', largest '+q.max_heading_change_deg+', both steps at least '+q.min_step_m+' m'+runs+excluded+' (a reversal does not prove an identity swap, a real sharp turn, a cut back inside a defender, or a player checking back to the ball can honestly reverse heading between samples and at a slow sample rate a curved run can look like a reversal, one reversal can be a real cut back while one track reversing sample after sample points at an identity swap at a crossing, a detection bouncing between two nearby players, or mapping jitter, no reversal does not prove identities are right because a swap onto a player running the same way changes no heading and a swap between close players can hide in short steps, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including reversing ones)';}
+function playerAccelerationLine(team){if(team!==0)return '';const q=result.player_acceleration_audit;if(!q||!q.eligible_candidates||q.flagged_share_of_eligible_pct===null)return '';const runs=q.flagged_runs?(', '+q.flagged_runs+' flagged runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_candidates+' candidates, '+q.burst_runs+' burst runs at 3 or more consecutive flags, '+q.tracks_with_burst_run+' of '+q.tracks_with_eligible_candidates+' tracks with a burst run, most flags on one track '+q.max_flags_per_track):(', no flagged run observed');const excluded=q.candidates_excluded_invalid_step?(', '+q.candidates_excluded_invalid_step+' candidates touching a longer gap or nonpositive time step given no acceleration'):'';return '<br>Player acceleration audit (both teams): '+q.flagged_candidates+' of '+q.eligible_candidates+' eligible candidates flagged strictly above '+q.accel_flag_mps2+' m/s squared ('+q.flagged_share_of_eligible_pct+'%), median implied acceleration '+q.median_accel_mps2+' m/s squared, mean '+q.mean_accel_mps2+', largest '+q.max_accel_mps2+', median velocity change '+q.median_velocity_change_mps+' m/s'+runs+excluded+' (a flag does not prove a wrong detection or an identity swap, a real explosive first step, a hard deceleration into a tackle or a turn, or a goalkeeper diving can honestly change velocity fast and this average over step midpoints is not a peak acceleration, shorter time steps turn the same mapping noise into larger implied acceleration so flag shares are not comparable across sample rates, one flag can be a real burst while one track flagging sample after sample points at an identity swap, a detection bouncing between nearby players, or mapping jitter, no flag does not prove positions or identities are right, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including flagged ones)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
