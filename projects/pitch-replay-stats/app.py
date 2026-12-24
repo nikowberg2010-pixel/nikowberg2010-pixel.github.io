@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 48
+VERSION = 49
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -6062,6 +6062,352 @@ def pitch_bounds_audit(frames, far_outside_m=5.0):
     }
 
 
+def player_motion_audit(frames, jump_speed_mps=11.0,
+                        max_pair_gap_s=1.0):
+    """Audit implied player speed between stored samples (v49).
+
+    Distance and top speed in this app silently drop any
+    track step whose implied speed is over 11 metres per
+    second, yet nothing in the result reported how many
+    stored steps that gate removes, how fast stored
+    positions usually imply a player moved, or whether
+    the flagged steps belong to one track or many. A
+    flagged step is the first sign of an id swap to a
+    distant player, a detection on a shadow or a line
+    marking, a calibration jump when the camera moves,
+    or a homography extrapolating past the landmarks,
+    and a large flagged share means distance, top speed,
+    and every shape number built on those positions
+    deserve a look before they are quoted. This audit
+    works over usable stored frames in stored order: a
+    usable frame is a dict whose players value is a list
+    or tuple and whose t value is a usable number. A
+    frame that is not a dict, whose players value is
+    missing or not a list or tuple, or whose t value is
+    unusable is excluded and counted by cause, never
+    read as an empty pitch or a zero time. A player
+    entry counts when it is a dict with a usable track
+    id (an integer that is not a bool, or a non empty
+    string) and a usable position (at least two finite
+    numbers), the same entry rule as the player track
+    audit. Entries failing that rule are excluded and
+    counted by cause, an entry with an unknown team
+    label still counts, and a duplicate track id in one
+    frame adds an entry but not an appearance, so a
+    track never forms a motion pair with itself inside
+    one frame, with duplicate entries and frames
+    carrying one reported separately.
+
+    For each track, consecutive appearances in stored
+    order form an appearance pair. A pair gets an
+    implied speed only when its time step is positive
+    and no more than 1 second: straight line distance
+    over time step, an average between samples and not
+    peak speed. Pairs with a nonpositive time step and
+    pairs more than 1 second apart are counted by cause
+    and get no speed, because across a long loss a
+    player can legitimately travel, stop, and restart,
+    and a backwards or duplicate timestamp cannot price
+    a step at all. A speed pair is flagged only when
+    its implied speed is strictly above 11 metres per
+    second (39.6 km/h), the same gate the distance and
+    top speed calculation applies to track points:
+    exactly 11 is not flagged. It reports the median,
+    mean, and largest implied speed and step distance,
+    the flagged share of speed pairs, the flagged step
+    distance and its share of all step distance, how
+    many tracks carry a flagged pair, and the most
+    flagged pairs on one track. The audit reads stored
+    frames while the distance gate reads track points,
+    so the two counts can differ when stitching,
+    cleaning, or smoothing has moved a position between
+    the two views.
+
+    Limits, stated plainly. A flagged step does not
+    prove a wrong detection or an id swap. A genuine
+    sprint can approach the gate, a small time step
+    turns ordinary mapping noise into a large implied
+    speed because the stored point is a detection
+    centre mapped through the homography and not a
+    surveyed foot position, and a camera pan that the
+    calibration only partly follows shifts every stored
+    position at once. The pattern is what matters: many
+    flagged steps on one track points at that track
+    swapping identity or sitting on a false detection,
+    flagged steps on many tracks in the same stretch
+    points at camera or calibration movement, and one
+    isolated flagged step in a long clip is usually
+    noise the distance gate already removed. The
+    reverse does not hold either: no flagged step does
+    not prove positions or identities are right,
+    because smoothing shrinks jumps, an id can swap to
+    a nearby opponent at a plausible speed, and a
+    shifted homography can move every point smoothly
+    to the wrong place. Stored frames are after
+    stitching, merging, cleaning, and smoothing, so
+    this audits the positions the stats used, not raw
+    detections. The audit deletes and repairs nothing:
+    every other stat still uses the stored positions
+    exactly as stored, including flagged ones, and the
+    distance gate still drops flagged track steps
+    exactly as before. With no speed pair the speed,
+    step distance, and flagged share stats are
+    unavailable, not zero, and with no step distance
+    observed the flagged distance share is unavailable
+    rather than zero. Fewer than 30 speed pairs is
+    flagged small sample, and consecutive frames are
+    not independent observations. Bad input never
+    raises: anything that is not a list or tuple of
+    frames is treated as no frames, and unusable
+    threshold or gap values fall back to their
+    defaults. Synthetic tests only so far; no real
+    footage result is claimed for v49.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(jump_speed_mps)
+            and jump_speed_mps > 0):
+        jump_speed_mps = 11.0
+    jump_speed_mps = float(jump_speed_mps)
+    if not (usable_number(max_pair_gap_s)
+            and max_pair_gap_s > 0):
+        max_pair_gap_s = 1.0
+    max_pair_gap_s = float(max_pair_gap_s)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances_by_track = {}
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            continue
+        usable_frames += 1
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances_by_track.setdefault(
+                track_id, []).append(
+                    (float(frame["t"]),
+                     float(entry["pos"][0]),
+                     float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+
+    speeds = []
+    step_distances = []
+    appearance_pairs = 0
+    pairs_excluded_long_gap = 0
+    pairs_excluded_nonpositive_dt = 0
+    flagged_pairs = 0
+    flagged_distance = 0.0
+    tracks_with_speed_pairs = 0
+    tracks_with_flagged_pair = 0
+    max_flagged_pairs_per_track = None
+    for appearances in appearances_by_track.values():
+        track_speed_pairs = 0
+        track_flagged_pairs = 0
+        for (t0, x0, y0), (t1, x1, y1) in zip(
+                appearances, appearances[1:]):
+            appearance_pairs += 1
+            dt = t1 - t0
+            if dt <= 0:
+                pairs_excluded_nonpositive_dt += 1
+                continue
+            if dt > max_pair_gap_s:
+                pairs_excluded_long_gap += 1
+                continue
+            distance = math.hypot(x1 - x0, y1 - y0)
+            speed = distance / dt
+            speeds.append(speed)
+            step_distances.append(distance)
+            track_speed_pairs += 1
+            if speed > jump_speed_mps:
+                flagged_pairs += 1
+                flagged_distance += distance
+                track_flagged_pairs += 1
+        if track_speed_pairs:
+            tracks_with_speed_pairs += 1
+            if track_flagged_pairs:
+                tracks_with_flagged_pair += 1
+            if (max_flagged_pairs_per_track is None
+                    or track_flagged_pairs
+                    > max_flagged_pairs_per_track):
+                max_flagged_pairs_per_track = (
+                    track_flagged_pairs)
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    speed_pairs = len(speeds)
+    total_step_distance = sum(step_distances)
+    return {
+        "jump_speed_mps": jump_speed_mps,
+        "max_pair_gap_s": max_pair_gap_s,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "distinct_tracks": len(appearances_by_track),
+        "appearances": sum(
+            len(values)
+            for values in appearances_by_track.values()),
+        "tracks_with_speed_pairs": tracks_with_speed_pairs,
+        "appearance_pairs": appearance_pairs,
+        "speed_pairs": speed_pairs,
+        "pairs_excluded_long_gap": pairs_excluded_long_gap,
+        "pairs_excluded_nonpositive_dt":
+            pairs_excluded_nonpositive_dt,
+        "median_implied_speed_mps":
+            rounded(median(speeds), 2),
+        "mean_implied_speed_mps": (
+            rounded(sum(speeds) / speed_pairs, 2)
+            if speed_pairs else None),
+        "max_implied_speed_mps": (
+            rounded(max(speeds), 2) if speed_pairs else None),
+        "median_step_distance_m":
+            rounded(median(step_distances), 2),
+        "mean_step_distance_m": (
+            rounded(total_step_distance / speed_pairs, 2)
+            if speed_pairs else None),
+        "max_step_distance_m": (
+            rounded(max(step_distances), 2)
+            if speed_pairs else None),
+        "total_step_distance_m": (
+            rounded(total_step_distance, 2)
+            if speed_pairs else None),
+        "flagged_jump_pairs": flagged_pairs,
+        "flagged_jump_share_pct":
+            share_pct(flagged_pairs, speed_pairs),
+        "flagged_distance_m": (
+            rounded(flagged_distance, 2)
+            if speed_pairs else None),
+        "flagged_distance_share_pct": (
+            rounded(100 * flagged_distance
+                    / total_step_distance)
+            if total_step_distance else None),
+        "tracks_with_flagged_pair": tracks_with_flagged_pair,
+        "tracks_with_flagged_share_pct": share_pct(
+            tracks_with_flagged_pair,
+            tracks_with_speed_pairs),
+        "max_flagged_pairs_per_track":
+            max_flagged_pairs_per_track,
+        "small_sample": speed_pairs < 30,
+        "note": ("Player motion audit over usable stored "
+                 "frames in stored order: implied speed "
+                 "between consecutive appearances of the "
+                 "same track no more than 1 second apart, "
+                 "straight line distance over time step, "
+                 "flagged only strictly above 11 metres "
+                 "per second, exactly 11 is not flagged, "
+                 "the same gate distance and top speed "
+                 "apply to track points, with pairs over "
+                 "a longer gap or with a nonpositive "
+                 "time step counted and given no speed. "
+                 "A flagged step does not prove a wrong "
+                 "detection or an id swap: a genuine "
+                 "sprint can approach the gate, a small "
+                 "time step turns mapping noise into a "
+                 "large implied speed, and a camera pan "
+                 "the calibration only partly follows "
+                 "shifts every stored position at once. "
+                 "Many flagged steps on one track points "
+                 "at that track swapping identity, "
+                 "flagged steps on many tracks in the "
+                 "same stretch points at camera or "
+                 "calibration movement, and no flagged "
+                 "step does not prove positions or "
+                 "identities are right, because "
+                 "smoothing shrinks jumps and an id can "
+                 "swap to a nearby opponent at a "
+                 "plausible speed. Stored frames are "
+                 "after stitching, cleaning, and "
+                 "smoothing, so this audits the "
+                 "positions the stats used, not raw "
+                 "detections. The audit deletes and "
+                 "repairs nothing: other stats still "
+                 "use stored positions as stored, "
+                 "including flagged ones. Under 30 "
+                 "speed pairs is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -7040,7 +7386,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "detection_count_stability_audit":
                 detection_count_stability_audit(frames_out),
             "pitch_bounds_audit":
-                pitch_bounds_audit(frames_out)}
+                pitch_bounds_audit(frames_out),
+            "player_motion_audit":
+                player_motion_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -8063,6 +8411,45 @@ def export():
                          bounds_audit.get("pitch_h_m", ""),
                          bounds_audit.get("far_outside_m", ""),
                          bounds_audit.get("small_sample", "")])
+    motion_audit = result.get("player_motion_audit") or {}
+    if motion_audit:
+        writer.writerow([]); writer.writerow(["player_motion_audit", "jump_speed_mps", "max_pair_gap_s", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "distinct_tracks", "appearances", "tracks_with_speed_pairs", "appearance_pairs", "speed_pairs", "pairs_excluded_long_gap", "pairs_excluded_nonpositive_dt", "median_implied_speed_mps", "mean_implied_speed_mps", "max_implied_speed_mps", "median_step_distance_m", "mean_step_distance_m", "max_step_distance_m", "total_step_distance_m", "flagged_jump_pairs", "flagged_jump_share_pct", "flagged_distance_m", "flagged_distance_share_pct", "tracks_with_flagged_pair", "tracks_with_flagged_share_pct", "max_flagged_pairs_per_track", "small_sample"])
+        writer.writerow(["player_motion_audit",
+                         motion_audit.get("jump_speed_mps", ""),
+                         motion_audit.get("max_pair_gap_s", ""),
+                         motion_audit.get("frames_total", ""),
+                         motion_audit.get("usable_frames", ""),
+                         motion_audit.get("unusable_frames_excluded", ""),
+                         motion_audit.get("frames_bad_players", ""),
+                         motion_audit.get("frames_bad_time", ""),
+                         motion_audit.get("player_entries", ""),
+                         motion_audit.get("invalid_track_entries", ""),
+                         motion_audit.get("invalid_position_entries", ""),
+                         motion_audit.get("unknown_team_entries", ""),
+                         motion_audit.get("duplicate_track_entries", ""),
+                         motion_audit.get("frames_with_duplicate_track", ""),
+                         motion_audit.get("distinct_tracks", ""),
+                         motion_audit.get("appearances", ""),
+                         motion_audit.get("tracks_with_speed_pairs", ""),
+                         motion_audit.get("appearance_pairs", ""),
+                         motion_audit.get("speed_pairs", ""),
+                         motion_audit.get("pairs_excluded_long_gap", ""),
+                         motion_audit.get("pairs_excluded_nonpositive_dt", ""),
+                         motion_audit.get("median_implied_speed_mps", ""),
+                         motion_audit.get("mean_implied_speed_mps", ""),
+                         motion_audit.get("max_implied_speed_mps", ""),
+                         motion_audit.get("median_step_distance_m", ""),
+                         motion_audit.get("mean_step_distance_m", ""),
+                         motion_audit.get("max_step_distance_m", ""),
+                         motion_audit.get("total_step_distance_m", ""),
+                         motion_audit.get("flagged_jump_pairs", ""),
+                         motion_audit.get("flagged_jump_share_pct", ""),
+                         motion_audit.get("flagged_distance_m", ""),
+                         motion_audit.get("flagged_distance_share_pct", ""),
+                         motion_audit.get("tracks_with_flagged_pair", ""),
+                         motion_audit.get("tracks_with_flagged_share_pct", ""),
+                         motion_audit.get("max_flagged_pairs_per_track", ""),
+                         motion_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -8483,7 +8870,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -8510,6 +8897,7 @@ function playerAuditLine(team){if(team!==0)return '';const q=result.player_track
 function samplingAuditLine(team){if(team!==0)return '';const q=result.frame_sampling_audit;if(!q||q.median_interval_s===null||q.median_interval_s===undefined)return '';const gap=q.long_gap_steps?(', '+q.long_gap_steps+' long gaps over twice the median, longest '+q.longest_long_gap_s+' s, about '+q.estimated_missing_sampled_frames+' missing sampled frames estimated if the median cadence was meant to run through them'):(', no long gaps over twice the median');return '<br>Frame sampling audit (both teams): '+q.timed_frames+' timed frames over a stored span of '+q.stored_span_s+' s, median interval '+q.median_interval_s+' s (about '+q.typical_sampled_fps_est+' sampled fps), '+q.intervals_within_tolerance_share_pct+'% of intervals within 10% of the median, '+q.duplicate_steps+' duplicate and '+q.backwards_steps+' backwards steps'+gap+' (stored frames are sampled frames, so this cannot see dropped source frames between samples and sampled fps is not the source video frame rate, regular timestamps do not prove positions or tracking are right, small jitter can come from timestamps rounded to hundredths, and other stats still use stored timestamps as stored)';}
 function detectionCountLine(team){if(team!==0)return '';const q=result.detection_count_stability_audit;if(!q||!q.usable_frames||q.median_count===null||q.median_count===undefined)return '';const run=q.longest_low_run_frames?(', longest low count run '+q.longest_low_run_frames+' frames'+(q.longest_low_run_s===null?'':' spanning '+q.longest_low_run_s+' s from first to last low frame')):(', no low count run');const change=q.steps_total?(', count unchanged in '+q.unchanged_share_pct+'% of neighbouring steps, mean absolute change '+q.mean_abs_change+' players, largest jump '+q.max_abs_change):(', no neighbouring usable frame pair for a count change');const high=q.frames_high_count===null?'':', '+q.frames_high_count+' high count frames at least one and a half times the median';return '<br>Detection count stability audit (both teams): median '+q.median_count+' detected players per usable frame (mean '+q.mean_count+', range '+q.min_count+' to '+q.max_count+') over '+q.usable_frames+' usable frames, '+q.frames_at_median_share_pct+'% of frames exactly at the median count, '+q.frames_low_count+' low count frames at most half the median including '+q.frames_zero_detections+' with zero detections'+high+run+change+' (a stable count does not prove identities, positions, or calibration are right and the median is this clip median, not a full team target, occlusion, players out of frame, substitutions, a sending off, and camera pan or zoom legitimately change the visible count, a low count can be correct at clip edges or in a close up, stored frames are after stitching and cleaning so this audits the counts the stats used not raw detections, and other stats still use stored frames as stored)';}
 function pitchBoundsLine(team){if(team!==0)return '';const q=result.pitch_bounds_audit;if(!q||!q.usable_frames||!q.player_entries)return '';const over=q.player_entries_outside?(', median overshoot '+q.player_overshoot_median_m+' m, largest '+q.player_overshoot_max_m+' m, '+q.player_far_outside_entries+' far outside entries more than '+q.far_outside_m+' m past a line, sides low x '+q.player_outside_low_x+', high x '+q.player_outside_high_x+', low y '+q.player_outside_low_y+', high y '+q.player_outside_high_y):(', no player overshoot observed');const ball=q.ball_samples?(', ball outside in '+q.ball_outside+' of '+q.ball_samples+' ball samples ('+q.ball_outside_share_pct+'%)'+(q.ball_outside?', largest ball overshoot '+q.ball_overshoot_max_m+' m':'')):(', no usable ball sample');return '<br>Pitch bounds audit (both teams): '+q.player_entries_outside+' of '+q.player_entries+' stored player entries outside the '+q.pitch_w_m+' by '+q.pitch_h_m+' m pitch ('+q.player_outside_share_pct+'%), in '+q.frames_with_outside_player+' of '+q.usable_frames+' usable frames, '+q.distinct_tracks_ever_outside+' of '+q.distinct_tracks+' distinct tracks ever outside, observed player x '+q.player_min_x_m+' to '+q.player_max_x_m+' m and y '+q.player_min_y_m+' to '+q.player_max_y_m+' m'+over+ball+' (an outside position does not prove calibration or detection failed, players step off for a throw in or a corner and the ball is out of play for throw ins, goal kicks, and corners, so a small outside share near a line can be exactly right, many entries far outside or one side carrying almost all of the overshoot points at extrapolation beyond the landmarks, every position inside does not prove calibration is right, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including outside ones)';}
+function playerMotionLine(team){if(team!==0)return '';const q=result.player_motion_audit;if(!q||!q.usable_frames||!q.speed_pairs)return '';const flagged=q.flagged_jump_pairs?(', '+q.flagged_jump_pairs+' flagged steps carrying '+q.flagged_distance_m+' m of step distance ('+q.flagged_distance_share_pct+'% of all step distance) on '+q.tracks_with_flagged_pair+' of '+q.tracks_with_speed_pairs+' tracks, most on one track '+q.max_flagged_pairs_per_track):(', no flagged step observed');const excluded=(q.pairs_excluded_long_gap+q.pairs_excluded_nonpositive_dt)?(', '+q.pairs_excluded_long_gap+' pairs over a longer gap and '+q.pairs_excluded_nonpositive_dt+' pairs with a nonpositive time step given no speed'):'';return '<br>Player motion audit (both teams): median implied speed '+q.median_implied_speed_mps+' m/s, mean '+q.mean_implied_speed_mps+' m/s, largest '+q.max_implied_speed_mps+' m/s over '+q.speed_pairs+' same track sample pairs no more than '+q.max_pair_gap_s+' s apart, '+q.flagged_jump_share_pct+'% flagged strictly above '+q.jump_speed_mps+' m/s, the gate distance and top speed apply'+flagged+excluded+' (a flagged step does not prove a wrong detection or an id swap, a genuine sprint can approach the gate and a small time step turns mapping noise into a large implied speed, many flagged steps on one track points at that track swapping identity while flagged steps on many tracks points at camera or calibration movement, no flagged step does not prove positions or identities are right because smoothing shrinks jumps, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including flagged ones)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

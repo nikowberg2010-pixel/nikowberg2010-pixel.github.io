@@ -3532,6 +3532,231 @@ def pass_crossing_timing_sensitivity(pre_sample,samples,end_sample,
             'crossing_timing_verdict':verdict,
             'crossing_timing_note':note}
 
+def pass_elevation_profile_shape(pre_sample,samples,end_sample,
+                                 threshold_deg=10):
+    """Shape of the elevation profile relative to its sampled peak.
+
+    Peak elevation and duration say how high and how long a pass
+    is, but not whether it is a brief spike through the peak or a
+    broad topped pass that stays near culmination. This reads the
+    same bracketed 2 minute elevation series as the refined times,
+    with no extra propagation. It takes the highest sampled
+    elevation as the peak, forms levels at 50, 75 and 90 percent
+    of that peak, and finds the minutes and fraction of the
+    interpolated pass duration spent at or above each level by
+    straight line interpolation on every segment. The 90 percent
+    fraction doubles as a culmination flatness figure, and a
+    descriptive label follows from it alone: broad topped at
+    0.35 or more, rounded from 0.15, otherwise pointed. Hand
+    check: samples 20, 40, 60, 40, 20 degrees at 2 minute steps
+    between brackets at 0 degrees give a 10 minute pass above
+    10 degrees, 6 minutes above 30 degrees (50 percent of the
+    60 degree peak, fraction 0.60), 3 minutes above 45 degrees
+    (fraction 0.30) and 1.2 minutes above 54 degrees (fraction
+    0.12), so the label is pointed. A plateau at 40 degrees
+    instead gives fractions 0.80, 0.60 and 0.48, broad topped.
+
+    Honest limits: the peak is the highest sample, not the
+    refined culmination, so a true peak between samples would
+    raise every level and could lower each fraction. Straight
+    lines between samples stand in for a curved elevation
+    profile. On a low pass the 50 percent level can fall below
+    the 10 degree pass threshold; that level is then clipped to
+    the pass itself, so its fraction is 1.0 by construction and
+    says nothing about shape, which the verdict states when it
+    happens. Fractions describe shape only, not visibility or
+    pass quality, and the label cutoffs are descriptive
+    shorthand, not a rating. A pass truncated at the edge of the
+    sampled window has an unobserved side that could hold the
+    real peak, so it reports unavailable, and missing,
+    unreadable, out of order or gapped samples get the same
+    treatment. Bad input never raises.
+    """
+    note=('elevation profile shape from the bracketed 2 minute '
+          'samples with no extra propagation; levels are '
+          'percentages of the highest sampled elevation, not '
+          'the refined peak, straight line interpolation '
+          'stands in for the curved profile between samples, '
+          'a level below the pass threshold is clipped to '
+          'the pass itself, and fractions describe shape '
+          'only, not visibility or pass quality')
+    def unavailable(reason):
+        return {'profile_shape_threshold_deg':None,
+                'profile_shape_peak_elevation_deg':None,
+                'profile_shape_peak_sample_time':None,
+                'profile_shape_pass_duration_minutes':None,
+                'profile_shape_level_50pct_deg':None,
+                'profile_shape_level_75pct_deg':None,
+                'profile_shape_level_90pct_deg':None,
+                'profile_shape_minutes_above_50pct_peak':None,
+                'profile_shape_minutes_above_75pct_peak':None,
+                'profile_shape_minutes_above_90pct_peak':None,
+                'profile_shape_fraction_above_50pct_peak':None,
+                'profile_shape_fraction_above_75pct_peak':None,
+                'profile_shape_fraction_above_90pct_peak':None,
+                'profile_shape_culmination_flatness':None,
+                'profile_shape_label':None,
+                'profile_shape_level_50pct_clipped':None,
+                'profile_shape_sample_count':None,
+                'profile_shape_available':False,
+                'profile_shape_verdict':'unavailable, '+reason,
+                'profile_shape_note':note}
+    if (isinstance(threshold_deg,bool)
+            or not isinstance(threshold_deg,(int,float))
+            or not math.isfinite(threshold_deg)
+            or not 0<=float(threshold_deg)<90):
+        return unavailable('the pass threshold could not be '
+                           'read, so no elevation profile '
+                           'shape is claimed')
+    threshold=float(threshold_deg)
+    def parse(sample):
+        if not isinstance(sample,(tuple,list)) or len(sample)!=2:
+            return None
+        when,elevation_deg=sample
+        if not isinstance(when,datetime):
+            return None
+        if (isinstance(elevation_deg,bool)
+                or not isinstance(elevation_deg,(int,float))
+                or not math.isfinite(elevation_deg)):
+            return None
+        return (when,float(elevation_deg))
+    if not isinstance(samples,(tuple,list)) or not samples:
+        return unavailable('the elevation samples for this pass '
+                           'are missing, so no elevation '
+                           'profile shape is claimed')
+    parsed=[parse(sample) for sample in samples]
+    if any(sample is None for sample in parsed):
+        return unavailable('the elevation samples for this pass '
+                           'could not be read, so no elevation '
+                           'profile shape is claimed')
+    if pre_sample is None or end_sample is None:
+        return unavailable('the pass is truncated at the edge of '
+                           'the sampled window, so an '
+                           'unobserved side could hold the '
+                           'real peak and no elevation profile '
+                           'shape is claimed')
+    pre=parse(pre_sample); end=parse(end_sample)
+    if pre is None or end is None:
+        return unavailable('the bracketing elevation samples '
+                           'for this pass could not be read, '
+                           'so no elevation profile shape is '
+                           'claimed')
+    if pre[1]>threshold or end[1]>threshold:
+        return unavailable('the pass has no sampled bracket at '
+                           'or below the threshold on both '
+                           'sides, so it is truncated or '
+                           'unbracketed and no elevation '
+                           'profile shape is claimed')
+    if any(not threshold<el<=90 for when,el in parsed):
+        return unavailable('an elevation sample for this pass '
+                           'is outside the above threshold '
+                           'pass, so no elevation profile '
+                           'shape is claimed')
+    sequence=[pre]+parsed+[end]
+    segments=[]
+    for (t0,el0),(t1,el1) in zip(sequence,sequence[1:]):
+        try:
+            step_minutes=(t1-t0).total_seconds()/60
+        except TypeError:
+            return unavailable('the elevation samples for this '
+                               'pass could not be read, so no '
+                               'elevation profile shape is '
+                               'claimed')
+        if step_minutes<=0:
+            return unavailable('the elevation samples for this '
+                               'pass are out of order, so no '
+                               'elevation profile shape is '
+                               'claimed')
+        if step_minutes>3:
+            return unavailable('a gap over 3 minutes between '
+                               'samples means samples are '
+                               'missing, so the profile shape '
+                               'is not rated from a partial '
+                               'series')
+        segments.append((step_minutes,el0,el1))
+    def minutes_above(level):
+        total=0.0
+        for step,el0,el1 in segments:
+            if el0>=level and el1>=level:
+                total+=step
+            elif el0<level and el1<level:
+                continue
+            else:
+                fraction=(level-el0)/(el1-el0)
+                total+=step*((1-fraction) if el1>el0
+                             else fraction)
+        return total
+    peak_time,peak=max(parsed,key=lambda sample:sample[1])
+    duration=minutes_above(threshold)
+    levels={50:0.5*peak,75:0.75*peak,90:0.9*peak}
+    # Time above a level inside the pass equals time above the
+    # higher of that level and the pass threshold on the whole
+    # bracketed series, which clips a below threshold level to
+    # the pass itself instead of counting time outside it.
+    minutes={pct:minutes_above(max(level,threshold))
+             for pct,level in levels.items()}
+    fractions={pct:minutes[pct]/duration for pct in levels}
+    flatness=fractions[90]
+    if flatness>=0.35:
+        label='broad topped'
+    elif flatness>=0.15:
+        label='rounded'
+    else:
+        label='pointed'
+    clipped=levels[50]<threshold
+    verdict=('elevation profile shape: sampled peak '+
+             str(round(peak,1))+' degrees over a '+
+             str(round(duration,2))+' minute pass above '+
+             str(round(threshold,1))+' degrees; '+
+             str(round(minutes[50],2))+' minutes ('+
+             str(round(100*fractions[50],1))+' percent) at or '
+             'above 50 percent of peak ('+
+             str(round(levels[50],1))+' degrees), '+
+             str(round(minutes[75],2))+' minutes ('+
+             str(round(100*fractions[75],1))+' percent) at or '
+             'above 75 percent ('+str(round(levels[75],1))+
+             ' degrees), and '+str(round(minutes[90],2))+
+             ' minutes ('+str(round(100*fractions[90],1))+
+             ' percent) at or above 90 percent ('+
+             str(round(levels[90],1))+' degrees), so '
+             'culmination flatness is '+
+             str(round(flatness,3))+' and the profile is '+
+             label)
+    if clipped:
+        verdict+=('; the 50 percent level sits below the pass '
+                  'threshold, so it is clipped to the pass '
+                  'itself and its 100 percent fraction says '
+                  'nothing about shape')
+    return {'profile_shape_threshold_deg':round(threshold,1),
+            'profile_shape_peak_elevation_deg':round(peak,1),
+            'profile_shape_peak_sample_time':
+                peak_time.isoformat(),
+            'profile_shape_pass_duration_minutes':round(
+                duration,2),
+            'profile_shape_level_50pct_deg':round(levels[50],1),
+            'profile_shape_level_75pct_deg':round(levels[75],1),
+            'profile_shape_level_90pct_deg':round(levels[90],1),
+            'profile_shape_minutes_above_50pct_peak':round(
+                minutes[50],2),
+            'profile_shape_minutes_above_75pct_peak':round(
+                minutes[75],2),
+            'profile_shape_minutes_above_90pct_peak':round(
+                minutes[90],2),
+            'profile_shape_fraction_above_50pct_peak':round(
+                fractions[50],3),
+            'profile_shape_fraction_above_75pct_peak':round(
+                fractions[75],3),
+            'profile_shape_fraction_above_90pct_peak':round(
+                fractions[90],3),
+            'profile_shape_culmination_flatness':round(
+                flatness,3),
+            'profile_shape_label':label,
+            'profile_shape_level_50pct_clipped':bool(clipped),
+            'profile_shape_sample_count':len(parsed),
+            'profile_shape_available':True,
+            'profile_shape_verdict':verdict,
+            'profile_shape_note':note}
+
 def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
@@ -3748,6 +3973,13 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
         # elevation error, not a claimed timing error.
         crossing_timing=pass_crossing_timing_sensitivity(
             p['pre_sample'],p['samples'],end_sample)
+        # Elevation profile shape from the same bracketed
+        # series. A missing bracket means a truncated side
+        # that could hold the real peak, so it reports
+        # unavailable there. Fractions are of the sampled
+        # peak and describe shape only, not quality.
+        profile_shape=pass_elevation_profile_shape(
+            p['pre_sample'],p['samples'],end_sample)
         start_dir=direction(p['start_pos'],obs_lat,obs_lon)
         peak_dir=direction(p['max_pos'],obs_lat,obs_lon)
         end_dir=direction(end_pos,obs_lat,obs_lon)
@@ -3756,6 +3988,7 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                 **elevation_rates,**azimuth_sweep,**azimuth_continuity,
                 **angular_speed,
                 **symmetry,**range_rate_profile,**crossing_timing,
+                **profile_shape,
                 'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
                 'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
                 'peak_signal':signal_light_time(slant_range_km(p['max_pos'],obs_lat,obs_lon)),
@@ -3847,7 +4080,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
  ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Azimuth continuity audit: ${p.azimuth_continuity_verdict} (${p.azimuth_continuity_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Culmination symmetry: ${p.symmetry_verdict} (${p.symmetry_note}). Range rate profile: ${p.range_rate_verdict} (${p.range_rate_note}). Crossing timing sensitivity: ${p.crossing_timing_verdict} (${p.crossing_timing_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Azimuth continuity audit: ${p.azimuth_continuity_verdict} (${p.azimuth_continuity_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Culmination symmetry: ${p.symmetry_verdict} (${p.symmetry_note}). Range rate profile: ${p.range_rate_verdict} (${p.range_rate_note}). Crossing timing sensitivity: ${p.crossing_timing_verdict} (${p.crossing_timing_note}). Elevation profile shape: ${p.profile_shape_verdict} (${p.profile_shape_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

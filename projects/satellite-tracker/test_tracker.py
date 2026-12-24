@@ -3196,3 +3196,168 @@ def test_track_passes_carry_crossing_timing_sensitivity(monkeypatch):
     assert p['crossing_timing_available'] is False
     assert p['crossing_timing_rise_seconds_per_degree'] is None
     assert 'truncated' in p['crossing_timing_verdict']
+
+def test_pass_elevation_profile_shape_hand_checked_pointed():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked triangular profile. Brackets at 0 degrees,
+    # samples 20, 40, 60, 40, 20 degrees at 2 minute steps, so
+    # every segment slopes 10 degrees per minute. The pass
+    # above 10 degrees runs from minute minus 1 to minute 9,
+    # duration 10 minutes. Peak 60 degrees: 50 percent is
+    # 30 degrees, crossed at minutes 1 and 7, so 6 minutes,
+    # fraction 0.60. 75 percent is 45 degrees, crossed at
+    # 2.5 and 5.5, so 3 minutes, fraction 0.30. 90 percent is
+    # 54 degrees, crossed at 3.4 and 4.6, so 1.2 minutes,
+    # fraction 0.12, culmination flatness 0.12, pointed.
+    r=app.pass_elevation_profile_shape(
+        at(-2,0),
+        [at(0,20),at(2,40),at(4,60),at(6,40),at(8,20)],
+        at(10,0))
+    assert r['profile_shape_available'] is True
+    assert r['profile_shape_threshold_deg']==10.0
+    assert r['profile_shape_peak_elevation_deg']==60.0
+    assert r['profile_shape_peak_sample_time']==at(4,60)[0].isoformat()
+    assert r['profile_shape_pass_duration_minutes']==10.0
+    assert r['profile_shape_level_50pct_deg']==30.0
+    assert r['profile_shape_level_75pct_deg']==45.0
+    assert r['profile_shape_level_90pct_deg']==54.0
+    assert r['profile_shape_minutes_above_50pct_peak']==6.0
+    assert r['profile_shape_minutes_above_75pct_peak']==3.0
+    assert r['profile_shape_minutes_above_90pct_peak']==1.2
+    assert r['profile_shape_fraction_above_50pct_peak']==0.6
+    assert r['profile_shape_fraction_above_75pct_peak']==0.3
+    assert r['profile_shape_fraction_above_90pct_peak']==0.12
+    assert r['profile_shape_culmination_flatness']==0.12
+    assert r['profile_shape_label']=='pointed'
+    assert r['profile_shape_level_50pct_clipped'] is False
+    assert r['profile_shape_sample_count']==5
+    assert 'pointed' in r['profile_shape_verdict']
+    assert 'not the refined peak' in r['profile_shape_note']
+    assert 'not visibility or pass quality' in r['profile_shape_note']
+
+def test_pass_elevation_profile_shape_plateau_and_low_peak():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked plateau. Brackets at 0 degrees, samples
+    # 20, 40, 40, 40, 20 degrees: pass above 10 degrees from
+    # minute minus 1 to 9, duration 10 minutes. Peak 40: the
+    # 50 percent level 20 degrees is held from minute 0 to 8,
+    # 8 minutes, fraction 0.80. 75 percent is 30 degrees,
+    # crossed at 1 and 7, 6 minutes, fraction 0.60. 90
+    # percent is 36 degrees, crossed at 1.6 and 6.4, 4.8
+    # minutes, fraction 0.48, broad topped.
+    r=app.pass_elevation_profile_shape(
+        at(-2,0),
+        [at(0,20),at(2,40),at(4,40),at(6,40),at(8,20)],
+        at(10,0))
+    assert r['profile_shape_available'] is True
+    assert r['profile_shape_pass_duration_minutes']==10.0
+    assert r['profile_shape_minutes_above_50pct_peak']==8.0
+    assert r['profile_shape_minutes_above_75pct_peak']==6.0
+    assert r['profile_shape_minutes_above_90pct_peak']==4.8
+    assert r['profile_shape_fraction_above_50pct_peak']==0.8
+    assert r['profile_shape_fraction_above_75pct_peak']==0.6
+    assert r['profile_shape_fraction_above_90pct_peak']==0.48
+    assert r['profile_shape_culmination_flatness']==0.48
+    assert r['profile_shape_label']=='broad topped'
+    # Low peak clipping. Brackets at 4 degrees, samples 12,
+    # 16, 12 degrees: pass above 10 degrees from minute
+    # minus 0.5 to 4.5, duration 5 minutes. Peak 16: 50
+    # percent is 8 degrees, below the threshold, so it clips
+    # to the whole pass, 5 minutes, fraction 1.0, and says
+    # nothing about shape. 75 percent is 12 degrees, held
+    # minute 0 to 4, fraction 0.80. 90 percent is 14.4
+    # degrees, crossed at 1.2 and 2.8, 1.6 minutes, fraction
+    # 0.32, rounded.
+    r=app.pass_elevation_profile_shape(
+        at(-2,4),[at(0,12),at(2,16),at(4,12)],at(6,4))
+    assert r['profile_shape_available'] is True
+    assert r['profile_shape_peak_elevation_deg']==16.0
+    assert r['profile_shape_pass_duration_minutes']==5.0
+    assert r['profile_shape_level_50pct_deg']==8.0
+    assert r['profile_shape_level_50pct_clipped'] is True
+    assert r['profile_shape_minutes_above_50pct_peak']==5.0
+    assert r['profile_shape_fraction_above_50pct_peak']==1.0
+    assert r['profile_shape_fraction_above_75pct_peak']==0.8
+    assert r['profile_shape_minutes_above_90pct_peak']==1.6
+    assert r['profile_shape_fraction_above_90pct_peak']==0.32
+    assert r['profile_shape_label']=='rounded'
+    assert 'clipped to the pass itself' in r['profile_shape_verdict']
+
+def test_pass_elevation_profile_shape_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,20),at(2,40),at(4,20)]
+    # Truncated at either window edge: an unobserved side
+    # could hold the real peak, so no shape is claimed.
+    for pre,end in ((None,at(6,4)),(at(-2,4),None),(None,None)):
+        r=app.pass_elevation_profile_shape(pre,samples,end)
+        assert r['profile_shape_available'] is False
+        assert r['profile_shape_fraction_above_90pct_peak'] is None
+        assert r['profile_shape_label'] is None
+        assert 'truncated' in r['profile_shape_verdict']
+    # Missing, unreadable, unbracketed, out of pass, gapped,
+    # out of order, bad threshold and mixed timezone input
+    # all return unavailable, never raise.
+    naive=(datetime(2026,1,1,0,2),40)
+    cases=[(at(-2,4),[],at(6,4)),
+           (at(-2,4),None,at(6,4)),
+           (at(-2,4),'nope',at(6,4)),
+           (at(-2,4),[at(0,math.nan),at(2,40)],at(6,4)),
+           (at(-2,math.inf),samples,at(6,4)),
+           (at(-2,4),[at(0,True),at(2,40)],at(6,4)),
+           (at(-2,12),samples,at(6,4)),
+           (at(-2,4),samples,at(6,12)),
+           (at(-2,4),[at(0,10),at(2,40)],at(6,4)),
+           (at(-2,4),[at(0,95),at(2,40)],at(6,4)),
+           (at(-2,4),[at(0,20),at(6,40)],at(8,4)),
+           (at(-2,4),[at(2,40),at(0,20)],at(6,4)),
+           (at(0,4),samples,at(6,4)),
+           ((t0,4,9),samples,at(6,4)),
+           (('nope',4),samples,at(6,4)),
+           (at(-2,4),[at(0,20),naive,at(4,20)],at(6,4))]
+    for pre,bad,end in cases:
+        r=app.pass_elevation_profile_shape(pre,bad,end)
+        assert r['profile_shape_available'] is False
+        assert r['profile_shape_peak_elevation_deg'] is None
+        assert r['profile_shape_culmination_flatness'] is None
+        assert r['profile_shape_verdict'].startswith('unavailable, ')
+        assert 'not the refined peak' in r['profile_shape_note']
+    for bad_threshold in (math.nan,True,'10',-1,90):
+        r=app.pass_elevation_profile_shape(
+            at(-2,4),samples,at(6,4),threshold_deg=bad_threshold)
+        assert r['profile_shape_available'] is False
+
+def test_track_passes_carry_elevation_profile_shape(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['profile_shape_available'] is True
+    # Higher levels hold a smaller share of the pass, every
+    # fraction sits between 0 and 1, and flatness is the
+    # 90 percent fraction.
+    assert 0<p['profile_shape_fraction_above_90pct_peak']<=p['profile_shape_fraction_above_75pct_peak']<=p['profile_shape_fraction_above_50pct_peak']<=1.0
+    assert p['profile_shape_culmination_flatness']==p['profile_shape_fraction_above_90pct_peak']
+    assert p['profile_shape_label'] in ('broad topped','rounded','pointed')
+    assert p['profile_shape_minutes_above_90pct_peak']<=p['profile_shape_pass_duration_minutes']
+    assert 'elevation profile shape' in p['profile_shape_verdict']
+    assert 'not visibility or pass quality' in p['profile_shape_note']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so no shape is claimed in the pass dict.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['profile_shape_available'] is False
+    assert p['profile_shape_fraction_above_90pct_peak'] is None
+    assert 'truncated' in p['profile_shape_verdict']
