@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 56
+    assert result["version"] == 57
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,14 +644,14 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
 
 
 def test_pass_completion_by_third_synthetic():
     from app import pass_completion_by_third, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, start_x, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [start_x, 34]},
@@ -728,14 +728,14 @@ def test_pass_completion_by_third_edges():
     assert all(t["completion_pct"] is None for t in empty["thirds"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_completion_by_third" in demo
     assert demo["pass_completion_by_third"]["attempted"] >= 0
 
 
 def test_pass_completion_by_channel_synthetic():
     from app import pass_completion_by_channel, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, start_y, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, start_y]},
@@ -818,14 +818,14 @@ def test_pass_completion_by_channel_edges():
     assert all(c["completion_pct"] is None for c in empty["channels"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_completion_by_channel" in demo
     assert demo["pass_completion_by_channel"]["attempted"] >= 0
 
 
 def test_pass_completion_by_phase_synthetic():
     from app import pass_completion_by_phase, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team, "t_start": t}
     events = []
@@ -910,14 +910,14 @@ def test_pass_completion_by_phase_edges():
     assert all(p["completion_pct"] is None for p in empty["phases"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_completion_by_phase" in demo
     assert demo["pass_completion_by_phase"]["attempted"] >= 0
 
 
 def test_pass_streaks_synthetic():
     from app import pass_streaks, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "t_start": t, "t_end": t + 0.5,
@@ -1006,14 +1006,14 @@ def test_pass_streaks_edges():
     assert only_cut["streak_count"] == 0
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_streaks" in demo
     assert demo["pass_streaks"]["completed"] >= 0
 
 
 def test_pass_speed_distribution_synthetic():
     from app import pass_speed_distribution, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def ev(team, speed, outcome="completed"):
         # A 20 m straight line pass taking 20 / speed seconds,
         # so the estimated average speed is exactly speed m/s.
@@ -1106,14 +1106,14 @@ def test_pass_speed_distribution_edges():
     assert all(b["share_pct"] is None for b in empty["buckets"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pass_speed_distribution" in demo
     assert demo["pass_speed_distribution"]["completed_with_speed"] >= 0
 
 
 def test_team_compactness_synthetic():
     from app import team_compactness, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def shape(team, cx, scale):
         # Centre player plus four players scale metres away on
         # each axis. Four of five players sit scale metres from
@@ -1225,7 +1225,7 @@ def test_team_compactness_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "team_compactness" in demo
     for team in demo["team_compactness"]["teams"]:
         assert team["frames_used"] == 151
@@ -1235,7 +1235,7 @@ def test_team_compactness_edges():
 
 def test_team_stretch_synthetic():
     from app import team_stretch, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def shape(team, cx, length, width):
         # Four corners plus a centre player, so the bounding
         # box is exactly length by width and the area and
@@ -1371,7 +1371,7 @@ def test_team_stretch_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "team_stretch" in demo
     for team in demo["team_stretch"]["teams"]:
         assert team["frames_used"] == 151
@@ -1382,7 +1382,7 @@ def test_team_stretch_edges():
 
 def test_team_centroid_synthetic():
     from app import team_centroid, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def shape(team, cx, cy):
         # Five players symmetric around (cx, cy), so the
         # centroid is exactly (cx, cy) by hand.
@@ -1507,7 +1507,7 @@ def test_team_centroid_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "team_centroid" in demo
     for team in demo["team_centroid"]["teams"]:
         assert team["frames_used"] == 151
@@ -1518,7 +1518,7 @@ def test_team_centroid_edges():
 
 def test_opponent_pressure_synthetic():
     from app import opponent_pressure, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def line(team, x):
         # Five players in a line, 10 m apart in y.
         return [{"team": team, "pos": [x, 14 + 10 * i]}
@@ -1663,7 +1663,7 @@ def test_opponent_pressure_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "opponent_pressure" in demo
     for team in demo["opponent_pressure"]["teams"]:
         assert team["frames_used"] == 151
@@ -1677,7 +1677,7 @@ def test_opponent_pressure_edges():
 
 def test_teammate_support_synthetic():
     from app import teammate_support, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     def line(team, x, spacing):
         # Five players in a line along y, spacing metres
         # apart, centred on y 34. Every player nearest
@@ -1828,7 +1828,7 @@ def test_teammate_support_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "teammate_support" in demo
     for team in demo["teammate_support"]["teams"]:
         assert team["frames_used"] == 151
@@ -1841,7 +1841,7 @@ def test_teammate_support_edges():
 
 def test_pitch_channel_occupancy_synthetic():
     from app import pitch_channel_occupancy, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Six visible players per team in every one of 30
     # frames, fixed y positions, so every count is exact
     # by hand. Channels are exact thirds of the 68 m
@@ -2006,7 +2006,7 @@ def test_pitch_channel_occupancy_edges():
     # width, so central is the dominant channel at 45.5
     # percent for both teams.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pitch_channel_occupancy" in demo
     for team in demo["pitch_channel_occupancy"]["teams"]:
         assert team["frames_used"] == 151
@@ -2022,7 +2022,7 @@ def test_pitch_channel_occupancy_edges():
 
 def test_ball_side_overload_synthetic():
     from app import ball_side_overload, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Ball fixed at (50, 34). Near spots are all within
     # 4 m of the ball and far spots are all over 15 m
     # away, so every count is exact by hand. Each team
@@ -2229,7 +2229,7 @@ def test_ball_side_overload_edges():
     # shapes stay spread out, so the median near count
     # is one player per team.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "ball_side_overload" in demo
     demo_overload = demo["ball_side_overload"]
     assert demo_overload["frames_used"] == 151
@@ -2254,7 +2254,7 @@ def test_ball_side_overload_edges():
 
 def test_pitch_third_occupancy_synthetic():
     from app import pitch_third_occupancy, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Six visible players per team in every one of 30
     # frames, fixed x positions, so every count is exact
     # by hand. Thirds are 35 m bands on the 105 m pitch:
@@ -2427,7 +2427,7 @@ def test_pitch_third_occupancy_edges():
     # end for either team. That is a scale check on the
     # maths, not a realistic territory example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pitch_third_occupancy" in demo
     demo_thirds = demo["pitch_third_occupancy"]
     assert demo_thirds["frames_total"] == 151
@@ -2462,7 +2462,7 @@ def test_pitch_third_occupancy_edges():
 
 def test_visible_line_gap_synthetic():
     from app import visible_line_gap, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Six visible players per team in
     # every one of 30 frames at fixed x positions, so
     # every gap is exact by hand. Team 0 x values 10,
@@ -2613,7 +2613,7 @@ def test_visible_line_gap_edges():
     # is a scale check on the maths, not a realistic
     # shape example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "visible_line_gap" in demo
     demo_gap = demo["visible_line_gap"]
     assert demo_gap["frames_total"] == 151
@@ -2633,7 +2633,7 @@ def test_visible_line_gap_edges():
 
 def test_visible_centroid_separation_synthetic():
     from app import visible_centroid_separation, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Five visible players per team in
     # every one of 30 frames, placed symmetrically around
     # a stated centre with offsets (-2, 0), (2, 0),
@@ -2801,7 +2801,7 @@ def test_visible_centroid_separation_edges():
     # That is a scale check on the maths, not a
     # realistic shape example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "visible_centroid_separation" in demo
     demo_sep = demo["visible_centroid_separation"]
     assert demo_sep["frames_total"] == 151
@@ -2823,7 +2823,7 @@ def test_visible_centroid_separation_edges():
 
 def test_visible_hull_area_synthetic():
     from app import visible_hull_area, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Five visible players per team in
     # every one of 30 frames: four rectangle corners
     # plus the centre, so the hull is the rectangle and
@@ -3008,7 +3008,7 @@ def test_visible_hull_area_edges():
     # on average and no compact frames. That is a scale
     # check on the maths, not a realistic shape example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "visible_hull_area" in demo
     demo_hull = demo["visible_hull_area"]
     assert demo_hull["frames_total"] == 151
@@ -3032,7 +3032,7 @@ def test_visible_hull_area_edges():
 
 def test_visible_core_spread_synthetic():
     from app import visible_core_spread, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Five visible players per team in
     # every one of 30 frames. With five sorted values the
     # quartile ranks are 0.25 * 4 = 1 and 0.75 * 4 = 3,
@@ -3255,7 +3255,7 @@ def test_visible_core_spread_edges():
     # the demo ball shift and noise. That is a scale
     # check on the maths, not a realistic shape example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "visible_core_spread" in demo
     demo_core = demo["visible_core_spread"]
     assert demo_core["frames_total"] == 151
@@ -3283,7 +3283,7 @@ def test_visible_core_spread_edges():
 
 def test_visible_pairwise_spacing_synthetic():
     from app import visible_pairwise_spacing, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Five visible players per team in
     # every one of 30 frames, all on the line y = 34, so
     # each pair distance is the absolute x difference and
@@ -3486,7 +3486,7 @@ def test_visible_pairwise_spacing_edges():
     # scale check on the maths, not a realistic shape
     # example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "visible_pairwise_spacing" in demo
     demo_pairwise = demo["visible_pairwise_spacing"]
     assert demo_pairwise["frames_total"] == 151
@@ -3509,7 +3509,7 @@ def test_visible_pairwise_spacing_edges():
 
 def test_visible_ball_proximity_synthetic():
     from app import visible_ball_proximity, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Nearest opponent distance already
     # exists as opponent pressure (v33), so v43 measures
     # the nearest visible player to the ball instead.
@@ -3727,7 +3727,7 @@ def test_visible_ball_proximity_edges():
     # scale check on the maths, not a realistic contest
     # example.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "visible_ball_proximity" in demo
     demo_proximity = demo["visible_ball_proximity"]
     assert demo_proximity["frames_total"] == 151
@@ -3760,7 +3760,7 @@ def test_visible_ball_proximity_edges():
 
 def test_ball_track_audit_synthetic():
     from app import ball_track_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Possession, ball side overload
     # (v36), visible ball proximity (v43), and detected
     # passes all trust the stored ball position, but
@@ -3939,7 +3939,7 @@ def test_ball_track_audit_edges():
     # nothing flagged. That is a scale check on the
     # maths, not a detection quality claim.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "ball_track_audit" in demo
     audit = demo["ball_track_audit"]
     assert audit["frames_total"] == 151
@@ -3963,7 +3963,7 @@ def test_ball_track_audit_edges():
 
 def test_player_track_audit_synthetic():
     from app import player_track_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Every player stat trusts stored
     # track ids, but nothing reported whether a track
     # stays present through its own span or keeps
@@ -4226,7 +4226,7 @@ def test_player_track_audit_edges():
     # That is a scale check on the maths, not a
     # detection quality claim.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "player_track_audit" in demo
     audit = demo["player_track_audit"]
     assert audit["frames_total"] == 151
@@ -4255,7 +4255,7 @@ def test_player_track_audit_edges():
 
 def test_frame_sampling_audit_synthetic():
     from app import frame_sampling_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Every speed and distance number
     # divides by a stored time step, but nothing checked
     # the timestamps themselves. Hand check over 35
@@ -4478,7 +4478,7 @@ def test_frame_sampling_audit_demo():
     # is 30, which sampled fps must not be confused
     # with.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "frame_sampling_audit" in demo
     audit = demo["frame_sampling_audit"]
     assert audit["frames_total"] == 151
@@ -4513,7 +4513,7 @@ def test_frame_sampling_audit_demo():
 
 def test_detection_count_stability_audit_synthetic():
     from app import detection_count_stability_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Team shape stats trust however
     # many players were stored each frame, but nothing
     # reported whether that count holds steady. Hand
@@ -4818,7 +4818,7 @@ def test_detection_count_stability_audit_demo():
     # the camera crop alone keeps the visible count
     # below 22 for much of a clip.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "detection_count_stability_audit" in demo
     audit = demo["detection_count_stability_audit"]
     assert audit["frames_total"] == 151
@@ -4859,7 +4859,7 @@ def test_detection_count_stability_audit_demo():
 
 def test_pitch_bounds_audit_synthetic():
     from app import pitch_bounds_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Every shape and third stat trusts
     # stored positions sit on the 105 by 68 pitch, but
     # nothing reported how many fall outside it. Hand
@@ -5163,7 +5163,7 @@ def test_pitch_bounds_audit_demo():
     # about real footage, where players step off the
     # pitch and the ball leaves play.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "pitch_bounds_audit" in demo
     audit = demo["pitch_bounds_audit"]
     assert audit["frames_total"] == 151
@@ -5203,7 +5203,7 @@ def test_pitch_bounds_audit_demo():
 
 def test_player_motion_audit_synthetic():
     from app import player_motion_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Distance and top speed silently
     # drop track steps implying over 11 m/s, but nothing
     # reported how many stored steps that gate removes.
@@ -5457,7 +5457,7 @@ def test_player_motion_audit_demo():
     # footage, where detections jump, ids swap, and the
     # camera moves.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "player_motion_audit" in demo
     audit = demo["player_motion_audit"]
     assert audit["frames_total"] == 151
@@ -5484,7 +5484,7 @@ def test_player_motion_audit_demo():
 
 def test_coincident_track_audit_synthetic():
     from app import coincident_track_audit, VERSION
-    assert VERSION == 56
+    assert VERSION == 57
     # Synthetic only. Suppression, stitching, and merging
     # are meant to leave one stored track per player, but
     # nothing reported two different track ids stored at
@@ -5728,7 +5728,7 @@ def test_coincident_track_audit_demo():
     # contest the ball shoulder to shoulder and
     # detections can double up on one player.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "coincident_track_audit" in demo
     audit = demo["coincident_track_audit"]
     assert audit["frames_total"] == 151
@@ -6022,7 +6022,7 @@ def test_frozen_position_audit_demo():
     # standing player can honestly repeat a rounded
     # position and a coasted track can sit frozen.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "frozen_position_audit" in demo
     audit = demo["frozen_position_audit"]
     assert audit["frames_total"] == 151
@@ -6356,7 +6356,7 @@ def test_direction_reversal_audit_demo():
     # swap claim about real footage, where a real sharp
     # turn can also reverse heading.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "direction_reversal_audit" in demo
     audit = demo["direction_reversal_audit"]
     assert audit["frames_total"] == 151
@@ -6376,7 +6376,7 @@ def test_direction_reversal_audit_demo():
     assert audit["eligible_turns"] == 1348
     assert audit["turns_excluded_short_step"] == 1930
     assert audit["turns_excluded_invalid_step"] == 0
-    assert audit["reversal_turns"] == 563
+    assert audit["reversal_turns"] == 573
     assert audit["reversal_share_of_eligible_pct"] == 41.8
     assert audit["median_heading_change_deg"] == 142.8
     assert audit["mean_heading_change_deg"] == 130.6
@@ -6674,7 +6674,7 @@ def test_player_acceleration_audit_demo():
     # on the maths, not a claim about real footage,
     # where a real explosive first step can also flag.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "player_acceleration_audit" in demo
     audit = demo["player_acceleration_audit"]
     assert audit["frames_total"] == 151
@@ -7002,7 +7002,7 @@ def test_team_count_balance_audit_demo():
     # footage, where a tracked referee alone would make
     # one team show 12.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "team_count_balance_audit" in demo
     audit = demo["team_count_balance_audit"]
     assert audit["frames_total"] == 151
@@ -7320,7 +7320,7 @@ def test_boundary_clamp_audit_demo():
     # not a claim about real footage, where wide
     # players honestly store on the touchline.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "boundary_clamp_audit" in demo
     audit = demo["boundary_clamp_audit"]
     assert audit["frames_total"] == 151
@@ -7645,7 +7645,7 @@ def test_ball_ownership_margin_audit_demo():
     # a claim about real footage, where an owner inside
     # 2.2 m is the normal case.
     demo = demo_result()
-    assert demo["version"] == 56
+    assert demo["version"] == 57
     assert "ball_ownership_margin_audit" in demo
     audit = demo["ball_ownership_margin_audit"]
     assert audit["frames_total"] == 151
@@ -7674,4 +7674,390 @@ def test_ball_ownership_margin_audit_demo():
     assert audit["median_spell_frames"] == 1.0
     assert audit["stable_spells"] == 0
     assert audit["stable_share_of_spells_pct"] == 0.0
+    assert audit["small_sample"] is False
+
+
+def test_possession_estimate_margin_audit():
+    from app import possession_estimate_margin_audit
+    # Synthetic hand check. 40 usable frames half a
+    # second apart, 4 tracks in every frame, ball fixed
+    # at 50, 34, 160 appearances. Frames 0 to 9: track
+    # 1 (team 0) credited at 1.0 m, nearest opponent
+    # track 2 (team 1) at 1.4 m, opponent margin 0.4,
+    # contested, both teams inside 4 m. Frames 10 to
+    # 19: track 2 credited at 3.0 m, loose because it
+    # is at least 2.2 m, nearest opponent track 3
+    # (team 0) at 3.5 m, margin exactly 0.5, contested,
+    # both teams inside. Frames 20 to 24: track 3
+    # credited at 3.8 m, loose and near the 4 m cutoff,
+    # opponent 10 m away, margin 6.2. Frames 25 to 29:
+    # nearest player 5 m away, beyond the radius, no
+    # credit. Frames 30 to 34: track 4 (team 1)
+    # credited at 0.5 m, teammate track 2 runner up at
+    # 0.8 m but nearest opponent track 1 at 2.0 m,
+    # opponent margin 1.5, not contested, both teams
+    # inside. Frames 35 to 39: track 1 credited at
+    # exactly 2.2 m, loose because pass detection needs
+    # strictly inside 2.2 m, opponent 10 m away, margin
+    # 7.8. Credited frames 35 of 40, 87.5 percent, 20
+    # team 0 and 15 team 1, so team 0 holds 57.1
+    # percent of credited frames and team 1 holds
+    # 42.9. Contested frames 20, 57.1 percent of
+    # credited, 10 credited to each team, so flipping
+    # every contested frame moves the team 0 share
+    # between 10 over 35, 28.6 percent, and 30 over 35,
+    # 85.7 percent. Credited distances are 0.5 five
+    # times, 1.0 ten, 2.2 five, 3.0 ten, 3.8 five, so
+    # median 2.2, mean 72.5 over 35 stored rounded
+    # 2.07, largest 3.8. Opponent margins are 0.4 ten
+    # times, 0.5 ten, 1.5 five, 6.2 five, 7.8 five, so
+    # median 0.5, mean 86.5 over 35 stored rounded
+    # 2.47, smallest 0.4. Loose frames 20, 57.1
+    # percent of credited, near cutoff 5, 14.3 percent,
+    # both teams inside 25, 71.4 percent. Spells by
+    # credited team are 10, 10, 5, 5, and 5 frames,
+    # median 5, mean 7.0, longest 10, durations 4.5,
+    # 4.5, 2.0, 2.0, and 2.0 s, median 2.0, mean 3.0,
+    # longest 4.5, team changes 3 because the beyond
+    # radius stretch breaks the chain.
+    frames = []
+    for i in range(40):
+        if i < 10:
+            pos = {1: (0, 51, 34), 2: (1, 51.4, 34),
+                   3: (0, 20, 34), 4: (1, 80, 34)}
+        elif i < 20:
+            pos = {1: (0, 20, 30), 2: (1, 53, 34),
+                   3: (0, 53.5, 34), 4: (1, 80, 34)}
+        elif i < 25:
+            pos = {1: (0, 20, 30), 2: (1, 60, 34),
+                   3: (0, 53.8, 34), 4: (1, 80, 30)}
+        elif i < 30:
+            pos = {1: (0, 45, 34), 2: (1, 80, 30),
+                   3: (0, 20, 30), 4: (1, 80, 40)}
+        elif i < 35:
+            pos = {1: (0, 52, 34), 2: (1, 50, 34.8),
+                   3: (0, 20, 40), 4: (1, 50, 34.5)}
+        else:
+            pos = {1: (0, 52.2, 34), 2: (1, 60, 34),
+                   3: (0, 20, 30), 4: (1, 80, 34)}
+        frames.append({
+            "t": i * 0.5, "ball": [50, 34],
+            "players": [{"track": k, "team": v[0],
+                         "pos": [v[1], v[2]]}
+                        for k, v in pos.items()]})
+    out = possession_estimate_margin_audit(frames)
+    assert out["credit_radius_m"] == 4.0
+    assert out["contested_margin_m"] == 0.5
+    assert out["owner_radius_m"] == 2.2
+    assert out["frames_total"] == 40
+    assert out["usable_frames"] == 40
+    assert out["unusable_frames_excluded"] == 0
+    assert out["frames_no_ball"] == 0
+    assert out["frames_bad_ball"] == 0
+    assert out["frames_ball_no_appearance"] == 0
+    assert out["frames_ball_beyond_radius"] == 5
+    assert out["frames_blocked_unknown_team"] == 0
+    assert out["player_entries"] == 160
+    assert out["appearances"] == 160
+    assert out["credited_frames"] == 35
+    assert out["credited_share_pct"] == 87.5
+    assert out["credited_team0"] == 20
+    assert out["credited_team1"] == 15
+    assert out["team0_share_of_credited_pct"] == 57.1
+    assert out["team1_share_of_credited_pct"] == 42.9
+    assert out["team0_share_flip_low_pct"] == 28.6
+    assert out["team0_share_flip_high_pct"] == 85.7
+    assert out["median_credited_distance_m"] == 2.2
+    assert out["mean_credited_distance_m"] == 2.07
+    assert out["max_credited_distance_m"] == 3.8
+    assert out["median_opponent_margin_m"] == 0.5
+    assert out["mean_opponent_margin_m"] == 2.47
+    assert out["min_opponent_margin_m"] == 0.4
+    assert out["contested_frames"] == 20
+    assert out["contested_share_of_credited_pct"] == 57.1
+    assert out["contested_team0"] == 10
+    assert out["contested_team1"] == 10
+    assert out["credited_without_opponent"] == 0
+    assert out["loose_frames"] == 20
+    assert out["loose_share_of_credited_pct"] == 57.1
+    assert out["near_cutoff_frames"] == 5
+    assert out["near_cutoff_share_of_credited_pct"] == 14.3
+    assert out["both_teams_inside_frames"] == 25
+    assert out["both_teams_inside_share_of_credited_pct"] == 71.4
+    assert out["team_changes"] == 3
+    assert out["possession_spells"] == 5
+    assert out["median_spell_frames"] == 5.0
+    assert out["mean_spell_frames"] == 7.0
+    assert out["max_spell_frames"] == 10
+    assert out["median_spell_duration_s"] == 2.0
+    assert out["mean_spell_duration_s"] == 3.0
+    assert out["max_spell_duration_s"] == 4.5
+    assert out["small_sample"] is False
+    assert "does not prove" in out["note"]
+    assert "exactly" in out["note"] and "4 m" in out["note"]
+    assert "not" in out["note"] and "control" in out["note"]
+    assert "not a" in out["note"]
+    assert "confidence interval" in out["note"]
+    assert "small sample" in out["note"]
+
+
+def test_possession_estimate_margin_audit_edges():
+    from app import possession_estimate_margin_audit
+    # Exclusions are counted, never guessed, and an
+    # unusable frame breaks a possession spell. Frame
+    # at t 0: nearest exactly 4.0 m from the ball, so
+    # no credit, the strict possession rule. Frame at
+    # t 0.5: credited at 3.99 m, loose and near the
+    # cutoff, opponent at 4.49 m, margin exactly 0.5,
+    # contested, opponent outside the radius so not
+    # both teams inside. Frame at t 1.0: two opponents
+    # tied 1 m from the ball, the one stored first
+    # (team 1) is credited, margin 0, contested. Then
+    # a non dict frame, then t 1.5 where team 1 is
+    # credited again but starts a new spell, with a
+    # duplicate entry for the credited track sitting
+    # on the ball that must not replace the first
+    # stored entry, an entry with no track id, an entry
+    # with an unusable position, and bool and string
+    # team values counted as unknown. Then a frame
+    # where an unknown team player nearest the ball
+    # blocks the credit despite a known team player
+    # next nearest inside 4 m, a no ball frame, a bad
+    # ball frame, a lone known team credit with no
+    # opponent appearance (the t 1.5 credit also has
+    # no known opponent, only unknown team entries), a bad players frame, a bad
+    # t frame, and an empty players frame with a
+    # usable ball.
+    frames = [
+        {"t": 0.0, "ball": [50, 34], "players": [
+            {"track": 1, "team": 0, "pos": [54, 34]},
+            {"track": 2, "team": 1, "pos": [60, 34]}]},
+        {"t": 0.5, "ball": [50, 34], "players": [
+            {"track": 1, "team": 0, "pos": [53.99, 34]},
+            {"track": 2, "team": 1, "pos": [54.49, 34]}]},
+        {"t": 1.0, "ball": [50, 34], "players": [
+            {"track": 3, "team": 1, "pos": [49, 34]},
+            {"track": 1, "team": 0, "pos": [51, 34]}]},
+        "junk",
+        {"t": 1.5, "ball": [50, 34], "players": [
+            {"track": 3, "team": 1, "pos": [49, 34]},
+            {"track": 3, "team": 1, "pos": [50, 34]},
+            {"track": 4, "team": 1, "pos": [49, 35.4]},
+            {"pos": [50, 34]},
+            {"track": 9, "team": 0, "pos": "junk"},
+            {"track": 5, "team": True, "pos": [20, 34]},
+            {"track": 6, "team": "0", "pos": [80, 34]}]},
+        {"t": 2.0, "ball": [50, 34], "players": [
+            {"track": 7, "team": 7, "pos": [50.5, 34]},
+            {"track": 1, "team": 0, "pos": [51, 34]}]},
+        {"t": 2.5, "ball": None, "players": [
+            {"track": 1, "team": 0, "pos": [50, 34]}]},
+        {"t": 3.0, "ball": "junk", "players": [
+            {"track": 1, "team": 0, "pos": [50, 34]}]},
+        {"t": 3.5, "ball": [50, 34], "players": [
+            {"track": 8, "team": 0, "pos": [50, 34]}]},
+        {"t": 4.0, "players": "junk"},
+        {"t": None, "players": []},
+        {"t": 4.5, "ball": [50, 34], "players": []},
+    ]
+    out = possession_estimate_margin_audit(frames)
+    assert out["frames_total"] == 12
+    assert out["usable_frames"] == 9
+    assert out["unusable_frames_excluded"] == 3
+    assert out["frames_bad_players"] == 1
+    assert out["frames_bad_time"] == 1
+    assert out["frames_no_ball"] == 1
+    assert out["frames_bad_ball"] == 1
+    assert out["frames_ball_no_appearance"] == 1
+    assert out["frames_ball_beyond_radius"] == 1
+    assert out["frames_blocked_unknown_team"] == 1
+    assert out["player_entries"] == 16
+    assert out["invalid_track_entries"] == 1
+    assert out["invalid_position_entries"] == 1
+    assert out["unknown_team_entries"] == 3
+    assert out["duplicate_track_entries"] == 1
+    assert out["frames_with_duplicate_track"] == 1
+    assert out["appearances"] == 15
+    assert out["credited_frames"] == 4
+    assert out["credited_share_pct"] == 44.4
+    assert out["credited_team0"] == 2
+    assert out["credited_team1"] == 2
+    assert out["team0_share_of_credited_pct"] == 50.0
+    assert out["team1_share_of_credited_pct"] == 50.0
+    assert out["team0_share_flip_low_pct"] == 25.0
+    assert out["team0_share_flip_high_pct"] == 75.0
+    assert out["median_credited_distance_m"] == 1.0
+    assert out["mean_credited_distance_m"] == 1.5
+    assert out["max_credited_distance_m"] == 3.99
+    assert out["median_opponent_margin_m"] == 0.25
+    assert out["mean_opponent_margin_m"] == 0.25
+    assert out["min_opponent_margin_m"] == 0.0
+    assert out["contested_frames"] == 2
+    assert out["contested_share_of_credited_pct"] == 50.0
+    assert out["contested_team0"] == 1
+    assert out["contested_team1"] == 1
+    assert out["credited_without_opponent"] == 2
+    assert out["loose_frames"] == 1
+    assert out["loose_share_of_credited_pct"] == 25.0
+    assert out["near_cutoff_frames"] == 1
+    assert out["both_teams_inside_frames"] == 1
+    assert out["both_teams_inside_share_of_credited_pct"] == 25.0
+    assert out["team_changes"] == 1
+    assert out["possession_spells"] == 4
+    assert out["median_spell_frames"] == 1.0
+    assert out["max_spell_frames"] == 1
+    assert out["median_spell_duration_s"] == 0.0
+    assert out["small_sample"] is True
+    # Custom radii and margin honoured at their exact
+    # edges: credited at 0.9 m inside a 1.0 m credit
+    # radius, loose against a 0.8 m owner radius, near
+    # the cutoff, opponent margin exactly 0.25.
+    custom = possession_estimate_margin_audit(
+        [{"t": 0.0, "ball": [50, 34], "players": [
+            {"track": 1, "team": 0, "pos": [50.9, 34]},
+            {"track": 2, "team": 1, "pos": [51.15, 34]}]}],
+        credit_radius_m=1.0, contested_margin_m=0.25,
+        owner_radius_m=0.8)
+    assert custom["credited_frames"] == 1
+    assert custom["contested_frames"] == 1
+    assert custom["loose_frames"] == 1
+    assert custom["near_cutoff_frames"] == 1
+    # Unusable radius and margin values fall back to
+    # defaults, and values that cannot fit inside a
+    # small custom credit radius fall back to half
+    # of it.
+    fallback = possession_estimate_margin_audit(
+        [], credit_radius_m="junk", contested_margin_m=-1,
+        owner_radius_m="junk")
+    assert fallback["credit_radius_m"] == 4.0
+    assert fallback["contested_margin_m"] == 0.5
+    assert fallback["owner_radius_m"] == 2.2
+    narrow = possession_estimate_margin_audit(
+        [], credit_radius_m=0.4)
+    assert narrow["credit_radius_m"] == 0.4
+    assert narrow["contested_margin_m"] == 0.2
+    assert narrow["owner_radius_m"] == 0.2
+
+
+def test_possession_estimate_margin_audit_empty():
+    from app import possession_estimate_margin_audit
+    # No frames and non list input invent no audit
+    # number: shares, distance, margin, flip range,
+    # and spell stats are unavailable, not zero, and
+    # never the 50 and 50 the headline estimate shows
+    # when nothing is credited.
+    for empty in (possession_estimate_margin_audit([]),
+                  possession_estimate_margin_audit(None),
+                  possession_estimate_margin_audit(123),
+                  possession_estimate_margin_audit(
+                      "not frames")):
+        assert empty["frames_total"] == 0
+        assert empty["usable_frames"] == 0
+        assert empty["credited_frames"] == 0
+        assert empty["credited_share_pct"] is None
+        assert empty["team0_share_of_credited_pct"] is None
+        assert empty["team0_share_flip_low_pct"] is None
+        assert empty["team0_share_flip_high_pct"] is None
+        assert empty["median_credited_distance_m"] is None
+        assert empty["median_opponent_margin_m"] is None
+        assert empty["contested_share_of_credited_pct"] is None
+        assert empty["possession_spells"] == 0
+        assert empty["median_spell_frames"] is None
+        assert empty["small_sample"] is True
+    # All unusable frames are counted by cause and
+    # still invent no share.
+    no_usable = possession_estimate_margin_audit(
+        ["junk", {"t": 0.0, "players": "junk"},
+         {"t": None, "players": []}])
+    assert no_usable["frames_total"] == 3
+    assert no_usable["usable_frames"] == 0
+    assert no_usable["unusable_frames_excluded"] == 3
+    assert no_usable["frames_bad_players"] == 1
+    assert no_usable["frames_bad_time"] == 1
+    assert no_usable["credited_share_pct"] is None
+    # One usable frame with the ball far from every
+    # player has a real zero credited share but
+    # unavailable team shares and flip range, because
+    # no credit was observed.
+    no_credit = possession_estimate_margin_audit(
+        [{"t": 0.0, "ball": [50, 34],
+          "players": [{"track": 1, "team": 0,
+                       "pos": [20, 34]}]}])
+    assert no_credit["usable_frames"] == 1
+    assert no_credit["frames_ball_beyond_radius"] == 1
+    assert no_credit["credited_frames"] == 0
+    assert no_credit["credited_share_pct"] == 0.0
+    assert no_credit["team0_share_of_credited_pct"] is None
+    assert no_credit["team0_share_flip_low_pct"] is None
+    assert no_credit["contested_share_of_credited_pct"] is None
+    assert no_credit["median_opponent_margin_m"] is None
+    assert no_credit["possession_spells"] == 0
+    assert no_credit["median_spell_frames"] is None
+
+
+def test_possession_estimate_margin_audit_demo():
+    from app import demo_result
+    # The demo result carries the audit end to end and
+    # its credited shares match the headline possession
+    # estimate. The demo ball swings around the centre
+    # while both simulated shapes sit in their own
+    # halves, so only 12 of 151 demo frames credit any
+    # team at all, 3 to team 0 and 9 to team 1, the
+    # 25 and 75 percent headline split, and 11 of
+    # those 12 credits are loose, at least 2.2 m from
+    # the ball, with 5 near the 4 m cutoff. No credited
+    # frame is contested and no opponent is inside the
+    # radius in a credited frame, so the flip range
+    # has zero width at 25 percent even though the
+    # share rests on 12 loose credits. That is a scale
+    # check on the maths and a reminder that the
+    # simulation rarely puts a player near the ball,
+    # not a claim about real footage, where a player
+    # inside 4 m is the normal case.
+    demo = demo_result()
+    assert demo["version"] == 57
+    assert "possession_estimate_margin_audit" in demo
+    audit = demo["possession_estimate_margin_audit"]
+    assert audit["frames_total"] == 151
+    assert audit["usable_frames"] == 151
+    assert audit["unusable_frames_excluded"] == 0
+    assert audit["frames_no_ball"] == 0
+    assert audit["frames_bad_ball"] == 0
+    assert audit["frames_ball_no_appearance"] == 0
+    assert audit["frames_ball_beyond_radius"] == 139
+    assert audit["frames_blocked_unknown_team"] == 0
+    assert audit["player_entries"] == 3322
+    assert audit["appearances"] == 3322
+    assert audit["credited_frames"] == 12
+    assert audit["credited_share_pct"] == 7.9
+    assert audit["credited_team0"] == 3
+    assert audit["credited_team1"] == 9
+    assert audit["team0_share_of_credited_pct"] == 25.0
+    assert audit["team1_share_of_credited_pct"] == 75.0
+    assert [t["possession_est_pct"]
+            for t in demo["teams"]] == [25.0, 75.0]
+    assert audit["team0_share_flip_low_pct"] == 25.0
+    assert audit["team0_share_flip_high_pct"] == 25.0
+    assert audit["median_credited_distance_m"] == 3.31
+    assert audit["mean_credited_distance_m"] == 3.14
+    assert audit["max_credited_distance_m"] == 3.96
+    assert audit["median_opponent_margin_m"] == 4.47
+    assert audit["mean_opponent_margin_m"] == 4.81
+    assert audit["min_opponent_margin_m"] == 2.42
+    assert audit["contested_frames"] == 0
+    assert audit["contested_share_of_credited_pct"] == 0.0
+    assert audit["credited_without_opponent"] == 0
+    assert audit["loose_frames"] == 11
+    assert audit["loose_share_of_credited_pct"] == 91.7
+    assert audit["near_cutoff_frames"] == 5
+    assert audit["near_cutoff_share_of_credited_pct"] == 41.7
+    assert audit["both_teams_inside_frames"] == 0
+    assert audit["team_changes"] == 0
+    assert audit["possession_spells"] == 3
+    assert audit["median_spell_frames"] == 4.0
+    assert audit["mean_spell_frames"] == 4.0
+    assert audit["max_spell_frames"] == 5
+    assert audit["median_spell_duration_s"] == 0.6
+    assert audit["mean_spell_duration_s"] == 0.6
+    assert audit["max_spell_duration_s"] == 0.8
     assert audit["small_sample"] is False

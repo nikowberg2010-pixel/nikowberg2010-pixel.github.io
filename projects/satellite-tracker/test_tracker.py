@@ -4260,3 +4260,117 @@ def test_track_carries_solar_elongation_current_and_peak(monkeypatch):
     assert 'visibility_verdict' in result['passes'][0]['peak_visibility']
     assert 'Solar elongation from you' in app.HTML
     assert 'Solar elongation at peak' in app.HTML
+
+def test_parallax_vector_hand_checked():
+    import app, math
+    # Observer at (6371, 0, 0). Satellite overhead along the
+    # same radial line: geocentric and look directions
+    # coincide, parallax zero.
+    assert app._parallax_from_vectors(
+        (6791,0,0),(6371,0,0))==0.0
+    # Satellite on the horizon at 420 km altitude: slant
+    # range sqrt(6791 squared minus 6371 squared) is about
+    # 2351.178 km along +y, and parallax is the horizon
+    # maximum asin(6371 over 6791), about 69.744 degrees.
+    assert app._parallax_from_vectors(
+        (6371,math.sqrt(6791**2-6371**2),0),(6371,0,0))==69.744
+    # Satellite over longitude plus 90 at 420 km: angle
+    # between (0, 6791, 0) and look vector (minus 6371,
+    # 6791, 0) is atan(6371 over 6791), about 43.172
+    # degrees, matching the below horizon geometry the
+    # equatorial test reports at elevation minus 43.172.
+    assert app._parallax_from_vectors(
+        (0,6791,0),(6371,0,0))==43.172
+
+def test_parallax_overhead_elevation_law_and_geo():
+    import app, math
+    # Directly overhead Chantilly at 420 km: zero parallax,
+    # horizon maximum asin(6371 over 6791) about 69.744.
+    r=app.topocentric_parallax_estimate(
+        {'lat':38.8943,'lon':-77.4311,'alt_km':420},
+        38.8943,-77.4311)
+    assert r['parallax_deg']==0.0
+    assert r['parallax_horizontal_max_deg']==69.744
+    assert r['parallax_above_horizon'] is True
+    assert 'nearly overhead' in r['parallax_verdict']
+    assert 'already include this shift' in r['parallax_note']
+    # Law of sines, sin(parallax) equals 6371 cos(elevation)
+    # over 6791: at 45 degrees elevation about 41.558
+    # degrees, at the 10 degree pass threshold about
+    # 67.503. Build those elevations by bisecting the
+    # longitude offset on the equator, then check the
+    # reported angle against the hand formula.
+    for target,expected in ((45,41.558),(10,67.503)):
+        lo,hi=0.0,90.0
+        for _ in range(60):
+            mid=(lo+hi)/2
+            el=app.elevation(
+                {'lat':0,'lon':mid,'alt_km':420},0,0)
+            if el>target: lo=mid
+            else: hi=mid
+        r=app.topocentric_parallax_estimate(
+            {'lat':0,'lon':(lo+hi)/2,'alt_km':420},0,0)
+        assert r['parallax_satellite_elevation_deg']==float(target)
+        assert r['parallax_deg']==expected
+        assert r['parallax_deg']<r['parallax_horizontal_max_deg']
+    # Geostationary altitude: horizon maximum asin(6371
+    # over 42157) is only about 8.692 degrees. Over
+    # longitude plus 90 it sits below this observer horizon
+    # at about minus 8.6 degrees elevation with parallax
+    # about 8.594, flagged geometric only, not observable.
+    r=app.topocentric_parallax_estimate(
+        {'lat':0,'lon':90,'alt_km':35786},0,0)
+    assert r['parallax_horizontal_max_deg']==8.692
+    assert r['parallax_deg']==8.594
+    assert r['parallax_above_horizon'] is False
+    assert 'not observable' in r['parallax_verdict']
+    # Antipode: directions coincide again at zero, but
+    # below the horizon, so zero must not read as overhead.
+    r=app.topocentric_parallax_estimate(
+        {'lat':-38.8943,'lon':102.5689,'alt_km':420},
+        38.8943,-77.4311)
+    assert r['parallax_deg']==0.0
+    assert r['parallax_above_horizon'] is False
+    assert 'not observable' in r['parallax_verdict']
+
+def test_parallax_bad_input():
+    import app, math, pytest
+    for bad in (None,{}, {'lat':91,'lon':0,'alt_km':420},
+                {'lat':0,'lon':181,'alt_km':420},
+                {'lat':0,'lon':0,'alt_km':-1},
+                {'lat':math.nan,'lon':0,'alt_km':420}):
+        with pytest.raises(ValueError):
+            app.topocentric_parallax_estimate(bad,38.8943,-77.4311)
+    for bad_obs in [(91,0),(0,181),(True,0),(math.inf,0)]:
+        with pytest.raises(ValueError):
+            app.topocentric_parallax_estimate(
+                {'lat':0,'lon':0,'alt_km':420},*bad_obs)
+    with pytest.raises(ValueError):
+        app._parallax_from_vectors((0,0,0),(6371,0,0))
+    with pytest.raises(ValueError):
+        app._parallax_from_vectors((6791,0,0),(6791,0,0))
+    with pytest.raises(ValueError):
+        app._parallax_from_vectors((1,0),(6371,0,0))
+
+def test_track_carries_parallax_current_and_peak(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    result=app.track('ISS (ZARYA)',38.8943,-77.4311)
+    current=result['current']
+    assert 0<=current['parallax_deg']<=current['parallax_horizontal_max_deg']
+    assert current['parallax_horizontal_max_deg']==69.744
+    assert 'already include this shift' in current['parallax_note']
+    peak=result['passes'][0]['peak_parallax']
+    assert peak['parallax_above_horizon'] is True
+    assert 0<=peak['parallax_deg']<=69.744
+    assert peak['parallax_verdict']
+    # Parallax sits beside, and does not replace, the
+    # equatorial coordinates that already include it.
+    assert 'look_right_ascension_deg' in result['passes'][0]['peak_equatorial']
+    assert 'Topocentric parallax angle' in app.HTML
+    assert 'Parallax at peak' in app.HTML

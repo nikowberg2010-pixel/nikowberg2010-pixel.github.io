@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 56
+VERSION = 57
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -9380,6 +9380,501 @@ def ball_ownership_margin_audit(frames, owner_radius_m=2.2,
     }
 
 
+def possession_estimate_margin_audit(
+        frames, credit_radius_m=4.0,
+        contested_margin_m=0.5, owner_radius_m=2.2):
+    """Audit how contested the possession estimate is (v57).
+
+    The headline possession estimate credits each stored
+    frame to the team of the single nearest tracked
+    player when that player is strictly inside 4 m of
+    the stored ball, then reports each team share of
+    credited frames, or 50 and 50 when no frame is
+    credited. The ball ownership margin audit (v56)
+    grades the tighter 2.2 m owner call pass detection
+    makes and states plainly that it does not grade
+    this looser 4 m call, so until now nothing reported
+    how many credited frames had an opponent almost as
+    close to the ball, how many credits went to a player
+    too far away to be a pass owner at all, or how far
+    the reported share could move if the close calls
+    flipped. A usable frame is a dict whose players
+    value is a list or tuple and whose t value is a
+    usable number, and a player entry counts when it is
+    a dict with a usable track id and a usable position,
+    the same entry rule as the ball ownership margin
+    audit. A duplicate track id in one frame adds an
+    entry but not an appearance, so the first stored
+    entry for a track is the one the credit reads. An
+    appearance has a known team only when its team value
+    is the integer 0 or the integer 1. A frame with no
+    ball value and a frame with an unusable ball value
+    are counted separately, and neither is credited.
+
+    A frame is credited when the nearest appearance is
+    strictly inside 4 m, exactly 4 m credits nobody,
+    and that nearest appearance has a known team, which
+    is the call the possession estimate makes, with a
+    tie for nearest going to the appearance stored
+    first. A nearest appearance inside 4 m with an
+    unknown team blocks the credit entirely, even when
+    a known team player is next nearest inside 4 m,
+    and those blocked frames are counted on their own,
+    as are frames whose nearest appearance is at or
+    beyond 4 m and frames with a usable ball but no
+    appearance at all. The opponent margin is the
+    distance of the nearest known opponent appearance
+    minus the credited distance, so a teammate runner
+    up, who cannot flip the credited team, never makes
+    a frame contested here. A credited frame is
+    contested when a known opponent exists and the
+    opponent margin is at most 0.5 m, exactly 0.5
+    counts. A credited frame is loose when the credited
+    distance is at least 2.2 m, so the credited player
+    is inside the possession radius but outside the
+    strict pass owner radius and pass detection would
+    name no owner from that player. A credited frame is
+    near the cutoff when the credited distance is more
+    than 3.5 m. A credited frame has both teams inside
+    the radius when the nearest known opponent is also
+    strictly inside 4 m, whatever the margin. A
+    possession spell is a maximal run of consecutive
+    usable frames credited to the same team, and its
+    duration is the last frame time of the run minus
+    the first. The audit also reports the team 0 share
+    of credited frames beside the range that share
+    would span if every contested frame credited to
+    team 0 flipped to team 1 at one end, or every
+    contested frame credited to team 1 flipped to team
+    0 at the other, so the width of that range is the
+    contested share itself. That range is a sensitivity
+    bound on close calls only, not a confidence
+    interval.
+
+    Limits, stated plainly. Nearest inside 4 m is a
+    proxy for possession, not control: a loose ball
+    rolling toward a defender credits the defending
+    team, a player 3.9 m away with no touch credits
+    their team, and the team actually keeping the ball
+    can lose the credit whenever an opponent presses
+    closer to the stored ball position than the player
+    on it. A contested frame does not prove the credit
+    is wrong, because a real press puts an opponent
+    honestly within half a metre of the ball distance
+    while the credited team keeps possession. No
+    contested frames does not prove the share is right
+    either, because a ball position error, a calibration
+    shift, a nearer player the detector missed, or a
+    wrong team label can credit the wrong team with a
+    wide opponent margin, and this audit can only
+    compare appearances that were stored. The flip range
+    understates total error for the same reason: it
+    only moves frames already flagged contested, so
+    uncontested wrong credits and uncredited frames
+    where one team plainly had the ball sit outside it.
+    Credited shares weight every stored frame equally,
+    so they inherit the sampling cadence of the stored
+    frames and are not time weighted possession. Stored
+    frames are after stitching, merging, cleaning, and
+    smoothing, so this audits the positions the
+    possession estimate used, not raw detections. The
+    audit deletes and repairs nothing: the possession
+    estimate still credits the nearest player inside
+    4 m exactly as before, including in contested and
+    loose frames, and still shows 50 and 50 when no
+    frame is credited, which this audit reports as an
+    unavailable share rather than a measured tie. With
+    no credited frame the credited shares, distance
+    stats, margin stats, and flip range are unavailable,
+    not zero. Fewer than 30 usable frames is flagged
+    small sample, and neighbouring frames are not
+    independent observations because the same team
+    keeps the ball across them. Bad input never raises:
+    anything that is not a list or tuple of frames is
+    treated as no frames, and unusable radius or margin
+    values fall back to their defaults. Synthetic tests
+    only so far; no real footage result is claimed for
+    v57.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(credit_radius_m)
+            and 0 < credit_radius_m <= 20):
+        credit_radius_m = 4.0
+    credit_radius_m = float(credit_radius_m)
+    if not (usable_number(contested_margin_m)
+            and 0 <= contested_margin_m < credit_radius_m):
+        contested_margin_m = (
+            0.5 if 0.5 < credit_radius_m
+            else credit_radius_m / 2)
+    contested_margin_m = float(contested_margin_m)
+    if not (usable_number(owner_radius_m)
+            and 0 < owner_radius_m < credit_radius_m):
+        owner_radius_m = (
+            2.2 if 2.2 < credit_radius_m
+            else credit_radius_m / 2)
+    owner_radius_m = float(owner_radius_m)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    frames_no_ball = 0
+    frames_bad_ball = 0
+    frames_ball_no_appearance = 0
+    frames_ball_beyond_radius = 0
+    frames_blocked_unknown_team = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances = 0
+    credited_frames = 0
+    credited_team0 = 0
+    credited_team1 = 0
+    credited_distances = []
+    opponent_margins = []
+    contested_frames = 0
+    contested_team0 = 0
+    contested_team1 = 0
+    credited_without_opponent = 0
+    loose_frames = 0
+    near_cutoff_frames = 0
+    both_teams_inside_frames = 0
+    team_changes = 0
+    spell_frames = []
+    spell_durations = []
+    active_spell = None
+    previous_team = None
+
+    def close_spell():
+        nonlocal active_spell
+        if active_spell is not None:
+            count, start_t, end_t = active_spell[1:]
+            spell_frames.append(count)
+            spell_durations.append(end_t - start_t)
+            active_spell = None
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            close_spell()
+            previous_team = None
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            close_spell()
+            previous_team = None
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            close_spell()
+            previous_team = None
+            continue
+        usable_frames += 1
+        t = float(frame["t"])
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        frame_appearances = []
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            team = entry.get("team")
+            known_team = (team if isinstance(team, int)
+                          and not isinstance(team, bool)
+                          and team in (0, 1) else None)
+            if known_team is None:
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances += 1
+            frame_appearances.append(
+                (track_id, known_team,
+                 float(entry["pos"][0]),
+                 float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        ball = frame.get("ball")
+        if ball is None:
+            frames_no_ball += 1
+            close_spell()
+            previous_team = None
+            continue
+        if not usable_point(ball):
+            frames_bad_ball += 1
+            close_spell()
+            previous_team = None
+            continue
+        if not frame_appearances:
+            frames_ball_no_appearance += 1
+            close_spell()
+            previous_team = None
+            continue
+        ball_x = float(ball[0])
+        ball_y = float(ball[1])
+        ranked = sorted(
+            ((math.hypot(x - ball_x, y - ball_y), order,
+              known_team)
+             for order, (track_id, known_team, x, y)
+             in enumerate(frame_appearances)),
+            key=lambda row: (row[0], row[1]))
+        nearest_distance, _, nearest_team = ranked[0]
+        if nearest_distance >= credit_radius_m:
+            frames_ball_beyond_radius += 1
+            close_spell()
+            previous_team = None
+            continue
+        if nearest_team is None:
+            frames_blocked_unknown_team += 1
+            close_spell()
+            previous_team = None
+            continue
+        credited_frames += 1
+        credited_distances.append(nearest_distance)
+        if nearest_team == 0:
+            credited_team0 += 1
+        else:
+            credited_team1 += 1
+        if nearest_distance >= owner_radius_m:
+            loose_frames += 1
+        if nearest_distance > (credit_radius_m
+                               - contested_margin_m):
+            near_cutoff_frames += 1
+        opponent_distances = [
+            distance for distance, _, team in ranked
+            if team is not None and team != nearest_team]
+        if not opponent_distances:
+            credited_without_opponent += 1
+        else:
+            opponent_distance = min(opponent_distances)
+            margin = opponent_distance - nearest_distance
+            opponent_margins.append(margin)
+            if opponent_distance < credit_radius_m:
+                both_teams_inside_frames += 1
+            if margin <= contested_margin_m + 1e-9:
+                contested_frames += 1
+                if nearest_team == 0:
+                    contested_team0 += 1
+                else:
+                    contested_team1 += 1
+        if (previous_team is not None
+                and previous_team != nearest_team):
+            team_changes += 1
+        previous_team = nearest_team
+        if (active_spell is not None
+                and active_spell[0] == nearest_team):
+            active_spell = (nearest_team,
+                            active_spell[1] + 1,
+                            active_spell[2], t)
+        else:
+            close_spell()
+            active_spell = (nearest_team, 1, t, t)
+    close_spell()
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    def mean_of(values, places=2):
+        if not values:
+            return None
+        return rounded(sum(values) / len(values), places)
+
+    spells = len(spell_frames)
+    return {
+        "credit_radius_m": credit_radius_m,
+        "contested_margin_m": contested_margin_m,
+        "owner_radius_m": owner_radius_m,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "frames_no_ball": frames_no_ball,
+        "frames_bad_ball": frames_bad_ball,
+        "frames_ball_no_appearance":
+            frames_ball_no_appearance,
+        "frames_ball_beyond_radius":
+            frames_ball_beyond_radius,
+        "frames_blocked_unknown_team":
+            frames_blocked_unknown_team,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "appearances": appearances,
+        "credited_frames": credited_frames,
+        "credited_share_pct": share_pct(
+            credited_frames, usable_frames),
+        "credited_team0": credited_team0,
+        "credited_team1": credited_team1,
+        "team0_share_of_credited_pct": share_pct(
+            credited_team0, credited_frames),
+        "team1_share_of_credited_pct": share_pct(
+            credited_team1, credited_frames),
+        "team0_share_flip_low_pct": share_pct(
+            credited_team0 - contested_team0,
+            credited_frames),
+        "team0_share_flip_high_pct": share_pct(
+            credited_team0 + contested_team1,
+            credited_frames),
+        "median_credited_distance_m": rounded(
+            median(credited_distances), 2),
+        "mean_credited_distance_m": mean_of(
+            credited_distances),
+        "max_credited_distance_m": (
+            rounded(max(credited_distances), 2)
+            if credited_distances else None),
+        "median_opponent_margin_m": rounded(
+            median(opponent_margins), 2),
+        "mean_opponent_margin_m": mean_of(opponent_margins),
+        "min_opponent_margin_m": (
+            rounded(min(opponent_margins), 2)
+            if opponent_margins else None),
+        "contested_frames": contested_frames,
+        "contested_share_of_credited_pct": share_pct(
+            contested_frames, credited_frames),
+        "contested_team0": contested_team0,
+        "contested_team1": contested_team1,
+        "credited_without_opponent":
+            credited_without_opponent,
+        "loose_frames": loose_frames,
+        "loose_share_of_credited_pct": share_pct(
+            loose_frames, credited_frames),
+        "near_cutoff_frames": near_cutoff_frames,
+        "near_cutoff_share_of_credited_pct": share_pct(
+            near_cutoff_frames, credited_frames),
+        "both_teams_inside_frames": both_teams_inside_frames,
+        "both_teams_inside_share_of_credited_pct":
+            share_pct(both_teams_inside_frames,
+                      credited_frames),
+        "team_changes": team_changes,
+        "possession_spells": spells,
+        "median_spell_frames": rounded(median(spell_frames)),
+        "mean_spell_frames": mean_of(spell_frames, 1),
+        "max_spell_frames": (
+            max(spell_frames) if spell_frames else None),
+        "median_spell_duration_s": rounded(
+            median(spell_durations), 2),
+        "mean_spell_duration_s": mean_of(spell_durations),
+        "max_spell_duration_s": (
+            rounded(max(spell_durations), 2)
+            if spell_durations else None),
+        "small_sample": usable_frames < 30,
+        "note": ("Possession estimate margin audit over "
+                 "usable stored frames in stored order: "
+                 "a frame is credited to the team of "
+                 "the appearance nearest the stored "
+                 "ball strictly inside 4 m, exactly "
+                 "4 m credits nobody, a tie for nearest "
+                 "goes to the appearance stored first, "
+                 "and a nearest appearance with an "
+                 "unknown team blocks the credit even "
+                 "when a known team player is next "
+                 "nearest. The opponent margin is the "
+                 "nearest known opponent distance "
+                 "minus the credited distance, so a "
+                 "teammate runner up never makes a "
+                 "frame contested, and a credited "
+                 "frame is contested when that margin "
+                 "is at most 0.5 m with exactly 0.5 "
+                 "counted. A credited frame is loose "
+                 "when the credited distance is at "
+                 "least 2.2 m, inside the possession "
+                 "radius but outside the strict pass "
+                 "owner radius, and near the cutoff "
+                 "when it is more than 3.5 m. The "
+                 "team 0 flip range moves every "
+                 "contested frame to the other team "
+                 "at each end and is a sensitivity "
+                 "bound on close calls only, not a "
+                 "confidence interval, because "
+                 "uncontested wrong credits and "
+                 "uncredited frames sit outside it. "
+                 "Nearest inside 4 m is a proxy, not "
+                 "control: a loose ball rolling "
+                 "toward a defender credits the "
+                 "defending team. A contested frame "
+                 "does not prove the credit is wrong, "
+                 "because a real press puts an "
+                 "opponent honestly close while the "
+                 "credited team keeps the ball. No "
+                 "contested frames does not prove "
+                 "the share is right, because a ball "
+                 "position error, a calibration "
+                 "shift, a missed nearer player, or "
+                 "a wrong team label can credit the "
+                 "wrong team with a wide margin. "
+                 "Credited shares weight every "
+                 "stored frame equally and are not "
+                 "time weighted possession. Stored "
+                 "frames are after stitching, "
+                 "merging, cleaning, and smoothing. "
+                 "The audit deletes and repairs "
+                 "nothing: the possession estimate "
+                 "still credits the nearest player "
+                 "inside 4 m exactly as before and "
+                 "still shows 50 and 50 when no "
+                 "frame is credited, which this "
+                 "audit reports as an unavailable "
+                 "share rather than a measured tie. "
+                 "Under 30 usable frames is flagged "
+                 "small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -10374,7 +10869,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "boundary_clamp_audit":
                 boundary_clamp_audit(frames_out),
             "ball_ownership_margin_audit":
-                ball_ownership_margin_audit(frames_out)}
+                ball_ownership_margin_audit(frames_out),
+            "possession_estimate_margin_audit":
+                possession_estimate_margin_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -11798,6 +12295,64 @@ def export():
                          ownership_audit.get("stable_spells", ""),
                          ownership_audit.get("stable_share_of_spells_pct", ""),
                          ownership_audit.get("small_sample", "")])
+    possession_audit = result.get("possession_estimate_margin_audit") or {}
+    if possession_audit:
+        writer.writerow([]); writer.writerow(["possession_estimate_margin_audit", "credit_radius_m", "contested_margin_m", "owner_radius_m", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "frames_no_ball", "frames_bad_ball", "frames_ball_no_appearance", "frames_ball_beyond_radius", "frames_blocked_unknown_team", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "appearances", "credited_frames", "credited_share_pct", "credited_team0", "credited_team1", "team0_share_of_credited_pct", "team1_share_of_credited_pct", "team0_share_flip_low_pct", "team0_share_flip_high_pct", "median_credited_distance_m", "mean_credited_distance_m", "max_credited_distance_m", "median_opponent_margin_m", "mean_opponent_margin_m", "min_opponent_margin_m", "contested_frames", "contested_share_of_credited_pct", "contested_team0", "contested_team1", "credited_without_opponent", "loose_frames", "loose_share_of_credited_pct", "near_cutoff_frames", "near_cutoff_share_of_credited_pct", "both_teams_inside_frames", "both_teams_inside_share_of_credited_pct", "team_changes", "possession_spells", "median_spell_frames", "mean_spell_frames", "max_spell_frames", "median_spell_duration_s", "mean_spell_duration_s", "max_spell_duration_s", "small_sample"])
+        writer.writerow(["possession_estimate_margin_audit",
+                         possession_audit.get("credit_radius_m", ""),
+                         possession_audit.get("contested_margin_m", ""),
+                         possession_audit.get("owner_radius_m", ""),
+                         possession_audit.get("frames_total", ""),
+                         possession_audit.get("usable_frames", ""),
+                         possession_audit.get("unusable_frames_excluded", ""),
+                         possession_audit.get("frames_bad_players", ""),
+                         possession_audit.get("frames_bad_time", ""),
+                         possession_audit.get("frames_no_ball", ""),
+                         possession_audit.get("frames_bad_ball", ""),
+                         possession_audit.get("frames_ball_no_appearance", ""),
+                         possession_audit.get("frames_ball_beyond_radius", ""),
+                         possession_audit.get("frames_blocked_unknown_team", ""),
+                         possession_audit.get("player_entries", ""),
+                         possession_audit.get("invalid_track_entries", ""),
+                         possession_audit.get("invalid_position_entries", ""),
+                         possession_audit.get("unknown_team_entries", ""),
+                         possession_audit.get("duplicate_track_entries", ""),
+                         possession_audit.get("frames_with_duplicate_track", ""),
+                         possession_audit.get("appearances", ""),
+                         possession_audit.get("credited_frames", ""),
+                         possession_audit.get("credited_share_pct", ""),
+                         possession_audit.get("credited_team0", ""),
+                         possession_audit.get("credited_team1", ""),
+                         possession_audit.get("team0_share_of_credited_pct", ""),
+                         possession_audit.get("team1_share_of_credited_pct", ""),
+                         possession_audit.get("team0_share_flip_low_pct", ""),
+                         possession_audit.get("team0_share_flip_high_pct", ""),
+                         possession_audit.get("median_credited_distance_m", ""),
+                         possession_audit.get("mean_credited_distance_m", ""),
+                         possession_audit.get("max_credited_distance_m", ""),
+                         possession_audit.get("median_opponent_margin_m", ""),
+                         possession_audit.get("mean_opponent_margin_m", ""),
+                         possession_audit.get("min_opponent_margin_m", ""),
+                         possession_audit.get("contested_frames", ""),
+                         possession_audit.get("contested_share_of_credited_pct", ""),
+                         possession_audit.get("contested_team0", ""),
+                         possession_audit.get("contested_team1", ""),
+                         possession_audit.get("credited_without_opponent", ""),
+                         possession_audit.get("loose_frames", ""),
+                         possession_audit.get("loose_share_of_credited_pct", ""),
+                         possession_audit.get("near_cutoff_frames", ""),
+                         possession_audit.get("near_cutoff_share_of_credited_pct", ""),
+                         possession_audit.get("both_teams_inside_frames", ""),
+                         possession_audit.get("both_teams_inside_share_of_credited_pct", ""),
+                         possession_audit.get("team_changes", ""),
+                         possession_audit.get("possession_spells", ""),
+                         possession_audit.get("median_spell_frames", ""),
+                         possession_audit.get("mean_spell_frames", ""),
+                         possession_audit.get("max_spell_frames", ""),
+                         possession_audit.get("median_spell_duration_s", ""),
+                         possession_audit.get("mean_spell_duration_s", ""),
+                         possession_audit.get("max_spell_duration_s", ""),
+                         possession_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
