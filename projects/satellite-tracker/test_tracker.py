@@ -1701,3 +1701,105 @@ def test_track_passes_carry_direction_summary(monkeypatch):
         assert d['sweep_magnitude_deg']==abs(d['total_sweep_deg'])
     assert d['pass_direction_verdict'].startswith('look ')
 
+def test_pass_elevation_durations_hand_checked_crossings():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked on the same synthetic pass as the timing
+    # refinement test. Above 10 degrees: 4 to 16 crosses halfway
+    # at minus 1 minute, 16 to 4 crosses halfway at 9 minutes, so
+    # 10.0 minutes, matching the refined duration. Above 20: 16 to
+    # 40 crosses at one sixth of the segment, 0.333 minutes, and
+    # 44 down to 16 crosses at six sevenths, 7.714 minutes, so
+    # 7.381 minutes, reported 7.38. Above 30: 16 to 40 crosses at
+    # seven twelfths, 1.167 minutes, and 44 down to 16 crosses
+    # halfway, 7.0 minutes, so 5.833 minutes, reported 5.83.
+    r=app.pass_elevation_durations(
+        at(-2,4),[at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)],at(10,4))
+    assert r['minutes_above_10_deg']==10.0
+    assert r['minutes_above_20_deg']==7.38
+    assert r['minutes_above_30_deg']==5.83
+    assert r['elevation_durations_available'] is True
+    assert r['elevation_duration_thresholds_deg']==[10,20,30]
+    assert 'above 30 degrees for 5.83 minutes' in r['elevation_duration_verdict']
+    # Nested thresholds: higher always means less or equal time.
+    assert r['minutes_above_10_deg']>=r['minutes_above_20_deg']>=r['minutes_above_30_deg']
+    assert 'not exact' in r['elevation_duration_note']
+    assert 'TLE age can shift the whole pass' in r['elevation_duration_note']
+
+def test_pass_elevation_durations_never_reaches_30_full_pass():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked low pass peaking at 25 degrees, fully bracketed.
+    # Above 10: 0 to 15 crosses at minus 0.667 minutes, 15 down to
+    # 5 crosses at 5.0 minutes, so 5.667 minutes, reported 5.67.
+    # Above 20: 15 to 25 crosses halfway at 1.0 minute, 25 down to
+    # 15 crosses halfway at 3.0 minutes, so exactly 2.0 minutes.
+    # It never reaches 30, and because the full pass was observed
+    # that is an honest 0.0, not unavailable.
+    r=app.pass_elevation_durations(
+        at(-2,0),[at(0,15),at(2,25),at(4,15)],at(6,5))
+    assert r['minutes_above_10_deg']==5.67
+    assert r['minutes_above_20_deg']==2.0
+    assert r['minutes_above_30_deg']==0.0
+    assert r['elevation_durations_available'] is True
+
+def test_pass_elevation_durations_truncated_and_missing_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,15),at(2,25),at(4,15)]
+    # Same low pass truncated at either window edge. The observed
+    # samples never reach 30 degrees, but the unobserved part
+    # might have, so every duration is None, never a claimed 0.0.
+    # That is the difference from the fully observed case above.
+    for pre,end in ((None,at(6,5)),(at(-2,0),None),(None,None)):
+        r=app.pass_elevation_durations(pre,samples,end)
+        assert r['minutes_above_10_deg'] is None
+        assert r['minutes_above_20_deg'] is None
+        assert r['minutes_above_30_deg'] is None
+        assert r['elevation_durations_available'] is False
+        assert 'truncated' in r['elevation_duration_verdict']
+        assert 'not even zero' in r['elevation_duration_verdict']
+    # Missing, unreadable and gapped samples are unavailable too,
+    # never interpolated over or guessed.
+    for pre,bad,end in ((at(-2,0),[],at(6,5)),
+                        (at(-2,0),None,at(6,5)),
+                        (at(-2,0),[at(0,math.nan)],at(6,5)),
+                        (at(-2,0),[at(0,15),at(6,15)],at(8,5)),
+                        (at(-2,15),samples,at(6,5))):
+        r=app.pass_elevation_durations(pre,bad,end)
+        assert r['minutes_above_10_deg'] is None
+        assert r['minutes_above_30_deg'] is None
+        assert r['elevation_durations_available'] is False
+        assert r['elevation_duration_verdict'].startswith('unavailable, ')
+
+def test_track_passes_carry_elevation_durations(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['elevation_durations_available'] is True
+    assert p['minutes_above_10_deg']>=p['minutes_above_20_deg']>=p['minutes_above_30_deg']>=0
+    # The 10 degree duration is the same linear crossing math as
+    # the refined duration, so the two agree to rounding.
+    assert abs(p['minutes_above_10_deg']-p['refined_duration_minutes'])<0.011
+    assert 'above 10 degrees for' in p['elevation_duration_verdict']
+    assert 'TLE age can shift the whole pass' in p['elevation_duration_note']
+    # Overhead for the whole synthetic window: the pass is
+    # truncated at both edges, so durations stay unavailable in
+    # the pass dict instead of being invented.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['elevation_durations_available'] is False
+    assert p['minutes_above_10_deg'] is None
+    assert p['minutes_above_30_deg'] is None
+    assert 'truncated' in p['elevation_duration_verdict']

@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 38
+VERSION = 39
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -3523,6 +3523,204 @@ def visible_line_gap(frames, min_visible_players=5,
     }
 
 
+def visible_centroid_separation(frames,
+                                min_visible_players=5,
+                                close_separation_m=10.0):
+    """Visible inter team centroid separation (v39).
+
+    Team centroid (v32) reports where each visible team
+    centre sits on its own, and ball side overload (v36)
+    counts bodies near the ball, but neither says how far
+    apart the two visible team centres are in the same
+    frame. For each sampled frame where both teams have
+    at least five visible tracked players, each team
+    centroid is the mean x and mean y of its visible
+    players, and the separation is the Euclidean distance
+    between the two centroids. This reports median, mean,
+    smallest, and largest total separation, median and
+    mean absolute x separation and absolute y separation,
+    frames used, average visible players per team, and
+    the share of used frames with separation under 10 m.
+    The 10 m cut is a defined line for comparison, not a
+    coaching standard, and the boundary is strict: a
+    separation of exactly 10 m does not count as close,
+    only separations below 10 m do.
+
+    Only visible tracked players count, so both centroids
+    are visible team centres, not whole team centres.
+    Camera crop biases both centroids toward the ball and
+    the play the camera is following, because the players
+    near the action are the ones on screen and far side
+    or far end players are the ones hidden. That pull on
+    both centres usually shrinks the measured separation
+    compared with the full teams, but it is not a proven
+    bound in either direction: a crop that hides one
+    team's far players and not the other's can move one
+    centroid more than the other. Separation is not team
+    shape quality and not pressing: two compact teams can
+    sit far apart with no pressure on the ball, two
+    stretched teams can share almost the same centroid,
+    and a small separation can mean a midfield scrum or
+    both teams squeezed into the visible crop. A centroid
+    is an average point and can sit where no player is,
+    for example in the empty middle of a ring or between
+    a deep goalkeeper and a high line. The x and y splits
+    are absolute distances only, because pitch orientation
+    and attacking direction are unknown, so no attacking,
+    defensive, left, or right label is attached to either
+    component. Frames are used only when both teams have
+    at least five visible players, because a centre from
+    two or three visible players is not a team centre;
+    frames where either team is too few are excluded and
+    counted, with per team subcounts that can both count
+    the same frame when both teams are too few.
+    Consecutive sampled frames are not independent
+    observations, so fewer than 30 used frames is flagged
+    small sample. Untimed frames, players with unusable
+    positions, and players with unknown team are excluded
+    and counted, never guessed. Synthetic tests only so
+    far; no real footage result is claimed for v39.
+    """
+    rows = []
+    unusable_frames_excluded = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+    frames_excluded_too_few_visible = 0
+    too_few = {0: 0, 1: 0}
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not (isinstance(pos, (list, tuple))
+                    and len(pos) >= 2
+                    and usable_number(pos[0])
+                    and usable_number(pos[1])):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(
+                (float(pos[0]), float(pos[1])))
+        short = [team for team in (0, 1)
+                 if len(by_team[team]) < min_visible_players]
+        if short:
+            frames_excluded_too_few_visible += 1
+            for team in short:
+                too_few[team] += 1
+            continue
+        centroids = {}
+        for team in (0, 1):
+            points = by_team[team]
+            centroids[team] = (
+                sum(p[0] for p in points) / len(points),
+                sum(p[1] for p in points) / len(points))
+        x_sep = abs(centroids[1][0] - centroids[0][0])
+        y_sep = abs(centroids[1][1] - centroids[0][1])
+        rows.append({
+            "t": float(frame["t"]),
+            "visible": {team: len(by_team[team])
+                        for team in (0, 1)},
+            "separation": math.hypot(x_sep, y_sep),
+            "x_separation": x_sep,
+            "y_separation": y_sep,
+        })
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    count = len(rows)
+    separations = [r["separation"] for r in rows]
+    x_separations = [r["x_separation"] for r in rows]
+    y_separations = [r["y_separation"] for r in rows]
+    close_frames = sum(
+        1 for sep in separations if sep < close_separation_m)
+
+    def mean_of(values):
+        return (rounded(sum(values) / count)
+                if count else None)
+
+    return {
+        "min_visible_players": min_visible_players,
+        "close_separation_m": close_separation_m,
+        "frames_total": len(frames or []),
+        "frames_used": count,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "frames_excluded_too_few_visible":
+            frames_excluded_too_few_visible,
+        "frames_excluded_too_few_team0": too_few[0],
+        "frames_excluded_too_few_team1": too_few[1],
+        "avg_visible_players_team0": (
+            rounded(sum(r["visible"][0] for r in rows) / count)
+            if count else None),
+        "avg_visible_players_team1": (
+            rounded(sum(r["visible"][1] for r in rows) / count)
+            if count else None),
+        "median_separation_m": rounded(median(separations)),
+        "mean_separation_m": mean_of(separations),
+        "min_separation_m": (
+            rounded(min(separations)) if count else None),
+        "max_separation_m": (
+            rounded(max(separations)) if count else None),
+        "median_x_separation_m": rounded(
+            median(x_separations)),
+        "mean_x_separation_m": mean_of(x_separations),
+        "median_y_separation_m": rounded(
+            median(y_separations)),
+        "mean_y_separation_m": mean_of(y_separations),
+        "close_frames": close_frames,
+        "close_share_pct": (
+            round(100 * close_frames / count, 1)
+            if count else None),
+        "small_sample": count < 30,
+        "note": ("Visible centroid separation is the "
+                 "distance between the two visible team "
+                 "centroids in each frame where both "
+                 "teams have at least five visible "
+                 "players, with absolute x and y splits. "
+                 "Visible players only: camera crop "
+                 "biases both centroids toward the ball "
+                 "and the visible play, so this is not "
+                 "the full team centre distance. "
+                 "Separation is not team shape quality "
+                 "or pressing, a centroid can sit where "
+                 "no player is, and x and y carry no "
+                 "attacking or defensive label because "
+                 "orientation is unknown. Exactly 10 m "
+                 "does not count as close, only under "
+                 "10 m does. Under 30 used frames is "
+                 "flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -4482,7 +4680,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pitch_third_occupancy":
                 pitch_third_occupancy(frames_out),
             "visible_line_gap":
-                visible_line_gap(frames_out)}
+                visible_line_gap(frames_out),
+            "visible_centroid_separation":
+                visible_centroid_separation(frames_out)}
 
 
 def demo_result() -> dict:
@@ -5158,6 +5358,33 @@ def export():
                              line_gap.get("unusable_frames_excluded", ""),
                              line_gap.get("invalid_position_excluded", ""),
                              line_gap.get("unknown_team_excluded", "")])
+    centroid_sep = result.get("visible_centroid_separation") or {}
+    if centroid_sep:
+        writer.writerow([]); writer.writerow(["visible_centroid_separation", "frames_used", "avg_visible_players_team0", "avg_visible_players_team1", "median_separation_m_est", "mean_separation_m_est", "min_separation_m_est", "max_separation_m_est", "median_x_separation_m_est", "mean_x_separation_m_est", "median_y_separation_m_est", "mean_y_separation_m_est", "close_frames_under_10m", "close_share_pct", "close_separation_m", "min_visible_players", "small_sample", "frames_total", "unusable_frames_excluded", "invalid_position_excluded", "unknown_team_excluded", "frames_excluded_too_few_visible", "frames_excluded_too_few_team0", "frames_excluded_too_few_team1"])
+        writer.writerow(["visible_centroid_separation",
+                         centroid_sep.get("frames_used", ""),
+                         centroid_sep.get("avg_visible_players_team0", ""),
+                         centroid_sep.get("avg_visible_players_team1", ""),
+                         centroid_sep.get("median_separation_m", ""),
+                         centroid_sep.get("mean_separation_m", ""),
+                         centroid_sep.get("min_separation_m", ""),
+                         centroid_sep.get("max_separation_m", ""),
+                         centroid_sep.get("median_x_separation_m", ""),
+                         centroid_sep.get("mean_x_separation_m", ""),
+                         centroid_sep.get("median_y_separation_m", ""),
+                         centroid_sep.get("mean_y_separation_m", ""),
+                         centroid_sep.get("close_frames", ""),
+                         centroid_sep.get("close_share_pct", ""),
+                         centroid_sep.get("close_separation_m", ""),
+                         centroid_sep.get("min_visible_players", ""),
+                         centroid_sep.get("small_sample", ""),
+                         centroid_sep.get("frames_total", ""),
+                         centroid_sep.get("unusable_frames_excluded", ""),
+                         centroid_sep.get("invalid_position_excluded", ""),
+                         centroid_sep.get("unknown_team_excluded", ""),
+                         centroid_sep.get("frames_excluded_too_few_visible", ""),
+                         centroid_sep.get("frames_excluded_too_few_team0", ""),
+                         centroid_sep.get("frames_excluded_too_few_team1", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -5578,7 +5805,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -5595,6 +5822,7 @@ function supportLine(team){const q=result.teammate_support&&result.teammate_supp
 function occupancyLine(team){const q=result.pitch_channel_occupancy&&result.pitch_channel_occupancy.teams?result.pitch_channel_occupancy.teams[team]:null;if(!q||!q.frames_used||q.low_y_share_pct===null)return '';const dom=q.dominant_channel==='tied'?'no single dominant channel (tied at '+q.dominant_share_pct+'%)':'dominant channel '+q.dominant_channel.replace('_',' ')+' at '+q.dominant_share_pct+'%';return '<br>Channel occupancy: low y '+q.low_y_share_pct+'%, central '+q.central_share_pct+'%, high y '+q.high_y_share_pct+'% of player frames, '+dom+' over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, shares describe visible players not whole team shape, camera framing biases who is visible, low y and high y are pitch sides not left or right flank)';}
 function pitchThirdLine(team){const q=result.pitch_third_occupancy&&result.pitch_third_occupancy.teams?result.pitch_third_occupancy.teams[team]:null;if(!q||!q.frames_used||q.low_x_share_pct===null)return '';const dom=q.dominant_third==='tied'?'no single dominant third (tied at '+q.dominant_share_pct+'%)':'dominant third '+q.dominant_third.replace('_',' ')+' at '+q.dominant_share_pct+'%';const gap=(q.high_minus_low_share_pct_points>=0?'+':'')+q.high_minus_low_share_pct_points;return '<br>Pitch third occupancy: low x '+q.low_x_share_pct+'%, middle '+q.middle_share_pct+'%, high x '+q.high_x_share_pct+'% of player frames, '+dom+', high x minus low x '+gap+' points over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, shares describe visible players not whole team shape or territory, camera framing biases who is visible, low x and high x are pitch ends not defensive or attacking third)';}
 function lineGapLine(team){const q=result.visible_line_gap&&result.visible_line_gap.teams?result.visible_line_gap.teams[team]:null;if(!q||!q.frames_used||q.median_largest_x_gap_m===null)return '';return '<br>Visible line gap: median largest x gap '+q.median_largest_x_gap_m+' m at midpoint x '+q.median_largest_gap_midpoint_x_m+' m, '+q.disconnected_share_pct+'% of frames disconnected at 15 m or more over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates make the gap an upper bound, x only projection not real lines)';}
+function centroidSeparationLine(team){if(team!==0)return '';const q=result.visible_centroid_separation;if(!q||!q.frames_used||q.median_separation_m===null)return '';return '<br>Visible centroid separation (both teams): median '+q.median_separation_m+' m between visible team centroids, x split median '+q.median_x_separation_m+' m, y split median '+q.median_y_separation_m+' m, '+q.close_share_pct+'% of frames under 10 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players_team0+' vs '+q.avg_visible_players_team1+' visible, camera crop biases both centroids toward the ball and play, separation is not shape quality or pressing)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
