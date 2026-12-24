@@ -11,8 +11,8 @@ from flask import Flask, jsonify, request
 from sgp4.api import Satrec, jday
 app=Flask(__name__)
 SATELLITES={'ISS (ZARYA)':25544,'NOAA 19':33591,'TERRA':25994,'AQUA':27424,'SUOMI NPP':37849}
-SAMPLE_TLE=("1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9000",
-            "2 25544  51.6400 208.9163 0006703  69.9862  25.2906 15.49560532    10")
+SAMPLE_TLE=("1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9009",
+            "2 25544  51.6400 208.9163 0006703  69.9862  25.2906 15.49560532    18")
 
 CACHE={}
 def _get(url):
@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 TLE epoch age freshness honesty'
+VERSION='2026-12-23 TLE integrity validation'
 REPEAT_TOLERANCE_DEG=1.0
 REPEAT_MAX_CYCLE_DAYS=30
 # ISS amateur voice downlink. Used as the reference frequency for every
@@ -1234,6 +1234,116 @@ def tle_freshness_estimate(line1,now=None):
             'tle_freshness_verdict':verdict,
             'tle_freshness_note':note}
 
+def tle_integrity_estimate(line1,line2):
+    """Structural integrity check of a two line element set.
+
+    Every other estimate in this app trusts the TLE columns it reads.
+    This checks the container first. A standard TLE line is 69
+    characters, starts with its line number (1 or 2), carries the
+    satellite catalog number in columns 3 to 7, and ends with a
+    checksum digit in column 69. The checksum is the sum of every
+    digit in the first 68 characters, plus 1 for each minus sign,
+    taken modulo 10. Letters, spaces, periods and plus signs count
+    as zero. Both lines must also carry the same catalog number, or
+    the pair mixes elements from two different satellites.
+
+    Malformed input never raises here. Short lines, swapped lines,
+    non text values and unreadable catalog numbers all come back as
+    entries in the problems list with the affected fields set to
+    None, because a corrupted element set is exactly the case this
+    check exists to report, not a reason to crash the tracker.
+
+    Honest limits: a checksum catches transcription corruption, a
+    digit changed, dropped or mistyped while copying. It does not
+    catch stale elements, and it does not catch a clean copy of the
+    wrong satellite, since both lines of a wrong but intact TLE
+    still checksum and match each other. Freshness is reported
+    separately by the epoch age estimate, and matching the catalog
+    number against the satellite actually requested happens when
+    the TLE is fetched. Even as corruption detection it is weak by
+    design: it is one digit modulo 10, so swapping two digits, or
+    two errors that cancel, can still pass. It is a copying check,
+    not a proof that the orbit is right.
+    """
+    problems=[]
+    lines=[]
+    for label,line,expected_number in (('line 1',line1,'1'),('line 2',line2,'2')):
+        info={'length':None,'catalog_number':None,
+              'checksum_expected':None,'checksum_actual':None,
+              'checksum_ok':False}
+        if not isinstance(line,str):
+            problems.append(f'TLE {label} is not text, so it cannot be checked')
+            lines.append(info); continue
+        info['length']=len(line)
+        if len(line)!=69:
+            problems.append(
+                f'TLE {label} is {len(line)} characters, a standard TLE line is 69')
+        if not line or line[0]!=expected_number:
+            problems.append(
+                f'TLE {label} does not start with line number {expected_number}')
+        elif len(line)>1 and line[1]!=' ':
+            problems.append(
+                f'TLE {label} has no space after its line number')
+        catalog=line[2:7].strip() if len(line)>=7 else ''
+        if catalog.isdigit():
+            info['catalog_number']=int(catalog)
+        else:
+            problems.append(
+                f'TLE {label} catalog number in columns 3 to 7 is not readable')
+        if len(line)>=69:
+            info['checksum_expected']=sum(
+                int(char) if char.isdigit() else 1 if char=='-' else 0
+                for char in line[:68])%10
+            if line[68].isdigit():
+                info['checksum_actual']=int(line[68])
+            else:
+                problems.append(
+                    f'TLE {label} checksum in column 69 is not a digit')
+            info['checksum_ok']=(info['checksum_actual'] is not None
+                                  and info['checksum_expected']==info['checksum_actual'])
+            if info['checksum_actual'] is not None and not info['checksum_ok']:
+                problems.append(
+                    f"TLE {label} checksum mismatch, computed "
+                    f"{info['checksum_expected']} from the first 68 characters "
+                    f"but column 69 says {info['checksum_actual']}, "
+                    f"so a character was likely corrupted in copying")
+        lines.append(info)
+    catalog1,catalog2=lines[0]['catalog_number'],lines[1]['catalog_number']
+    catalog_match=catalog1 is not None and catalog1==catalog2
+    if catalog1 is not None and catalog2 is not None and catalog1!=catalog2:
+        problems.append(
+            f'TLE catalog numbers do not match, line 1 says {catalog1} '
+            f'and line 2 says {catalog2}, so the pair mixes two satellites')
+    valid=not problems
+    if valid:
+        verdict=('TLE integrity check passed, both lines are 69 characters, '
+                 'line numbers and catalog numbers match, and both checksums '
+                 'agree with the line contents')
+    else:
+        verdict=('TLE integrity check failed, treat every number derived '
+                 'from these elements as suspect until a clean copy arrives')
+    note=('the checksum catches transcription corruption, a character '
+          'changed or dropped while copying, not stale elements and not '
+          'a clean copy of the wrong satellite, whose two lines still '
+          'checksum and match each other; freshness is reported '
+          'separately by the TLE epoch age estimate, and one modulo 10 '
+          'digit cannot catch swapped digits or errors that cancel')
+    return {'tle_integrity_valid':valid,
+            'tle_line1_length':lines[0]['length'],
+            'tle_line2_length':lines[1]['length'],
+            'tle_catalog_number_line1':catalog1,
+            'tle_catalog_number_line2':catalog2,
+            'tle_catalog_numbers_match':catalog_match,
+            'tle_line1_checksum_expected':lines[0]['checksum_expected'],
+            'tle_line1_checksum_actual':lines[0]['checksum_actual'],
+            'tle_line1_checksum_ok':lines[0]['checksum_ok'],
+            'tle_line2_checksum_expected':lines[1]['checksum_expected'],
+            'tle_line2_checksum_actual':lines[1]['checksum_actual'],
+            'tle_line2_checksum_ok':lines[1]['checksum_ok'],
+            'tle_integrity_problems':problems,
+            'tle_integrity_verdict':verdict,
+            'tle_integrity_note':note}
+
 def sub_satellite_point(pos,obs_lat,obs_lon):
     """The point on Earth directly below the satellite, and how far it is.
 
@@ -1413,6 +1523,11 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                         'is_tle_future_dated':False,
                         'tle_freshness_verdict':'unavailable, TLE epoch could not be read',
                         'tle_freshness_note':'SGP4 position error grows with TLE age and predicted pass times drift, so an unreadable epoch means the age behind this position is unknown'})
+    # Integrity of the container itself, beside freshness: checksum
+    # and catalog agreement say the lines were copied cleanly, the
+    # epoch age above says whether they are still current. Neither
+    # one substitutes for the other. Never raises on bad lines.
+    current.update(tle_integrity_estimate(line1,line2))
     current.update(sub_satellite_point(current,obs_lat,obs_lon))
     def pass_record(p,end_dt,end_pos):
         # Compass directions tell the observer where to look: where the pass
@@ -1488,7 +1603,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
  let [px,py]=xy(data.current.lat,data.current.lon);x.fillStyle='#ff5252';x.beginPath();x.arc(px,py,10,0,7);x.fill();
  [px,py]=xy(data.observer.lat,data.observer.lon);x.fillStyle='white';x.beginPath();x.arc(px,py,7,0,7);x.fill();}
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
- ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
+ ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
  document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}

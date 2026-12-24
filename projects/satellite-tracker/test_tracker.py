@@ -1430,3 +1430,124 @@ def test_track_carries_tle_freshness(monkeypatch):
     assert current['tle_freshness_band'] is None
     assert current['is_tle_future_dated'] is False
     assert 'unavailable' in current['tle_freshness_verdict']
+
+def _tle_checksum(line):
+    # Standard TLE checksum, restated in the test so the sample
+    # below is verified by computing it, not by trusting the app.
+    return sum(int(c) if c.isdigit() else 1 if c=='-' else 0
+               for c in line[:68])%10
+
+def test_tle_integrity_valid_sample_tle():
+    import app
+    # Real format ISS sample. Checksums verified by computing them
+    # here from the first 68 characters of each line: line 1 sums
+    # to 9 modulo 10 and line 2 to 8, matching column 69 of each.
+    line1="1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9009"
+    line2="2 25544  51.6400 208.9163 0006703  69.9862  25.2906 15.49560532    18"
+    assert len(line1)==len(line2)==69
+    assert _tle_checksum(line1)==9==int(line1[68])
+    assert _tle_checksum(line2)==8==int(line2[68])
+    r=app.tle_integrity_estimate(line1,line2)
+    assert r['tle_integrity_valid'] is True
+    assert r['tle_integrity_problems']==[]
+    assert r['tle_catalog_number_line1']==25544
+    assert r['tle_catalog_number_line2']==25544
+    assert r['tle_catalog_numbers_match'] is True
+    assert r['tle_line1_checksum_expected']==r['tle_line1_checksum_actual']==9
+    assert r['tle_line2_checksum_expected']==r['tle_line2_checksum_actual']==8
+    assert r['tle_line1_checksum_ok'] and r['tle_line2_checksum_ok']
+    assert 'passed' in r['tle_integrity_verdict']
+    # The honest note separates copying corruption from staleness
+    # and from a clean copy of the wrong satellite.
+    assert 'transcription corruption' in r['tle_integrity_note']
+    assert 'not stale' in r['tle_integrity_note']
+    assert 'wrong satellite' in r['tle_integrity_note']
+    assert 'freshness is reported separately' in r['tle_integrity_note']
+    # The bundled sample carries the same corrected checksums.
+    assert app.SAMPLE_TLE==(line1,line2)
+    assert app.tle_integrity_estimate(*app.SAMPLE_TLE)['tle_integrity_valid']
+
+def test_tle_integrity_corrupted_digit_fails_checksum():
+    import app
+    line1,line2=app.SAMPLE_TLE
+    # One digit mistyped in copying, inclination 51.6400 read as
+    # 61.6400, raises the digit sum by 1, so the computed checksum
+    # moves from 8 to 9 while column 69 still says 8.
+    corrupted=line2.replace('51.6400','61.6400',1)
+    assert _tle_checksum(corrupted)==9 and int(corrupted[68])==8
+    r=app.tle_integrity_estimate(line1,corrupted)
+    assert r['tle_integrity_valid'] is False
+    assert r['tle_line1_checksum_ok'] is True
+    assert r['tle_line2_checksum_ok'] is False
+    assert r['tle_line2_checksum_expected']==9
+    assert r['tle_line2_checksum_actual']==8
+    assert any('line 2 checksum mismatch' in p
+               for p in r['tle_integrity_problems'])
+    assert 'failed' in r['tle_integrity_verdict']
+
+def test_tle_integrity_catalog_mismatch_and_swapped_lines():
+    import app
+    line1,line2=app.SAMPLE_TLE
+    # Line 2 for a different satellite, with its checksum recomputed
+    # so the catalog mismatch is the only problem reported. That
+    # isolation is the point: each line alone is a clean copy, the
+    # pair still mixes two satellites.
+    other=line2.replace('2 25544','2 25545',1)
+    other=other[:68]+str(_tle_checksum(other))
+    r=app.tle_integrity_estimate(line1,other)
+    assert r['tle_integrity_valid'] is False
+    assert r['tle_catalog_number_line1']==25544
+    assert r['tle_catalog_number_line2']==25545
+    assert r['tle_catalog_numbers_match'] is False
+    assert r['tle_line1_checksum_ok'] and r['tle_line2_checksum_ok']
+    assert len(r['tle_integrity_problems'])==1
+    assert 'catalog numbers do not match' in r['tle_integrity_problems'][0]
+    # Swapped lines fail on line numbers even though both checksums
+    # still agree with their own contents.
+    swapped=app.tle_integrity_estimate(line2,line1)
+    assert swapped['tle_integrity_valid'] is False
+    assert any('line number 1' in p for p in swapped['tle_integrity_problems'])
+    assert any('line number 2' in p for p in swapped['tle_integrity_problems'])
+
+def test_tle_integrity_short_and_malformed_lines_do_not_crash():
+    import app
+    line1,line2=app.SAMPLE_TLE
+    # Truncated line 1: length reported, checksum fields honestly
+    # None instead of computed from a partial line, no exception.
+    r=app.tle_integrity_estimate(line1[:40],line2)
+    assert r['tle_integrity_valid'] is False
+    assert r['tle_line1_length']==40
+    assert r['tle_line1_checksum_expected'] is None
+    assert r['tle_line1_checksum_actual'] is None
+    assert r['tle_line1_checksum_ok'] is False
+    assert any('40 characters' in p for p in r['tle_integrity_problems'])
+    # Empty, missing and non text lines are problems, not crashes.
+    for bad1,bad2 in (('',''),(None,None),(123,line2),(line1,b'bytes')):
+        r=app.tle_integrity_estimate(bad1,bad2)
+        assert r['tle_integrity_valid'] is False
+        assert r['tle_integrity_problems']
+    # A non digit in column 69 is reported, with the computed
+    # checksum still shown for comparison.
+    r=app.tle_integrity_estimate(line1[:68]+'X',line2)
+    assert r['tle_integrity_valid'] is False
+    assert r['tle_line1_checksum_expected']==9
+    assert r['tle_line1_checksum_actual'] is None
+    assert any('not a digit' in p for p in r['tle_integrity_problems'])
+
+def test_track_carries_tle_integrity(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    # Integrity sits beside freshness in the same output: the
+    # sample lines are a clean copy, checksums 9 and 8, even
+    # though the 2024 epoch makes the freshness band stale. A
+    # passing checksum never upgrades stale elements to fresh.
+    assert current['tle_integrity_valid'] is True
+    assert current['tle_integrity_problems']==[]
+    assert current['tle_catalog_number_line1']==25544
+    assert current['tle_catalog_numbers_match'] is True
+    assert current['tle_line1_checksum_expected']==9
+    assert current['tle_line2_checksum_expected']==8
+    assert current['tle_freshness_band']=='stale'
+    assert 'transcription corruption' in current['tle_integrity_note']

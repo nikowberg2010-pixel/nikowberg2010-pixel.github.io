@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 35
+VERSION = 36
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -2957,6 +2957,208 @@ def pitch_channel_occupancy(frames, min_visible_players=5):
     }
 
 
+def ball_side_overload(frames, min_visible_players=5,
+                       radius_m=15.0):
+    """Visible players near the ball per team (v36).
+
+    Channel occupancy (v35) says where visible players
+    were across the pitch width, and teammate support
+    (v34) says how close visible teammates were to each
+    other, but neither says which team had more bodies
+    around the ball. For each sampled frame with a usable
+    ball position, this counts the visible tracked
+    players of each team within 15 m of the ball, with a
+    player exactly 15 m away counting as within. Per team
+    it reports the median and mean of that per frame
+    count, the share of used frames where that team had
+    strictly more players within 15 m than the opponent
+    (the overload share), and the tied share, which is
+    the same for both teams. The 15 m radius is a
+    descriptive cutoff chosen for readability, not a
+    validated overload threshold, and a bigger radius
+    would pull in players who are near the ball only on
+    a map.
+
+    A frame counts only when the ball position is usable
+    and both teams have at least five visible players,
+    because the overload comparison is only fair when
+    both sides are actually visible: a frame where one
+    team is mostly off screen would hand the overload to
+    the other team by framing alone. That is stricter
+    than the per team exclusion in v34 and v35, where one
+    team could still count on its own. Frames with no
+    ball, frames with an unusable ball position, untimed
+    frames, and frames where either team has too few
+    visible players are excluded and counted separately,
+    and players with unusable positions or unknown team
+    are excluded and counted, never guessed. The shares
+    use used frames as the denominator, so they describe
+    ball known frames where both teams were visible
+    enough to compare, not every sampled frame.
+
+    Only visible tracked players count, and camera
+    framing loads the ball side: the crop follows the
+    ball, so players near the ball are the ones most
+    likely to be on screen, while far side players who
+    would even the count up are the ones most likely to
+    be hidden. That inflates both counts and can tilt
+    the comparison toward whichever team the crop happens
+    to show more of. Counts near the ball also do not
+    prove possession or control: a team can crowd the
+    ball while chasing it, a loose ball can sit between
+    two groups that neither controls, and the team with
+    fewer players nearby can be the one holding the ball
+    with space around it. This is bodies near the ball,
+    goalkeeper and referee included if tracked, not
+    pressure quality, not a passing option count, and
+    not who should win the next duel. Consecutive sampled
+    frames are not independent observations, so fewer
+    than 30 used frames is flagged small sample.
+    Synthetic tests only so far; no real footage result
+    is claimed for v36.
+    """
+    rows = []
+    unusable_frames_excluded = 0
+    frames_excluded_no_ball = 0
+    frames_excluded_bad_ball = 0
+    frames_excluded_too_few_visible = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        ball = frame.get("ball")
+        if ball is None:
+            frames_excluded_no_ball += 1
+            continue
+        if not usable_point(ball):
+            frames_excluded_bad_ball += 1
+            continue
+        ball_point = (float(ball[0]), float(ball[1]))
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not usable_point(pos):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(
+                (float(pos[0]), float(pos[1])))
+        if (len(by_team[0]) < min_visible_players
+                or len(by_team[1]) < min_visible_players):
+            frames_excluded_too_few_visible += 1
+            continue
+        rows.append({
+            "t": float(frame["t"]),
+            "visible": {team: len(by_team[team])
+                        for team in (0, 1)},
+            "near": {team: sum(
+                1 for point in by_team[team]
+                if math.dist(point, ball_point) <= radius_m)
+                for team in (0, 1)},
+        })
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    count = len(rows)
+    tied = sum(1 for r in rows
+               if r["near"][0] == r["near"][1])
+
+    def share(part):
+        return (round(100 * part / count, 1)
+                if count else None)
+
+    def finish(team):
+        near_counts = [r["near"][team] for r in rows]
+        overload = sum(
+            1 for r in rows
+            if r["near"][team] > r["near"][1 - team])
+        return {
+            "team": team,
+            "frames_used": count,
+            "avg_visible_players": (
+                rounded(sum(r["visible"][team]
+                            for r in rows) / count)
+                if count else None),
+            "median_players_within_radius": rounded(
+                median(near_counts)),
+            "mean_players_within_radius": (
+                rounded(sum(near_counts) / count)
+                if count else None),
+            "overload_frames": overload,
+            "overload_share_pct": share(overload),
+            "tied_frames": tied,
+            "tied_share_pct": share(tied),
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "radius_m": radius_m,
+        "frames_total": len(frames or []),
+        "frames_used": count,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_excluded_no_ball": frames_excluded_no_ball,
+        "frames_excluded_bad_ball": frames_excluded_bad_ball,
+        "frames_excluded_too_few_visible":
+            frames_excluded_too_few_visible,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "tied_frames": tied,
+        "tied_share_pct": share(tied),
+        "teams": [finish(0), finish(1)],
+        "note": ("Ball side overload counts visible "
+                 "tracked players within 15 m of the ball, "
+                 "exactly 15 m included, in frames with a "
+                 "usable ball position where both teams "
+                 "have at least five visible players. "
+                 "Visible players only: camera framing "
+                 "follows the ball and loads the ball side, "
+                 "so near ball players are the most likely "
+                 "to be on screen and far side players who "
+                 "would even the count are the most likely "
+                 "to be hidden. Counts near the ball do not "
+                 "prove possession or control, since a team "
+                 "can crowd the ball while chasing it. "
+                 "Shares use used frames as the "
+                 "denominator. Under 30 used frames is "
+                 "flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -3910,7 +4112,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "opponent_pressure": opponent_pressure(frames_out),
             "teammate_support": teammate_support(frames_out),
             "pitch_channel_occupancy":
-                pitch_channel_occupancy(frames_out)}
+                pitch_channel_occupancy(frames_out),
+            "ball_side_overload":
+                ball_side_overload(frames_out)}
 
 
 def demo_result() -> dict:
