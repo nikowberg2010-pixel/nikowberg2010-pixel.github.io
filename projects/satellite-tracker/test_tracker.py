@@ -1551,3 +1551,73 @@ def test_track_carries_tle_integrity(monkeypatch):
     assert current['tle_line2_checksum_expected']==8
     assert current['tle_freshness_band']=='stale'
     assert 'transcription corruption' in current['tle_integrity_note']
+
+def test_refine_pass_timing_hand_checked_interpolation():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked: rise bracket 4 degrees at -2 min to 16 at 0 min
+    # crosses 10 degrees halfway, at -1 min. Set bracket 16 at 8 min
+    # to 4 at 10 min crosses halfway, at 9 min. Duration 10 minutes.
+    # Peak samples 40, 50, 44 degrees fit y = 50 + 2x - 8x squared in
+    # sample units, vertex at x = 0.125 samples (15 seconds after the
+    # 4 minute sample) and 50.125 degrees.
+    r=app.refine_pass_timing(at(-2,4),
+                             [at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)],
+                             at(10,4))
+    assert r['refined_start']==(t0-timedelta(minutes=1)).isoformat()
+    assert r['refined_end']==(t0+timedelta(minutes=9)).isoformat()
+    assert r['refined_duration_minutes']==10.0
+    assert r['refined_peak']==(t0+timedelta(minutes=4,seconds=15)).isoformat()
+    assert abs(r['refined_max_elevation_deg']-50.125)<0.011
+    assert 'not exact to the second' in r['pass_timing_note']
+
+def test_refine_pass_timing_missing_brackets_are_unavailable():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    # Already up when the window opened and still up when it closed:
+    # no brackets, so every refined time is None, never invented.
+    r=app.refine_pass_timing(None,[(t0,50.0)],None)
+    assert r['refined_start'] is None
+    assert r['refined_peak'] is None
+    assert r['refined_end'] is None
+    assert r['refined_max_elevation_deg'] is None
+    assert r['refined_duration_minutes'] is None
+    assert 'unavailable' in r['pass_timing_note']
+    # Flat samples form no parabola peak and bracket no crossing.
+    flat=app.refine_pass_timing((t0-timedelta(minutes=2),50.0),
+                                [(t0,50.0)],
+                                (t0+timedelta(minutes=2),50.0))
+    assert flat['refined_peak'] is None
+    assert flat['refined_start'] is None and flat['refined_end'] is None
+
+def test_track_passes_carry_refined_timing(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    # Refined rise sits in the bracket before the first sampled time
+    # above 10 degrees, refined set before the first sampled time at
+    # or below it, and the parabola peak is no lower than sampled.
+    assert p['refined_start']<=p['start']
+    assert p['start']<p['refined_end']<=p['end']
+    assert p['refined_max_elevation_deg']>=p['max_elevation_deg']-0.01
+    assert p['refined_duration_minutes']>0
+    assert 'not exact to the second' in p['pass_timing_note']
+
+def test_track_truncated_pass_refined_set_unavailable(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    # Overhead for the whole synthetic window: no rise or set bracket
+    # exists, so both refined times stay None with the reason stated.
+    assert p['refined_start'] is None
+    assert p['refined_end'] is None
+    assert 'unavailable' in p['pass_timing_note']

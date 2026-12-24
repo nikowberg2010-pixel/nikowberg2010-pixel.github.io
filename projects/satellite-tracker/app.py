@@ -55,7 +55,7 @@ def position(sat,dt):
     return {'lat':round(math.degrees(lat),3),'lon':round(lon,3),'alt_km':round(alt,1),
             'speed_kmh':round(math.sqrt(sum(c*c for c in v))*3600)}
 
-VERSION='2026-12-23 TLE integrity validation'
+VERSION='2026-12-23 pass timing refinement'
 REPEAT_TOLERANCE_DEG=1.0
 REPEAT_MAX_CYCLE_DAYS=30
 # ISS amateur voice downlink. Used as the reference frequency for every
@@ -1387,6 +1387,86 @@ def pass_quality(max_elevation_deg, duration_minutes):
         return 'fair, check your horizon in that direction first'
     return 'low, easy to lose behind trees and houses'
 
+def refine_pass_timing(pre_sample,samples,end_sample,threshold_deg=10):
+    """Refine pass rise, peak and set times between the sampled grid.
+
+    Passes are found by sampling elevation every 2 minutes, so the
+    sampled rise and set times can each be up to 2 minutes late or
+    early and the sampled peak can miss the true top of the pass.
+    This interpolates between the samples already taken, with no
+    extra propagation. Rise and set use linear interpolation of
+    elevation between the last sample at or below the threshold and
+    the first above it, and the mirror pair at set. The peak uses
+    the parabola through the highest sample and its two neighbours,
+    whose vertex is the refined peak time and elevation.
+
+    Honest limits: elevation does not really change in a straight
+    line between samples, and a real pass peak is not exactly a
+    parabola, so the refined times are estimates that remove most
+    of the 2 minute grid error, not times exact to the second. TLE
+    age error, reported separately, can move a whole pass by more
+    than this refinement. When a bracket is missing, because the
+    pass was already up when the window opened or still up when it
+    closed, that refined time is None instead of a guess, and the
+    sampled time stands with the note saying why.
+    """
+    def crossing(before,after):
+        # Linear interpolation of the threshold crossing, or None
+        # when the pair does not bracket the threshold.
+        if before is None or after is None: return None
+        (t0,el0),(t1,el1)=before,after
+        if el1==el0 or not (min(el0,el1)<=threshold_deg<=max(el0,el1)):
+            return None
+        fraction=(threshold_deg-el0)/(el1-el0)
+        return t0+timedelta(seconds=fraction*(t1-t0).total_seconds())
+    refined_start=crossing(pre_sample,samples[0]) if samples else None
+    refined_end=crossing(samples[-1],end_sample) if samples else None
+    refined_peak=None; refined_max_el=None
+    sequence=(([pre_sample] if pre_sample else [])+list(samples)
+              +([end_sample] if end_sample else []))
+    if samples and len(sequence)>=3:
+        peak_index=max(range(len(sequence)),key=lambda i:sequence[i][1])
+        if 0<peak_index<len(sequence)-1:
+            (t_prev,el_prev),(t_peak,el_peak),(t_next,el_next)=(
+                sequence[peak_index-1],sequence[peak_index],
+                sequence[peak_index+1])
+            step_prev=(t_peak-t_prev).total_seconds()
+            step_next=(t_next-t_peak).total_seconds()
+            # Parabola vertex for equally spaced samples. A zero or
+            # positive second difference means the three points do
+            # not form a peak, so no vertex is claimed.
+            second=el_prev-2*el_peak+el_next
+            if step_prev>0 and step_prev==step_next and second<0:
+                offset=0.5*(el_prev-el_next)/second
+                if -1<=offset<=1:
+                    refined_peak=t_peak+timedelta(seconds=offset*step_prev)
+                    refined_max_el=el_peak-0.25*(el_prev-el_next)*offset
+    missing=[]
+    if refined_start is None: missing.append('rise')
+    if refined_peak is None: missing.append('peak')
+    if refined_end is None: missing.append('set')
+    if missing:
+        note=('refined '+' and '.join(missing)+' unavailable, the pass '
+              'was already up or still up at the edge of the sampled '
+              'window, so the sampled time stands; refined times that '
+              'are shown interpolate between 2 minute samples and are '
+              'estimates, not exact to the second')
+    else:
+        note=('rise and set linearly interpolated and peak fitted with '
+              'a parabola between the 2 minute samples, estimates that '
+              'remove most of the sampling grid error, not exact to '
+              'the second, and TLE age can still shift the whole pass')
+    duration=None
+    if refined_start is not None and refined_end is not None:
+        duration=round((refined_end-refined_start).total_seconds()/60,2)
+    return {'refined_start':refined_start.isoformat() if refined_start else None,
+            'refined_peak':refined_peak.isoformat() if refined_peak else None,
+            'refined_end':refined_end.isoformat() if refined_end else None,
+            'refined_max_elevation_deg':(round(refined_max_el,2)
+                                         if refined_max_el is not None else None),
+            'refined_duration_minutes':duration,
+            'pass_timing_note':note}
+
 def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     if not (-90<=obs_lat<=90 and -180<=obs_lon<=180):
         raise ValueError('Observer latitude must be -90 to 90 and longitude -180 to 180.')
@@ -1529,10 +1609,17 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
     # one substitutes for the other. Never raises on bad lines.
     current.update(tle_integrity_estimate(line1,line2))
     current.update(sub_satellite_point(current,obs_lat,obs_lon))
-    def pass_record(p,end_dt,end_pos):
+    def pass_record(p,end_dt,end_pos,end_is_crossing=True):
         # Compass directions tell the observer where to look: where the pass
         # rises above 10 degrees, where it peaks, and where it sets.
+        # Refined times interpolate between the 2 minute samples. A
+        # pass still running at the window end has no set bracket, so
+        # its refined set time stays None rather than being invented.
+        timing=refine_pass_timing(
+            p['pre_sample'],p['samples'],
+            (end_dt,elevation(end_pos,obs_lat,obs_lon)) if end_is_crossing else None)
         return {'start':p['start'].isoformat(),'end':end_dt.isoformat(),
+                **timing,
                 'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
                 'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
                 'peak_signal':signal_light_time(slant_range_km(p['max_pos'],obs_lat,obs_lon)),
@@ -1552,20 +1639,28 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
                 'doppler_peak':doppler_estimate(downlink_mhz,range_rate_km_s(sat,p['max_time'],obs_lat,obs_lon)),
                 'doppler_end':doppler_estimate(downlink_mhz,range_rate_km_s(sat,end_dt,obs_lat,obs_lon)),
                 'end_direction':direction(end_pos,obs_lat,obs_lon)}
-    ground=[]; passes=[]; in_pass=None
+    ground=[]; passes=[]; in_pass=None; prev_sample=None
     for minute in range(0,24*60,2):
         dt=now+timedelta(minutes=minute); pos=position(sat,dt); el=elevation(pos,obs_lat,obs_lon)
         if minute<=180: ground.append({'t':dt.isoformat(),'lat':pos['lat'],'lon':pos['lon'],'alt_km':pos['alt_km']})
-        if el>10 and in_pass is None: in_pass={'start':dt,'max_el':el,'max_time':dt,'start_pos':pos,'max_pos':pos}
-        elif in_pass and el>in_pass['max_el']: in_pass.update(max_el=el,max_time=dt,max_pos=pos)
+        if el>10 and in_pass is None:
+            in_pass={'start':dt,'max_el':el,'max_time':dt,'start_pos':pos,
+                     'max_pos':pos,'pre_sample':prev_sample,
+                     'samples':[(dt,el)]}
+        elif in_pass and el>10:
+            in_pass['samples'].append((dt,el))
+            if el>in_pass['max_el']: in_pass.update(max_el=el,max_time=dt,max_pos=pos)
         elif in_pass and el<=10:
             passes.append(pass_record(in_pass,dt,pos)); in_pass=None
             if len(passes)>=5: break
+        prev_sample=(dt,el)
     if in_pass and len(passes)<5:
         # Pass still running at the end of the 24 hour window: report it
-        # with the window end rather than dropping it silently.
+        # with the window end rather than dropping it silently. Its
+        # refined set time stays unavailable, there is no bracket.
         end=now+timedelta(minutes=24*60)
-        passes.append(pass_record(in_pass,end,position(sat,end)))
+        passes.append(pass_record(in_pass,end,position(sat,end),
+                                  end_is_crossing=False))
     return {'name':name,'norad':norad,'source':source,'tle_epoch':line1[18:32].strip(),
             'observer':{'lat':obs_lat,'lon':obs_lon},'current':current,'ground_track':ground,'passes':passes}
 
@@ -1605,7 +1700,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
  ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}.</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, closest distance ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Look ${p.start_direction.compass} as it rises, ${p.peak_direction.compass} at peak, ${p.end_direction.compass} as it sets. Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''
