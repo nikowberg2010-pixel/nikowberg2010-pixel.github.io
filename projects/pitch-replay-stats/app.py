@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 37
+VERSION = 38
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -3351,6 +3351,178 @@ def pitch_third_occupancy(frames, min_visible_players=5):
     }
 
 
+
+def visible_line_gap(frames, min_visible_players=5,
+                     disconnected_gap_m=15.0):
+    """Largest visible x gap between teammates (v38).
+
+    Team stretch (v31) reports total visible length and
+    pitch third occupancy (v37) reports how visible
+    players split across thirds, but neither says whether
+    the visible players form one connected shape along
+    the pitch or two groups with empty x space between
+    them. For each sampled frame and team, visible
+    tracked player x positions are sorted and the gaps
+    between consecutive x values are measured. The
+    largest gap is that frame line gap, and its midpoint
+    x says where along the pitch the split sits. A tie
+    for largest gap keeps the lowest x gap, so the
+    midpoint rule is stated rather than hidden. Per team
+    this reports frames used, average visible players,
+    median, mean, and widest largest gap, median gap
+    midpoint x, and the share of used frames where the
+    largest gap is 15 m or more. The 15 m cut is a
+    defined line for comparison, not a coaching
+    standard, and exactly 15 m counts as disconnected.
+
+    Only visible tracked players count, and that limit
+    runs one way. A teammate off screen inside the gap
+    would split it into smaller gaps, so the visible
+    largest gap is an upper bound on the true largest
+    gap, never an understatement. Camera framing can
+    therefore manufacture a split: a crop that hides the
+    bridging players makes one connected team look like
+    two groups, and fewer visible players mechanically
+    means larger gaps, which is why average visible
+    players sits beside every number. This is an x only
+    projection, not real lines or a formation: players
+    at the same x but far apart in y count as no gap,
+    a diagonal shape can show a small x gap while still
+    being spread out, and one deep goalkeeper can create
+    the largest gap on their own. It also says nothing
+    about passing lanes, because an opponent standing in
+    the gap is not counted here. Frames are excluded per
+    team when that team has fewer than five visible
+    players, because gaps from two or three players are
+    not a team pattern; the other team still counts in
+    that frame. Consecutive sampled frames are not
+    independent observations, so fewer than 30 used
+    frames is flagged small sample. Untimed frames,
+    players with unusable positions, and players with
+    unknown team are excluded and counted, never
+    guessed. Synthetic tests only so far; no real
+    footage result is claimed for v38.
+    """
+    rows = {0: [], 1: []}
+    too_few = {0: 0, 1: 0}
+    unusable_frames_excluded = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not (isinstance(pos, (list, tuple))
+                    and len(pos) >= 2
+                    and usable_number(pos[0])
+                    and usable_number(pos[1])):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(float(pos[0]))
+        for team in (0, 1):
+            xs = sorted(by_team[team])
+            if len(xs) < min_visible_players:
+                too_few[team] += 1
+                continue
+            gaps = [(xs[i + 1] - xs[i],
+                     (xs[i + 1] + xs[i]) / 2)
+                    for i in range(len(xs) - 1)]
+            # max keeps the first largest gap, which is
+            # the lowest x one because xs is sorted.
+            largest, midpoint = max(gaps, key=lambda g: g[0])
+            rows[team].append({
+                "t": float(frame["t"]),
+                "visible": len(xs),
+                "largest_gap": largest,
+                "midpoint": midpoint,
+            })
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    def finish(team):
+        team_rows = rows[team]
+        count = len(team_rows)
+        gaps = [r["largest_gap"] for r in team_rows]
+        disconnected = sum(
+            1 for gap in gaps if gap >= disconnected_gap_m)
+        return {
+            "team": team,
+            "frames_used": count,
+            "frames_excluded_too_few_visible": too_few[team],
+            "avg_visible_players": (
+                rounded(sum(r["visible"]
+                            for r in team_rows) / count)
+                if count else None),
+            "median_largest_x_gap_m": rounded(median(gaps)),
+            "mean_largest_x_gap_m": (
+                rounded(sum(gaps) / count)
+                if count else None),
+            "widest_largest_x_gap_m": (
+                rounded(max(gaps)) if count else None),
+            "median_largest_gap_midpoint_x_m": rounded(
+                median([r["midpoint"] for r in team_rows])),
+            "disconnected_frames": disconnected,
+            "disconnected_share_pct": (
+                round(100 * disconnected / count, 1)
+                if count else None),
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "disconnected_gap_m": disconnected_gap_m,
+        "frames_total": len(frames or []),
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "teams": [finish(0), finish(1)],
+        "note": ("Visible line gap is the largest gap "
+                 "between consecutive sorted visible "
+                 "teammate x positions in each frame. "
+                 "Visible players only: a teammate off "
+                 "screen inside the gap would split it, "
+                 "so the visible largest gap is an upper "
+                 "bound and camera framing that hides "
+                 "bridging players can manufacture a "
+                 "split. It is an x only projection, not "
+                 "real lines, a formation, or passing "
+                 "lane space. Frames are excluded per "
+                 "team when that team has fewer than "
+                 "five visible players. Under 30 used "
+                 "frames is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -4308,7 +4480,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "ball_side_overload":
                 ball_side_overload(frames_out),
             "pitch_third_occupancy":
-                pitch_third_occupancy(frames_out)}
+                pitch_third_occupancy(frames_out),
+            "visible_line_gap":
+                visible_line_gap(frames_out)}
 
 
 def demo_result() -> dict:
@@ -4963,6 +5137,27 @@ def export():
                              third_occupancy.get("unusable_frames_excluded", ""),
                              third_occupancy.get("invalid_position_excluded", ""),
                              third_occupancy.get("unknown_team_excluded", "")])
+    line_gap = result.get("visible_line_gap") or {}
+    if line_gap:
+        writer.writerow([]); writer.writerow(["visible_line_gap", "team", "frames_used", "frames_excluded_too_few_visible", "avg_visible_players", "median_largest_x_gap_m_est_upper_bound", "mean_largest_x_gap_m_est_upper_bound", "widest_largest_x_gap_m_est_upper_bound", "median_largest_gap_midpoint_x_m", "disconnected_frames", "disconnected_share_pct", "disconnected_gap_m", "min_visible_players", "small_sample", "frames_total", "unusable_frames_excluded", "invalid_position_excluded", "unknown_team_excluded"])
+        for q in line_gap.get("teams", []):
+            writer.writerow(["visible_line_gap", q.get("team", ""),
+                             q.get("frames_used", ""),
+                             q.get("frames_excluded_too_few_visible", ""),
+                             q.get("avg_visible_players", ""),
+                             q.get("median_largest_x_gap_m", ""),
+                             q.get("mean_largest_x_gap_m", ""),
+                             q.get("widest_largest_x_gap_m", ""),
+                             q.get("median_largest_gap_midpoint_x_m", ""),
+                             q.get("disconnected_frames", ""),
+                             q.get("disconnected_share_pct", ""),
+                             line_gap.get("disconnected_gap_m", ""),
+                             line_gap.get("min_visible_players", ""),
+                             q.get("small_sample", ""),
+                             line_gap.get("frames_total", ""),
+                             line_gap.get("unusable_frames_excluded", ""),
+                             line_gap.get("invalid_position_excluded", ""),
+                             line_gap.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -5383,7 +5578,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -5399,6 +5594,7 @@ function pressureLine(team){const q=result.opponent_pressure&&result.opponent_pr
 function supportLine(team){const q=result.teammate_support&&result.teammate_support.teams?result.teammate_support.teams[team]:null;if(!q||!q.frames_used||q.median_support_distance_m===null)return '';const trend=q.final_minus_first_support_distance_m===null?'':', median change first to final third '+(q.final_minus_first_support_distance_m>=0?'+':'')+q.final_minus_first_support_distance_m+' m';return '<br>Teammate support: median nearest teammate '+q.median_support_distance_m+' m, '+q.close_support_share_pct+'% of player frames under 5 m (close support), '+q.isolated_share_pct+'% over 15 m (isolated) over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates make distances an upper bound, support distance is not pass option quality)'+trend;}
 function occupancyLine(team){const q=result.pitch_channel_occupancy&&result.pitch_channel_occupancy.teams?result.pitch_channel_occupancy.teams[team]:null;if(!q||!q.frames_used||q.low_y_share_pct===null)return '';const dom=q.dominant_channel==='tied'?'no single dominant channel (tied at '+q.dominant_share_pct+'%)':'dominant channel '+q.dominant_channel.replace('_',' ')+' at '+q.dominant_share_pct+'%';return '<br>Channel occupancy: low y '+q.low_y_share_pct+'%, central '+q.central_share_pct+'%, high y '+q.high_y_share_pct+'% of player frames, '+dom+' over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, shares describe visible players not whole team shape, camera framing biases who is visible, low y and high y are pitch sides not left or right flank)';}
 function pitchThirdLine(team){const q=result.pitch_third_occupancy&&result.pitch_third_occupancy.teams?result.pitch_third_occupancy.teams[team]:null;if(!q||!q.frames_used||q.low_x_share_pct===null)return '';const dom=q.dominant_third==='tied'?'no single dominant third (tied at '+q.dominant_share_pct+'%)':'dominant third '+q.dominant_third.replace('_',' ')+' at '+q.dominant_share_pct+'%';const gap=(q.high_minus_low_share_pct_points>=0?'+':'')+q.high_minus_low_share_pct_points;return '<br>Pitch third occupancy: low x '+q.low_x_share_pct+'%, middle '+q.middle_share_pct+'%, high x '+q.high_x_share_pct+'% of player frames, '+dom+', high x minus low x '+gap+' points over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, shares describe visible players not whole team shape or territory, camera framing biases who is visible, low x and high x are pitch ends not defensive or attacking third)';}
+function lineGapLine(team){const q=result.visible_line_gap&&result.visible_line_gap.teams?result.visible_line_gap.teams[team]:null;if(!q||!q.frames_used||q.median_largest_x_gap_m===null)return '';return '<br>Visible line gap: median largest x gap '+q.median_largest_x_gap_m+' m at midpoint x '+q.median_largest_gap_midpoint_x_m+' m, '+q.disconnected_share_pct+'% of frames disconnected at 15 m or more over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates make the gap an upper bound, x only projection not real lines)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

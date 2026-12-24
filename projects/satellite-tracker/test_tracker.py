@@ -1621,3 +1621,83 @@ def test_track_truncated_pass_refined_set_unavailable(monkeypatch):
     assert p['refined_start'] is None
     assert p['refined_end'] is None
     assert 'unavailable' in p['pass_timing_note']
+
+def test_pass_direction_summary_north_wrap_hand_checked():
+    import app
+    # Hand check: 350 to 0 is plus 10 clockwise, 0 to 10 is plus 10,
+    # total plus 20 across north. Plain subtraction, 10 minus 350,
+    # would wrongly say minus 340.
+    r=app.pass_direction_summary(350,0,10)
+    assert r['rise_to_peak_turn_deg']==10.0
+    assert r['peak_to_set_turn_deg']==10.0
+    assert r['total_sweep_deg']==20.0
+    assert r['sweep_direction']=='clockwise'
+    assert r['crosses_north'] is True
+    # Mirror image runs counterclockwise across north.
+    r=app.pass_direction_summary(10,0,350)
+    assert r['total_sweep_deg']==-20.0
+    assert r['sweep_direction']=='counterclockwise'
+    assert r['crosses_north'] is True
+    # NW rise, N peak, NE set: two 45 degree legs, 90 total.
+    r=app.pass_direction_summary(315,0,45)
+    assert (r['rise_compass'],r['peak_compass'],r['set_compass'])==('NW','N','NE')
+    assert r['total_sweep_deg']==90.0 and r['crosses_north'] is True
+    assert 'sweeping 90.0 degrees clockwise across north' in r['pass_direction_verdict']
+
+def test_pass_direction_summary_peak_disambiguates_and_normalizes():
+    import app
+    # Same endpoints, opposite routes: through north is plus 180
+    # clockwise, through south is minus 180 counterclockwise. Only
+    # the peak azimuth can tell them apart.
+    north=app.pass_direction_summary(270,0,90)
+    south=app.pass_direction_summary(270,180,90)
+    assert north['total_sweep_deg']==180.0 and north['crosses_north'] is True
+    assert south['total_sweep_deg']==-180.0 and south['crosses_north'] is False
+    assert south['sweep_direction']=='counterclockwise'
+    # No wrap: 180 to 190 to 200 is plus 20, never near north.
+    r=app.pass_direction_summary(180,190,200)
+    assert r['total_sweep_deg']==20.0 and r['crosses_north'] is False
+    # Out of range azimuths normalize: minus 10, 360, 370 is the
+    # same 350, 0, 10 case as above.
+    r=app.pass_direction_summary(-10,360,370)
+    assert (r['rise_azimuth_deg'],r['peak_azimuth_deg'],r['set_azimuth_deg'])==(350.0,0.0,10.0)
+    assert r['total_sweep_deg']==20.0
+    # A 3 degree total sweep is called nearly straight, not a turn.
+    r=app.pass_direction_summary(100,102,103)
+    assert r['total_sweep_deg']==3.0
+    assert r['sweep_direction']=='nearly straight'
+
+def test_pass_direction_summary_ambiguous_and_bad_input_never_raise():
+    import app, math
+    # A leg of exactly 180 degrees is equally short both ways, so
+    # the sweep is ambiguous instead of a guessed sign.
+    r=app.pass_direction_summary(0,180,270)
+    assert r['sweep_direction']=='ambiguous'
+    assert r['total_sweep_deg'] is None and r['crosses_north'] is None
+    assert 'ambiguous' in r['pass_direction_verdict']
+    for bad in [(None,0,10),(350,math.nan,10),(350,0,'north'),(True,0,10)]:
+        r=app.pass_direction_summary(*bad)
+        assert r['total_sweep_deg'] is None
+        assert 'unavailable' in r['pass_direction_verdict']
+        assert 'not the continuous track' in r['pass_direction_note']
+
+def test_track_passes_carry_direction_summary(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    d=p['direction_summary']
+    # Summary azimuths are the same sampled directions already shown.
+    assert d['rise_azimuth_deg']==p['start_direction']['azimuth_deg']
+    assert d['peak_azimuth_deg']==p['peak_direction']['azimuth_deg']
+    assert d['set_azimuth_deg']==p['end_direction']['azimuth_deg']
+    if d['total_sweep_deg'] is not None:
+        assert abs(d['rise_to_peak_turn_deg']+d['peak_to_set_turn_deg']
+                   -d['total_sweep_deg'])<0.11
+        assert d['sweep_magnitude_deg']==abs(d['total_sweep_deg'])
+    assert d['pass_direction_verdict'].startswith('look ')
+
