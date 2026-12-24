@@ -705,6 +705,73 @@ check("score variability too few safe",
       F.scoreVariabilityTrend(null).firstHalfCvPct === null &&
       F.summarizeSet([], 0).scoreVariabilityTrend.verdict ===
         "too-few-reps");
-check("form version bumped", F.version === 17);
+
+// Depth variability trend: depth angle variation first half
+// against second. Average depth can hold while depth gets
+// erratic, which depth trend (v7) misses.
+function depthReps(depths) {
+  return depths.map(function (depthAngle, i) {
+    return { n: i + 1, score: 90, depthAngle: depthAngle,
+             rangeOfMotion: 80, tempoSec: 2,
+             descentSec: 0.8, ascentSec: 1.2 }; });
+}
+var erraticDepth = F.depthVariabilityTrend(
+  depthReps([80, 80, 80, 60, 100, 85]));
+check("depth variability more variable named",
+      erraticDepth.verdict === "more-variable" &&
+      erraticDepth.firstHalfAvgDepthAngle === 80 &&
+      erraticDepth.secondHalfAvgDepthAngle === 81.7 &&
+      erraticDepth.firstHalfCvPct === 0 &&
+      erraticDepth.secondHalfCvPct === 20.2 &&
+      erraticDepth.cvChangePp === 20.2 &&
+      erraticDepth.shallowestRep === 5 &&
+      erraticDepth.shallowestDepthAngle === 100 &&
+      /more variable/.test(erraticDepth.label),
+      erraticDepth.label);
+check("depth variability erratic hides from depth average",
+      F.summarizeSet(depthReps([80, 80, 80, 60, 100, 85]), 0,
+        "pushup").depthTrend.verdict === "holding");
+var steadierDepth = F.summarizeSet(
+  depthReps([60, 100, 85, 80, 80, 80]), 0,
+  "pushup").depthVariabilityTrend;
+check("depth variability steadier named",
+      steadierDepth.verdict === "steadier" &&
+      steadierDepth.cvChangePp === -20.2, steadierDepth.label);
+var holdingDepth = F.depthVariabilityTrend(
+  depthReps([78, 80, 82, 79, 80, 81]));
+check("depth variability holding",
+      holdingDepth.verdict === "holding" &&
+      holdingDepth.cvChangePp === -1, holdingDepth.label);
+// Boundaries: exactly 10 percentage points of variation change
+// earns the call, just under does not. Depth angles of 87.75,
+// 100, and 112.25 vary exactly 10 percent around their average.
+check("depth variability boundaries",
+      F.depthVariabilityTrend(depthReps(
+        [100, 100, 100, 87.75, 100, 112.25])).verdict ===
+        "more-variable" &&
+      F.depthVariabilityTrend(depthReps(
+        [87.75, 100, 112.25, 100, 100, 100])).verdict ===
+        "steadier" &&
+      F.depthVariabilityTrend(depthReps(
+        [100, 100, 100, 87.85, 100, 112.15])).verdict ===
+        "holding");
+// Reps missing depth are skipped, shallowest rep still points
+// at the right rep in the full set.
+var gappyDepth = F.depthVariabilityTrend([
+  { n: 1, score: 90 },
+  { n: 2, depthAngle: 80 }, { n: 3, depthAngle: 80 },
+  { n: 4, depthAngle: 80 }, { n: 5, depthAngle: 60 },
+  { n: 6, depthAngle: 100 }, { n: 7, depthAngle: 85 }]);
+check("depth variability skips missing depth",
+      gappyDepth.reps === 6 && gappyDepth.shallowestRep === 6 &&
+      gappyDepth.shallowestDepthAngle === 100 &&
+      gappyDepth.verdict === "more-variable", gappyDepth.label);
+check("depth variability too few safe",
+      F.depthVariabilityTrend(depthReps(
+        [80, 80, 80, 60, 100])).verdict === "too-few-reps" &&
+      F.depthVariabilityTrend(null).firstHalfCvPct === null &&
+      F.summarizeSet([], 0).depthVariabilityTrend.verdict ===
+        "too-few-reps");
+check("form version bumped", F.version === 18);
 console.log(failures ? failures + " FAILURES" : "ALL TESTS PASS");
 process.exit(failures ? 1 : 0);

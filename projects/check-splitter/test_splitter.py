@@ -663,3 +663,63 @@ def test_all_in_item_costs_discount_odd_cents_and_zero_item():
         3.32,3.31,3.31]
     assert aic['priciest_item_name']=='z'
     assert 'never changes what anyone owes' in aic['note']
+
+def test_shared_split_comparison_default_check():
+    # Default check: shared fries and sodas total 19.50, split 6.50
+    # each evenly. In proportion to solo subtotals (16.50, 18.00,
+    # 13.00) the shared amounts become 6.78, 7.39 and 5.33, and with
+    # tax and tip reallocated on the new subtotals the totals move to
+    # 29.14, 31.78 and 22.94 against the same 83.86 grand total.
+    result=split_bill({'people':['Niko','Alex','Sam'],'payer':'Niko',
+      'tax':4.80,'tip_percent':18,
+      'items':[{'name':'Burger','price':16.50,'shared_by':['Niko']},
+               {'name':'Pasta','price':18,'shared_by':['Alex']},
+               {'name':'Salad','price':13,'shared_by':['Sam']},
+               {'name':'Fries to share','price':9,
+                'shared_by':['Niko','Alex','Sam']},
+               {'name':'Sodas','price':3.50,'quantity':3,
+                'shared_by':['Niko','Alex','Sam']}]})
+    ssc=result['shared_split_comparison']
+    assert ssc['shared_items_total']==19.50
+    assert [p['shared_even'] for p in ssc['per_person']]==[6.50,6.50,6.50]
+    assert [p['shared_proportional'] for p in ssc['per_person']]==[
+        6.78,7.39,5.33]
+    assert [p['subtotal_proportional'] for p in ssc['per_person']]==[
+        23.28,25.39,18.33]
+    assert [p['total_proportional'] for p in ssc['per_person']]==[
+        29.14,31.78,22.94]
+    assert [p['delta_proportional_minus_even']
+            for p in ssc['per_person']]==[0.35,1.12,-1.47]
+    assert round(sum(p['total_proportional']
+                     for p in ssc['per_person']),2)==83.86
+    assert round(sum(p['delta_proportional_minus_even']
+                     for p in ssc['per_person']),2)==0
+    assert ssc['biggest_mover']=='Sam' and ssc['biggest_move']==-1.47
+    assert ssc['zero_solo_sharers']==[] and ssc['reconciles'] is True
+    # Shares owed never change because of the readout.
+    assert [p['total'] for p in result['people']]==[28.79,30.66,24.41]
+
+def test_shared_split_comparison_zero_solo_and_fallback():
+    # A sharer with no solo item pays nothing for shared items under
+    # the proportional method, and that is named, not hidden.
+    result=split_bill({'people':['A','B','C'],'tax':0,'tip_percent':0,
+      'items':[{'name':'Steak','price':40,'shared_by':['A']},
+               {'name':'Platter','price':30,'shared_by':['A','B','C']}]})
+    ssc=result['shared_split_comparison']
+    assert [p['total_proportional'] for p in ssc['per_person']]==[
+        70.0,0.0,0.0]
+    assert ssc['zero_solo_sharers']==['B','C']
+    assert ssc['reconciles'] is True
+    assert [p['total'] for p in result['people']]==[50.0,10.0,10.0]
+    # Nobody ordered solo, so the proportional split falls back to
+    # the even split in exact cents, discount and surcharge included.
+    fallback=split_bill({'people':['A','B'],'tax':1.01,'tip_percent':10,
+      'discount':1,'card_surcharge_percent':3,
+      'items':[{'name':'x','price':10.01,'shared_by':['A','B']}]})
+    fb=fallback['shared_split_comparison']
+    assert [p['shared_proportional'] for p in fb['per_person']]==[
+        5.01,5.0]
+    assert [p['delta_proportional_minus_even']
+            for p in fb['per_person']]==[0.0,0.0]
+    assert fb['reconciles'] is True
+    assert 'never changes what anyone owes' in fb['note']

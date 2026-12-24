@@ -2,7 +2,7 @@
 import csv, io, math
 from flask import Flask, jsonify, request, send_file
 app = Flask(__name__)
-VERSION = '2026-12-23 delta-v loss split'
+VERSION = '2026-12-23 wind landing dispersion'
 
 def landing_assessment(landing_speed_ms, parachute_area):
     """Verdict for touchdown speed. Model rockets aim to land under about
@@ -411,7 +411,77 @@ def dry_mass_sensitivity(p, base_summary):
     return {'dry_mass_sensitivity':entries,
             'dry_mass_sensitivity_verdict':verdict}
 
-def simulate(p, include_sensitivity=True):
+def wind_landing_dispersion(p, base_summary):
+    """Touchdown spread if the steady wind is off by 2 m/s either way.
+
+    Descent drift says where the rocket lands at the wind you typed
+    in, but nobody knows the wind that exactly, and it gusts. This
+    reruns the same flight at 2 m/s less wind, the typed wind, and
+    2 m/s more wind, and reports each touchdown point and the spread
+    between the extremes, which is the recovery area you actually
+    need to keep clear. The trade it exposes is real: a bigger
+    parachute lands softer but stays under canopy longer, so the
+    same wind error carries it over a wider spread, while a smaller
+    canopy narrows the spread and lands harder. Only steady wind is
+    varied, so gusts, thermals and a parachute that opens late all
+    widen the real spread beyond this estimate. A variant outside
+    the wind limits, or a flight with no touchdown, reports nulls
+    instead of a fake spread.
+    """
+    entries=[]
+    for label,delta in (('wind minus 2 m/s',-2.0),
+                        ('typed wind',0.0),
+                        ('wind plus 2 m/s',2.0)):
+        wind=p['wind_speed_ms']+delta
+        entry={'label':label,'wind_speed_ms':round(wind,1),
+               'touchdown_range_m':None,'touchdown_change_m':None}
+        if base_summary['landing_speed_ms'] is not None:
+            if delta==0.0:
+                summary=base_summary
+            elif -20<=wind<=20:
+                try:
+                    summary=simulate({**p,'wind_speed_ms':wind},
+                                     include_sensitivity=False,
+                                     include_dispersion=False)['summary']
+                except ValueError:
+                    summary=None
+            else:
+                summary=None
+            if summary is not None and summary['landing_speed_ms'] is not None:
+                entry['touchdown_range_m']=summary['range_m']
+                entry['touchdown_change_m']=round(
+                    summary['range_m']-base_summary['range_m'],1)
+        entries.append(entry)
+    points=[e['touchdown_range_m'] for e in entries]
+    if base_summary['landing_speed_ms'] is None:
+        spread=None
+        verdict=('no touchdown recorded, so there is no landing '
+                 'dispersion to report')
+    elif any(point is None for point in points):
+        spread=None
+        verdict=('a wind variant is outside simulator limits or never '
+                 'lands, so no honest spread can be reported')
+    else:
+        spread=round(max(points)-min(points),1)
+        verdict=('tight landing dispersion, a 2 m/s wind error either way '
+                 'still puts touchdown in a small recovery area'
+                 if spread<=50 else
+                 'moderate landing dispersion, keep a clear recovery area '
+                 'downwind because a 2 m/s wind error moves touchdown '
+                 'by tens of metres'
+                 if spread<=120 else
+                 'wide landing dispersion, a 2 m/s wind error either way '
+                 'spreads touchdown over a large recovery area, so check '
+                 'the downwind field before flying'
+                 if spread<=200 else
+                 'very wide landing dispersion, the long time under canopy '
+                 'lets a small wind error carry touchdown a long way, so '
+                 'a smaller canopy or a calmer day narrows the search')
+    return {'wind_landing_dispersion':entries,
+            'wind_dispersion_spread_m':spread,
+            'wind_dispersion_verdict':verdict}
+
+def simulate(p, include_sensitivity=True, include_dispersion=True):
     # Reject degenerate inputs instead of simulating nonsense (negative drag
     # used to accelerate the rocket to billions of metres).
     # ejection_delay_s is the motor delay after burnout, like the number
@@ -558,6 +628,12 @@ def simulate(p, include_sensitivity=True):
         # Sweep variants keep the same summary shape without recursing.
         summary.update({'dry_mass_sensitivity':None,
                         'dry_mass_sensitivity_verdict':None})
+    if include_dispersion:
+        summary.update(wind_landing_dispersion(p,summary))
+    else:
+        summary.update({'wind_landing_dispersion':None,
+                        'wind_dispersion_spread_m':None,
+                        'wind_dispersion_verdict':None})
     return {'rows':rows,'summary':summary}
 
 DEFAULTS={'dry_mass':0.45,'prop_mass':0.08,'thrust':28,'burn_time':1.6,'diameter':0.066,'cd':0.55,
@@ -596,7 +672,7 @@ let result=null;document.getElementById('fields').innerHTML=Object.entries(defau
 async function run(){const body={};Object.keys(defaults).forEach(k=>body[k]=+document.getElementById(k).value);
  const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result=await r.json();
  if(result.error){document.getElementById('err').textContent=result.error;return}document.getElementById('err').textContent='';draw();stats();}
-function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Max-Q (peak air pressure on ascent)',(s.max_q_kpa===null?'n/a, no liftoff':s.max_q_kpa+' kPa at '+s.max_q_altitude_m+' m, '+s.max_q_time_s+' s in, '+s.max_q_verdict+' (rough guide, not a structural rating)')],['Peak g load before deployment',(s.peak_g===null?'n/a, no liftoff':s.peak_g+' g at '+s.peak_g_altitude_m+' m, '+s.peak_g_time_s+' s in, '+s.peak_g_verdict+' (thrust minus drag over mass, gravity excluded, rough guide)')],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Descent duration',(s.descent_duration_s===null?'n/a':s.descent_duration_s+' s ('+s.descent_share_of_flight_pct+'% of flight, ascent '+s.ascent_time_s+' s)')],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Motor class',(s.motor_class===null?'n/a, no propellant':s.motor_class+' class, '+s.total_impulse_ns+' N s total impulse ('+s.motor_class_range_ns+' N s), each letter doubles the push')],['Ideal delta-v (rocket equation estimate)',(s.ideal_delta_v_ms===null?'n/a, no propellant':s.ideal_delta_v_ms+' m/s, implied specific impulse about '+s.implied_specific_impulse_s+' s')],['Delta-v kept as speed',(s.delta_v_efficiency_pct===null?'n/a':s.delta_v_efficiency_pct+'%, gravity, drag and launch angle cost about '+s.delta_v_loss_ms+' m/s')],['Delta-v loss split during the burn (estimate)',(s.gravity_loss_ms===null?'n/a, no liftoff':'gravity took about '+s.gravity_loss_ms+' m/s ('+s.gravity_loss_share_pct+'%) and drag took about '+s.drag_loss_ms+' m/s ('+s.drag_loss_share_pct+'%), '+s.delta_v_loss_verdict)],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Touchdown energy estimate',(s.landing_energy_j===null?'n/a':s.landing_energy_j+' J, like dropping it from '+s.landing_equivalent_drop_m+' m, '+s.landing_energy_verdict)],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Recommended parachute for '+s.parachute_target_ms+' m/s landing',(s.recommended_parachute_area_m2===null?'n/a, set a parachute drag coefficient':s.recommended_parachute_area_m2+' m2, about '+s.recommended_parachute_diameter_m+' m across if round, at sea level air density'+(s.parachute_meets_target?', current canopy already meets it':', current canopy is smaller than this'))],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict],['Parachute opening shock estimate (upper bound, real canopy inflates gradually)',(s.opening_shock_force_n===null?s.opening_shock_verdict:s.opening_shock_force_n+' N, about '+s.opening_shock_g+' g on the airframe, like hanging '+s.opening_shock_equivalent_kg+' kg off the shock cord, '+s.opening_shock_verdict)],['Dry mass sensitivity (same motor and parachute, only dry mass changes)',s.dry_mass_sensitivity.map(e=>e.label+' ('+e.dry_mass_kg+' kg): '+(e.apogee_m===null?'outside simulator limits':'apogee '+e.apogee_m+' m ('+(e.apogee_m_change_pct>0?'+':'')+e.apogee_m_change_pct+'%), max speed '+e.max_speed_ms+' m/s ('+(e.max_speed_ms_change_pct>0?'+':'')+e.max_speed_ms_change_pct+'%), landing '+(e.landing_speed_ms===null?'n/a':e.landing_speed_ms+' m/s ('+(e.landing_speed_ms_change_pct>0?'+':'')+e.landing_speed_ms_change_pct+'%)'))).join('; ')+'. '+s.dry_mass_sensitivity_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
+function stats(){const s=result.summary;document.getElementById('stats').innerHTML=[['Apogee',s.apogee_m+' m'],['Max speed',s.max_speed_kmh+' km/h'],['Max-Q (peak air pressure on ascent)',(s.max_q_kpa===null?'n/a, no liftoff':s.max_q_kpa+' kPa at '+s.max_q_altitude_m+' m, '+s.max_q_time_s+' s in, '+s.max_q_verdict+' (rough guide, not a structural rating)')],['Peak g load before deployment',(s.peak_g===null?'n/a, no liftoff':s.peak_g+' g at '+s.peak_g_altitude_m+' m, '+s.peak_g_time_s+' s in, '+s.peak_g_verdict+' (thrust minus drag over mass, gravity excluded, rough guide)')],['Burnout altitude',(s.burnout_altitude_m===null?'n/a':s.burnout_altitude_m+' m at '+s.burnout_time_s+' s')],['Burnout speed',(s.burnout_speed_ms===null?'n/a':s.burnout_speed_ms+' m/s')],['Coast share of apogee',(s.coast_share_of_apogee_pct===null?'n/a':s.coast_share_of_apogee_pct+'% (+'+s.coast_altitude_gain_m+' m after burnout)')],['Flight time',s.flight_time_s+' s'],['Descent duration',(s.descent_duration_s===null?'n/a':s.descent_duration_s+' s ('+s.descent_share_of_flight_pct+'% of flight, ascent '+s.ascent_time_s+' s)')],['Range',s.range_m+' m'],['Thrust to weight',s.thrust_to_weight],['Motor class',(s.motor_class===null?'n/a, no propellant':s.motor_class+' class, '+s.total_impulse_ns+' N s total impulse ('+s.motor_class_range_ns+' N s), each letter doubles the push')],['Ideal delta-v (rocket equation estimate)',(s.ideal_delta_v_ms===null?'n/a, no propellant':s.ideal_delta_v_ms+' m/s, implied specific impulse about '+s.implied_specific_impulse_s+' s')],['Delta-v kept as speed',(s.delta_v_efficiency_pct===null?'n/a':s.delta_v_efficiency_pct+'%, gravity, drag and launch angle cost about '+s.delta_v_loss_ms+' m/s')],['Delta-v loss split during the burn (estimate)',(s.gravity_loss_ms===null?'n/a, no liftoff':'gravity took about '+s.gravity_loss_ms+' m/s ('+s.gravity_loss_share_pct+'%) and drag took about '+s.drag_loss_ms+' m/s ('+s.drag_loss_share_pct+'%), '+s.delta_v_loss_verdict)],['Landing speed',(s.landing_speed_ms===null?'n/a':s.landing_speed_ms+' m/s')],['Descent rate',(s.landing_vertical_ms===null?'n/a':s.landing_vertical_ms+' m/s')],['Landing verdict',s.landing_verdict],['Touchdown energy estimate',(s.landing_energy_j===null?'n/a':s.landing_energy_j+' J, like dropping it from '+s.landing_equivalent_drop_m+' m, '+s.landing_energy_verdict)],['Parachute terminal speed',(s.parachute_terminal_ms===null?'n/a':s.parachute_terminal_ms+' m/s')],['Recommended parachute for '+s.parachute_target_ms+' m/s landing',(s.recommended_parachute_area_m2===null?'n/a, set a parachute drag coefficient':s.recommended_parachute_area_m2+' m2, about '+s.recommended_parachute_diameter_m+' m across if round, at sea level air density'+(s.parachute_meets_target?', current canopy already meets it':', current canopy is smaller than this'))],['Descent drift',(s.descent_drift_m===null?'n/a':s.descent_drift_m+' m')],['Wind landing dispersion (same flight at 2 m/s less and more wind, steady wind estimate)',(s.wind_dispersion_spread_m===null?s.wind_dispersion_verdict:s.wind_landing_dispersion.map(e=>e.label+' ('+e.wind_speed_ms+' m/s): touchdown '+e.touchdown_range_m+' m ('+(e.touchdown_change_m>0?'+':'')+e.touchdown_change_m+' m)').join('; ')+'. Spread '+s.wind_dispersion_spread_m+' m, '+s.wind_dispersion_verdict)],['Rail exit speed',s.rail_exit_speed_ms+' m/s'],['Deploy speed',(s.deploy_speed_ms===null?'never deployed':s.deploy_speed_ms+' m/s')],['Ejection timing',(s.ejection_timing_s===null?'n/a':s.ejection_timing_s+' s vs apogee')],['Ejection verdict',s.ejection_verdict],['Parachute opening shock estimate (upper bound, real canopy inflates gradually)',(s.opening_shock_force_n===null?s.opening_shock_verdict:s.opening_shock_force_n+' N, about '+s.opening_shock_g+' g on the airframe, like hanging '+s.opening_shock_equivalent_kg+' kg off the shock cord, '+s.opening_shock_verdict)],['Dry mass sensitivity (same motor and parachute, only dry mass changes)',s.dry_mass_sensitivity.map(e=>e.label+' ('+e.dry_mass_kg+' kg): '+(e.apogee_m===null?'outside simulator limits':'apogee '+e.apogee_m+' m ('+(e.apogee_m_change_pct>0?'+':'')+e.apogee_m_change_pct+'%), max speed '+e.max_speed_ms+' m/s ('+(e.max_speed_ms_change_pct>0?'+':'')+e.max_speed_ms_change_pct+'%), landing '+(e.landing_speed_ms===null?'n/a':e.landing_speed_ms+' m/s ('+(e.landing_speed_ms_change_pct>0?'+':'')+e.landing_speed_ms_change_pct+'%)'))).join('; ')+'. '+s.dry_mass_sensitivity_verdict]].map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');}
 function draw(){const c=document.getElementById('chart'),x=c.getContext('2d');x.clearRect(0,0,900,560);const rows=result.rows;
  const maxX=Math.max(...rows.map(r=>r.x),10),maxY=Math.max(...rows.map(r=>r.y),10);x.strokeStyle='#466653';x.strokeRect(50,30,810,480);
  x.strokeStyle='#f5c518';x.lineWidth=4;x.beginPath();rows.forEach((r,i)=>{const px=50+r.x/maxX*810,py=510-r.y/maxY*480;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();

@@ -822,6 +822,84 @@ def _night_to_night_variability(recent):
                 100*within_half/len(pairs),1),
             'verdict':verdict,'note':note}
 
+def _debt_repayment_plan(recent,target_hours=9):
+    """Turn the net sleep debt into repayment options with dates.
+
+    The capped catch up suggestion above only spreads a shortfall
+    over 3 nights, which can hide how unrealistic that pace is after
+    a rough week. This prices the same arithmetic debt over 3, 7 and
+    14 nights, and the other way around: how many nights clearing it
+    takes at half an hour or a full hour extra a night, with the
+    finish date counted from the night after the latest logged
+    night. Extra sleep does not literally repay a shortfall hour for
+    hour, and a long night does not erase a rough week, so this is a
+    planning summary for choosing a steadier bedtime, not medical
+    advice and not a promise about how rested anyone will feel.
+    Needs at least 3 logged nights.
+    """
+    target=float(target_hours)
+    debt=round(target*len(recent)-sum(r['hours'] for r in recent),2)
+    base={'nights':len(recent),'target_hours':target,
+          'sleep_debt_hours':debt,
+          'last_logged_date':recent[-1]['date'] if recent else None}
+    if len(recent)<3:
+        return {**base,'status':'insufficient_data','surplus_hours':None,
+                'horizons':[],'paces':[],'verdict':None,
+                'note':'Log at least 3 nights before planning how to '
+                       'clear a shortfall. Planning summary only, not '
+                       'medical advice.'}
+    if debt<=0:
+        return {**base,'status':'no_debt',
+                'surplus_hours':round(-debt,2),'horizons':[],'paces':[],
+                'verdict':'No shortfall to clear',
+                'note':('Logged nights meet the target in total, so '
+                        'there is no arithmetic shortfall to spread '
+                        'over coming nights. Keeping a steady bedtime '
+                        'matters more than banking extra hours. '
+                        'Planning summary only, not medical advice.')}
+    last=datetime.strptime(recent[-1]['date'],'%Y-%m-%d')
+    def finish(nights):
+        return (last+timedelta(days=nights)).strftime('%Y-%m-%d')
+    horizons=[]
+    for nights in (3,7,14):
+        extra=debt/nights
+        horizons.append({'nights':nights,
+            'extra_hours_per_night':round(extra,2),
+            'extra_minutes_per_night':round(extra*60),
+            'total_extra_hours':debt,
+            'within_one_hour_a_night':extra<=1.0,
+            'finish_date':finish(nights)})
+    paces=[]
+    for pace in (0.5,1.0):
+        # Ceiling division that stays exact on round debts.
+        nights_needed=math.ceil(round(debt/pace,9))
+        paces.append({'extra_hours_per_night':pace,
+            'nights_needed':nights_needed,
+            'total_extra_hours':round(nights_needed*pace,2),
+            'finish_date':finish(nights_needed)})
+    week_extra=horizons[1]['extra_hours_per_night']
+    if week_extra<=0.5:
+        verdict='Clears within a week at half an hour a night or less'
+    elif week_extra<=1.0:
+        verdict='Clears within a week, but needs up to an hour a night'
+    elif horizons[2]['extra_hours_per_night']<=1.0:
+        verdict='Needs about two weeks at a realistic pace'
+    else:
+        verdict='Too much for two weeks, steady nights matter more'
+    note=(f'The logged shortfall is {debt} hours against the '
+          f'{target} hour target. Spreading it evenly takes '
+          f'{horizons[0]["extra_hours_per_night"]} extra hours a '
+          f'night for 3 nights, {horizons[1]["extra_hours_per_night"]} '
+          f'for 7 nights, or {horizons[2]["extra_hours_per_night"]} '
+          'for 14 nights, counted from the night after the latest '
+          'logged night. Extra sleep does not literally repay a '
+          'shortfall hour for hour. Use this to pick a steadier '
+          'earlier bedtime, not to chase one huge night. Planning '
+          'summary only, not medical advice.')
+    return {**base,'status':'debt','surplus_hours':0.0,
+            'horizons':horizons,'paces':paces,'verdict':verdict,
+            'note':note}
+
 def analyze_log(rows,target_hours=9,window=7):
     """Summarize recent logged nights against a target.
 
@@ -860,6 +938,7 @@ def analyze_log(rows,target_hours=9,window=7):
                 'target_streaks':_target_streaks([],target_hours),
                 'recovery_pattern':_recovery_pattern([],target_hours),
                 'night_to_night_variability':_night_to_night_variability([]),
+                'debt_repayment_plan':_debt_repayment_plan([],target_hours),
                 'note':'Log a few nights to see debt and consistency.'}
     hours=[r['hours'] for r in recent]; n=len(hours); avg=sum(hours)/n
     debt=round(float(target_hours)*n-sum(hours),2)  # negative means a surplus
@@ -886,6 +965,7 @@ def analyze_log(rows,target_hours=9,window=7):
       'target_streaks':_target_streaks(recent,target_hours),
       'recovery_pattern':_recovery_pattern(recent,target_hours),
       'night_to_night_variability':_night_to_night_variability(recent),
+      'debt_repayment_plan':_debt_repayment_plan(recent,target_hours),
       'note':'Debt is a simple net shortfall against your target, not a medical measure. '
              'Steady duration matters, but how rested you feel is the real check.'}
 def load_log(): return json.loads(LOG.read_text()) if LOG.exists() else []
@@ -965,6 +1045,7 @@ async function loadLog(){const data=await(await fetch('/api/log?age='+$('age').v
  ${a.target_streaks&&a.target_streaks.longest_meeting_streak!==null?`<p>Target streaks: <b>${a.target_streaks.verdict}</b>. Longest run meeting the ${a.target_streaks.target_hours} hour target is <b>${a.target_streaks.longest_meeting_streak} night(s)</b>${a.target_streaks.longest_meeting_start?` (${a.target_streaks.longest_meeting_start} to ${a.target_streaks.longest_meeting_end})`:''}, longest run under it is <b>${a.target_streaks.longest_under_streak} night(s)</b>${a.target_streaks.longest_under_start?` (${a.target_streaks.longest_under_start} to ${a.target_streaks.longest_under_end})`:''}, and the latest night ends a <b>${a.target_streaks.current_streak_nights} night ${a.target_streaks.current_streak_type} streak</b> from ${a.target_streaks.current_streak_start}.</p><p class="muted">${a.target_streaks.note}</p>`:`<p class="muted">${a.target_streaks?a.target_streaks.note:''}</p>`}
  ${a.recovery_pattern&&a.recovery_pattern.verdict?`<p>Recovery pattern: <b>${a.recovery_pattern.verdict}</b>. After a night under the ${a.recovery_pattern.target_hours} hour target (${a.recovery_pattern.after_under.pairs} pairs), the next night averaged <b>${a.recovery_pattern.after_under.avg_next_hours} hours</b> (${a.recovery_pattern.after_under.avg_change_hours>=0?'+':''}${a.recovery_pattern.after_under.avg_change_hours} hours against the short night, meeting the target ${a.recovery_pattern.after_under.next_meeting_percent}% of the time). After a night meeting the target (${a.recovery_pattern.after_meeting.pairs} pairs), the next night averaged <b>${a.recovery_pattern.after_meeting.avg_next_hours} hours</b>, a difference of ${a.recovery_pattern.next_night_difference_hours} hours.</p><p class="muted">${a.recovery_pattern.note}</p>`:`<p class="muted">${a.recovery_pattern?a.recovery_pattern.note:''}</p>`}
  ${a.night_to_night_variability&&a.night_to_night_variability.verdict?`<p>Night to night variability: <b>${a.night_to_night_variability.verdict}</b>. Duration changes by <b>${a.night_to_night_variability.mean_absolute_change_hours} hours on average</b> between back to back nights (median ${a.night_to_night_variability.median_absolute_change_hours} hours, ${a.night_to_night_variability.consecutive_pairs} pairs), changing by an hour or more ${a.night_to_night_variability.percent_changing_an_hour_or_more}% of the time and staying within half an hour ${a.night_to_night_variability.percent_within_half_hour}% of the time. Biggest jump up: <b>${a.night_to_night_variability.largest_increase.from_hours} to ${a.night_to_night_variability.largest_increase.to_hours} hours</b> (${a.night_to_night_variability.largest_increase.from_date} to ${a.night_to_night_variability.largest_increase.to_date}). Biggest drop: <b>${a.night_to_night_variability.largest_decrease.from_hours} to ${a.night_to_night_variability.largest_decrease.to_hours} hours</b> (${a.night_to_night_variability.largest_decrease.from_date} to ${a.night_to_night_variability.largest_decrease.to_date}).</p><p class="muted">${a.night_to_night_variability.note}</p>`:`<p class="muted">${a.night_to_night_variability?a.night_to_night_variability.note:''}</p>`}
+ ${a.debt_repayment_plan&&a.debt_repayment_plan.verdict?`<p>Sleep debt repayment plan: <b>${a.debt_repayment_plan.verdict}</b>.${a.debt_repayment_plan.status==='debt'?` Clearing the <b>${a.debt_repayment_plan.sleep_debt_hours} hour</b> shortfall evenly takes ${a.debt_repayment_plan.horizons.map(h=>`<b>${h.extra_hours_per_night} extra hours a night for ${h.nights} nights</b> (about ${h.extra_minutes_per_night} minutes, done by ${h.finish_date})`).join(', or ')}. At a steady pace instead: ${a.debt_repayment_plan.paces.map(p=>`${p.extra_hours_per_night} extra hours a night needs <b>${p.nights_needed} nights</b>, done by ${p.finish_date}`).join('; ')}.`:` Logged nights are ${a.debt_repayment_plan.surplus_hours} hours ahead of the target in total.`}</p><p class="muted">${a.debt_repayment_plan.note}</p>`:`<p class="muted">${a.debt_repayment_plan?a.debt_repayment_plan.note:''}</p>`}
  <p class="muted">${a.note}</p>`+data.rows.slice().reverse().map(r=>`<p>${r.date}: ${r.hours} hours, rested ${r.rested}/5${r.bedtime?`, ${r.bedtime} to ${r.wake_time}`:''}</p>`).join(''):'<p class="muted">No nights logged yet.</p>';}
 async function addLog(){await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('logDate').value,hours:+$('logHours').value,rested:+$('logRested').value,bedtime:$('logBed').value||null,wake_time:$('logWake').value||null})});loadLog();}
 calculate();loadLog();</script>'''

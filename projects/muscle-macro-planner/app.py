@@ -661,6 +661,57 @@ def plan(data):
                 'and fat are held fixed and carbs absorb the '
                 'difference. Weigh in trends over a few weeks are '
                 'how this guess gets corrected.')}
+    # Goal weight macro preview. The dynamic projection shows the
+    # calories that keep the planned rate at each milestone, but not
+    # what eating looks like once the goal weight is reached and the
+    # surplus or deficit stops. This previews maintenance at the
+    # target weight with the same rules as today's plan: Mifflin St
+    # Jeor at the target weight with the same activity multiplier,
+    # protein and fat from the same formulas, carbs filling the
+    # rest, plus fiber and water at the new weight. It answers the
+    # question people forget to ask, which is whether the goal
+    # weight is maintained on more or fewer calories than the plan
+    # that gets there. Same height, age and activity are assumed,
+    # which will not all hold, and body composition at the goal
+    # weight is unknown, so this is a preview to recheck on arrival,
+    # not a promise. General information only, not medical advice.
+    target_kg=target_lb*0.453592
+    goal_maintenance=maintenance_at(target_lb)
+    goal_calorie_target=int(round(goal_maintenance/10)*10)
+    goal_protein_g=int(round(max(target_lb*0.85,
+                                 min(target_lb,target_lb+20)*0.9)))
+    goal_fat_g=int(round(max(target_lb*0.35,goal_calorie_target*0.25/9)))
+    goal_carb_g=int(round(max(0,goal_calorie_target-goal_protein_g*4
+                              -goal_fat_g*9)/4))
+    goal_calories=goal_protein_g*4+goal_fat_g*9+goal_carb_g*4
+    goal_fiber_g=int(round(goal_calories*14/1000))
+    goal_water_ml=int(round(target_kg*35/50)*50)
+    goal_weight_preview={
+        'target_lb':round(target_lb,1),
+        'target_kg':round(target_kg,1),
+        'maintenance_calories':round(goal_maintenance),
+        'calories':goal_calories,
+        'protein_g':goal_protein_g,'carbs_g':goal_carb_g,
+        'fat_g':goal_fat_g,'fiber_g':goal_fiber_g,
+        'water_ml':goal_water_ml,
+        'protein_g_per_kg':round(goal_protein_g/target_kg,2),
+        'calories_delta_vs_current_plan':goal_calories-actual_calories,
+        'maintenance_delta_vs_current':round(goal_maintenance-maintenance),
+        'protein_delta_g':goal_protein_g-protein_g,
+        'carbs_delta_g':goal_carb_g-carb_g,
+        'fat_delta_g':goal_fat_g-fat_g,
+        'fiber_delta_g':goal_fiber_g-fiber_g,
+        'water_delta_ml':goal_water_ml-water_ml,
+        'reconciles':goal_calories==(goal_protein_g*4+goal_carb_g*4
+                                     +goal_fat_g*9),
+        'note':('General information only, not medical advice. This '
+                'previews maintaining the target weight with the '
+                'same height, age, activity and macro formulas as '
+                'today, with no surplus or deficit. Those inputs '
+                'and body composition will have changed by then, so '
+                'treat it as a preview to recheck on arrival, '
+                'judged by weigh in trends, not as the exact amount '
+                'the goal weight will need.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),
       'inputs':{'sex':sex,'age':age,'weight_lb':weight_lb,'target_lb':target_lb,'height_in':height_in,
                 'activity':data.get('activity','athlete'),'gain_rate_lb_week':gain_rate,'meals':meals,
@@ -695,6 +746,7 @@ def plan(data):
       'activity_sensitivity':activity_sensitivity,'weekly_grocery':weekly_grocery,
       'macro_swaps':macro_swaps,
       'maintenance_uncertainty':maintenance_uncertainty,
+      'goal_weight_preview':goal_weight_preview,
       'trend':trend,'training_days_per_week':training_days,
       'training_day':day_targets(training_calories),'rest_day':day_targets(rest_calories),
       'weekly_average_calories':weekly_average,
@@ -864,6 +916,22 @@ def export():
                     mu['implied_rate_at_low_maintenance_lb_week']])
         w.writerow(['implied_rate_at_high_maintenance_lb_week_estimate',
                     mu['implied_rate_at_high_maintenance_lb_week']])
+    if r.get('goal_weight_preview'):
+        gp=r['goal_weight_preview']
+        w.writerow(['goal_weight_target_lb',gp['target_lb']])
+        w.writerow(['goal_weight_maintenance_calories_estimate',
+                    gp['maintenance_calories']])
+        w.writerow(['goal_weight_calories_estimate',gp['calories']])
+        w.writerow(['goal_weight_protein_g_estimate',gp['protein_g']])
+        w.writerow(['goal_weight_carbs_g_estimate',gp['carbs_g']])
+        w.writerow(['goal_weight_fat_g_estimate',gp['fat_g']])
+        w.writerow(['goal_weight_fiber_g_estimate',gp['fiber_g']])
+        w.writerow(['goal_weight_water_ml_estimate',gp['water_ml']])
+        w.writerow(['goal_weight_protein_g_per_kg_estimate',
+                    gp['protein_g_per_kg']])
+        w.writerow(['goal_weight_calories_delta_vs_current_plan',
+                    gp['calories_delta_vs_current_plan']])
+        w.writerow(['goal_weight_preview_reconciles',gp['reconciles']])
     if r.get('training_day') and r.get('rest_day'):
         w.writerow(['training_days_per_week',r.get('training_days_per_week','')])
         w.writerow(['training_day_calories',r['training_day']['calories']])
@@ -919,6 +987,7 @@ async function calculate(){const body={sex:$('sex').value,age:+$('age').value,we
  ${result.weekly_grocery?`<p>Weekly grocery scale: one week of this plan is <b>${result.weekly_grocery.calories} calories</b>, <b>${result.weekly_grocery.protein_g} g protein</b>, <b>${result.weekly_grocery.carbs_g} g carbs</b>, <b>${result.weekly_grocery.fat_g} g fat</b> and about <b>${result.weekly_grocery.fiber_g} g fiber</b>. For rough scale only, that protein is about <b>${result.weekly_grocery.equivalents.cooked_chicken_breast_kg} kg (${result.weekly_grocery.equivalents.cooked_chicken_breast_lb} lb) of cooked chicken breast</b>, the carbs are about <b>${result.weekly_grocery.equivalents.dry_rice_kg} kg (${result.weekly_grocery.equivalents.dry_rice_lb} lb) of dry rice</b>, and the fat is about <b>${result.weekly_grocery.equivalents.olive_oil_tablespoons} tablespoons (${result.weekly_grocery.equivalents.olive_oil_cups} cups) of olive oil</b>, as if one food supplied each whole macro.</p><p class="muted">${result.weekly_grocery.note}</p>`:''}
  ${result.macro_swaps?`<p>Isocaloric macro swaps, holding calories at <b>${result.macro_swaps.calories_held_at}</b>: ${result.macro_swaps.options.map(o=>`${o.label} gives <b>${o.protein_g} g protein</b> (${o.protein_g_per_kg} g/kg, ${o.protein_percent}% of calories), <b>${o.carbs_g} g carbs</b> (${o.carbs_percent}%) and <b>${o.fat_g} g fat</b> (${o.fat_percent}%)${o.feasible?'':' (not feasible, the current plan does not hold enough of the macro traded away)'}`).join('; ')}.</p><p class="muted">${result.macro_swaps.note}</p>`:''}
  ${result.maintenance_uncertainty?`<p>Maintenance uncertainty band: maintenance is estimated at <b>${result.maintenance_uncertainty.maintenance_calories} calories</b>, and an illustrative plus or minus ${result.maintenance_uncertainty.assumed_percent}% band puts it anywhere from <b>${result.maintenance_uncertainty.maintenance_low_calories} to ${result.maintenance_uncertainty.maintenance_high_calories} calories</b>. Keeping the same planned rate across that band would take <b>${result.maintenance_uncertainty.calories_at_low_maintenance} to ${result.maintenance_uncertainty.calories_at_high_maintenance} calories</b> (${result.maintenance_uncertainty.carbs_at_low_maintenance_g} to ${result.maintenance_uncertainty.carbs_at_high_maintenance_g} g carbs with protein and fat fixed). At today's ${result.calories} calories the implied rate would be about <b>${result.maintenance_uncertainty.implied_rate_at_low_maintenance_lb_week} lb a week</b> if maintenance is really at the low end, or about <b>${result.maintenance_uncertainty.implied_rate_at_high_maintenance_lb_week} lb a week</b> at the high end, against ${result.maintenance_uncertainty.planned_rate_lb_week} planned.</p><p class="muted">${result.maintenance_uncertainty.note}</p>`:''}
+ ${result.goal_weight_preview?`<p>Goal weight preview: maintaining <b>${result.goal_weight_preview.target_lb} lb</b> is estimated at <b>${result.goal_weight_preview.calories} calories</b> (${result.goal_weight_preview.calories_delta_vs_current_plan>=0?'+':''}${result.goal_weight_preview.calories_delta_vs_current_plan} against today's plan), with <b>${result.goal_weight_preview.protein_g} g protein</b> (${result.goal_weight_preview.protein_g_per_kg} g per kg), <b>${result.goal_weight_preview.carbs_g} g carbs</b>, <b>${result.goal_weight_preview.fat_g} g fat</b>, about ${result.goal_weight_preview.fiber_g} g fiber and ${result.goal_weight_preview.water_ml} ml water, once the surplus or deficit stops.</p><p class="muted">${result.goal_weight_preview.note}</p>`:''}
  ${result.dynamic_projection.equilibrium_weight_lb!==null?`<p>Dynamic projection: the ${result.dynamic_projection.linear_weeks_to_target} week timeline assumes calories adjust as maintenance moves. At today's fixed ${result.calories} calories it would take about <b>${result.dynamic_projection.fixed_calorie_weeks_to_target===null?'longer than the plan allows, progress stalls near '+result.dynamic_projection.equilibrium_weight_lb+' lb':result.dynamic_projection.fixed_calorie_weeks_to_target+' weeks'}</b>, reaching about <b>${result.dynamic_projection.weight_after_12_weeks_fixed_calories} lb</b> after 12 weeks, because the gap to maintenance shrinks as weight changes.${result.dynamic_projection.milestones.length?' Check in milestones: '+result.dynamic_projection.milestones.map(m=>`at ${m.weight_lb} lb maintenance is about ${m.maintenance_calories} calories, so about <b>${m.calories_to_keep_rate} calories</b> keeps the planned rate (${m.change_from_current_plan>=0?'+':''}${m.change_from_current_plan} from today)`).join('; ')+'.':''}</p><p class="muted">${result.dynamic_projection.note}</p>`:''}
  <p>${result.adjustment}</p>${result.trend?`<p><b>Weigh in trend:</b> ${result.trend.actual_rate_lb_week===null?'not enough data yet':result.trend.actual_rate_lb_week+' lb/week against a planned '+result.trend.planned_rate_lb_week+' lb/week'}. ${result.trend.message}${result.trend.suggested_calories&&result.trend.calorie_adjustment?' Suggested target: <b>'+result.trend.suggested_calories+' calories</b>.':''}</p><p class="muted">${result.trend.note}</p>`:''}<p class="muted">${result.note}</p>`;}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});

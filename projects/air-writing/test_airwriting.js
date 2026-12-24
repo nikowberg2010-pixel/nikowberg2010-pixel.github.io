@@ -745,6 +745,61 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterConfidenceTrend(['x', NaN, null, {}])
           .meanConfidencePct === null);
 })();
-check('version bumped', AW.version === 17);
+
+// Letter pace variability across a word. Gaps in time between
+// finished letters, variation around the mean gap.
+(function () {
+  // Burst, pause, burst: four fast gaps and one long pause.
+  // The average gap is 800 ms, which pace alone reads as fast,
+  // but the gaps vary 75 percent around it.
+  const uneven = AW.letterPaceVariability(
+    [0, 500, 1000, 1500, 3500, 4000]);
+  check('pace variability uneven named',
+        uneven.verdict === 'pace uneven' &&
+        uneven.letters === 6 && uneven.gaps === 5 &&
+        uneven.meanGapMs === 800 && uneven.medianGapMs === 500 &&
+        uneven.fastestGapMs === 500 &&
+        uneven.slowestGapMs === 2000 &&
+        uneven.cvPct === 75 && uneven.alternations === 1 &&
+        /pace is uneven/.test(uneven.label) &&
+        /Heuristic/.test(uneven.label), JSON.stringify(uneven));
+  const even = AW.letterPaceVariability(
+    [0, 1000, 2000, 3000, 4000, 5000]);
+  check('pace variability even',
+        even.verdict === 'pace even' && even.cvPct === 0 &&
+        even.meanGapMs === 1000 && even.medianGapMs === 1000 &&
+        even.alternations === 0, JSON.stringify(even));
+  // Alternating fast and slow gaps flip direction every time.
+  const alternating = AW.letterPaceVariability(
+    [0, 500, 3000, 3500, 6000]);
+  check('pace variability alternating gaps',
+        alternating.verdict === 'pace uneven' &&
+        alternating.cvPct === 66.7 &&
+        alternating.alternations === 2 &&
+        alternating.medianGapMs === 1500,
+        JSON.stringify(alternating));
+  // Boundary: gaps of 600, 600, 1400, 1400 vary exactly
+  // 40 percent around their 1000 ms mean and count as uneven,
+  // just under does not.
+  check('pace variability boundaries',
+        AW.letterPaceVariability([0, 600, 1200, 2600, 4000])
+          .verdict === 'pace uneven' &&
+        AW.letterPaceVariability([0, 610, 1220, 2610, 4000])
+          .verdict === 'pace even');
+  // Unsorted timestamps and junk entries are cleaned up, and
+  // duplicate timestamps do not invent a zero gap.
+  const messy = AW.letterPaceVariability(
+    [4000, 'x', 0, 500, 500, 1000, 1500, 3500, NaN, null]);
+  check('pace variability cleans input',
+        messy.verdict === 'pace uneven' && messy.cvPct === 75 &&
+        messy.gaps === 5, JSON.stringify(messy));
+  check('pace variability too few safe',
+        AW.letterPaceVariability([0, 500, 1000, 1500]).verdict ===
+          'too few letters' &&
+        AW.letterPaceVariability(null).letters === 0 &&
+        AW.letterPaceVariability(['x', NaN, null]).meanGapMs ===
+          null);
+})();
+check('version bumped', AW.version === 18);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);

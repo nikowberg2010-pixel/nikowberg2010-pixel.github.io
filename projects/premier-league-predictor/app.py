@@ -3,7 +3,7 @@ import json, math, urllib.request, datetime
 from flask import Flask, jsonify, request
 app=Flask(__name__)
 SNAPSHOT_DATE="2026-12-15"
-VERSION=16
+VERSION=17
 HOME_EDGE_ELO=65
 HOME_GOAL_BASE=1.48
 AWAY_GOAL_BASE=1.12
@@ -645,6 +645,79 @@ def late_swing(xg_h,xg_a):
   "home_lead_at_75_holds_pct":home_hold,
   "away_lead_at_75_holds_pct":away_hold,
   "label":label}
+def equalizer_path(matrix):
+ """How often somebody has to drag the match level.
+
+ Lead path (v13) says who ever trails and first goal conversion
+ (v14) says what scoring first is worth, but neither counts the
+ equalizers themselves: how often at least one goal brings the
+ trailing side level, how many equalizing goals a match carries
+ on average, how often there are two or more, the back and forth
+ matches, and given an equalizer happens, how the match ends. Given a final score, every
+ goal order counts as equally likely and all orders are counted
+ exactly, tracking how many equalizers each order contains and
+ who scored them. A goal is an equalizer only when it makes the
+ score level after a side was trailing, so the opener at 0-0 and
+ a go ahead goal from level do not count. Weighting by the
+ Dixon-Coles corrected matrix, before the logistic blend. Real
+ goal order is not random, a trailing side pushes harder, so
+ equal orders are a stated simplification. No accuracy claim,
+ not betting advice.
+ """
+ if not matrix or not matrix[0]:
+  raise ValueError('Scoreline matrix must not be empty.')
+ def order_stats(home_goals,away_goals):
+  # Count orders by (home equalizers, away equalizers) so far.
+  states={(0,0,0,0):1}
+  for _ in range(home_goals+away_goals):
+   nxt={}
+   for (h,a,he,ae),count in states.items():
+    for nh,na in ((h+1,a),(h,a+1)):
+     if nh>home_goals or na>away_goals: continue
+     nhe=he+(1 if nh==na and nh>h else 0)
+     nae=ae+(1 if nh==na and na>a else 0)
+     key=(nh,na,nhe,nae)
+     nxt[key]=nxt.get(key,0)+count
+   states=nxt
+  total=sum(states.values()) or 1
+  share=lambda pred: sum(c for k,c in states.items() if pred(k))/total
+  mean=lambda idx: sum(k[idx]*c for k,c in states.items())/total
+  return {'any':share(lambda k:k[2]+k[3]>=1),
+   'two_plus':share(lambda k:k[2]+k[3]>=2),
+   'expected':mean(2)+mean(3)}
+ totals={k:0.0 for k in ('any','two_plus','expected',
+                         'eq_home_win','eq_draw','eq_away_win')}
+ for i,row in enumerate(matrix):
+  for j,v in enumerate(row):
+   if not v: continue
+   f=order_stats(i,j)
+   for k in ('any','two_plus','expected'): totals[k]+=v*f[k]
+   outcome=('eq_home_win' if i>j else 'eq_draw' if i==j
+            else 'eq_away_win')
+   totals[outcome]+=v*f['any']
+ pct=lambda v: round(v*100,1)
+ def cond(key):
+  return pct(totals[key]/totals['any']) if totals['any']>0 else None
+ label=(f"Equalizer path: at least one equalizing goal "
+  f"{pct(totals['any'])} percent of the time, two or more "
+  f"{pct(totals['two_plus'])} percent, with "
+  f"{round(totals['expected'],2)} equalizers expected per match. "
+  + (f"When an equalizer happens it ends a home win "
+     f"{cond('eq_home_win')} percent, a draw {cond('eq_draw')} "
+     f"percent, and an away win {cond('eq_away_win')} percent, "
+     if totals['any']>0 else "No equalizer is possible here, ")
+  + f"treating every goal order for a final score as equally "
+  f"likely.")
+ return {"any_equalizer_pct":pct(totals['any']),
+  "exactly_one_equalizer_pct":round(pct(totals['any'])
+   -pct(totals['two_plus']),1),
+  "two_or_more_equalizers_pct":pct(totals['two_plus']),
+  "expected_equalizers":round(totals['expected'],2),
+  "if_equalizer_home_win_pct":cond('eq_home_win'),
+  "if_equalizer_draw_pct":cond('eq_draw'),
+  "if_equalizer_away_win_pct":cond('eq_away_win'),
+  "label":label}
+
 def home_advantage_sensitivity(home,away):
  """What the home edge is worth in this model, as a neutral venue rerun.
 
@@ -689,6 +762,7 @@ def predict(home,away):
  "first_goal_conversion":first_goal_conversion(matrix),
  "two_goal_lead":two_goal_lead(matrix),
  "late_swing":late_swing(xg_h,xg_a),
+ "equalizer_path":equalizer_path(matrix),
  "home_features":h,"away_features":a,
  "explanation":f"Elo {h['elo']} plus home edge vs {a['elo']}. Attack {h['attack']} vs {a['attack']}. Defence weakness {h['defence_weakness']} vs {a['defence_weakness']}."}
 def live_fixtures():
@@ -743,6 +817,7 @@ def home():
   <div class=xg>{p['first_goal_conversion']['label']}</div>
   <div class=xg>{p['two_goal_lead']['label']}</div>
   <div class=xg>{p['late_swing']['label']}</div>
+  <div class=xg>{p['equalizer_path']['label']}</div>
   <div class=bar><i class=home style='width:{p['home_win_pct']}%'></i><i class=draw style='width:{p['draw_pct']}%'></i><i class=away style='width:{p['away_win_pct']}%'></i></div>
   <div class=labels><b>{p['home']} {p['home_win_pct']}%</b><span>Draw {p['draw_pct']}%</span><b>{p['away']} {p['away_win_pct']}%</b></div>
   <p>{p['explanation']}</p></article>"""

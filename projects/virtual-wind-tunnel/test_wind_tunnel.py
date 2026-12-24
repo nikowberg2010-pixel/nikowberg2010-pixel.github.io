@@ -609,3 +609,110 @@ def test_compressibility_correction():
     assert 'function compressibilityCorrection(obj,angDeg,v,cl,lift)' in html
     assert 'Compressibility corrected lift:' in html
     assert '__wtCompressibility' in html
+
+def test_boundary_layer_estimate():
+    import pytest
+    from app import boundary_layer
+    # Flat plate correlations, characteristic length as run length,
+    # transition assumed at Reynolds 500,000. Airfoil at 180 km/h:
+    # Re 3,383,977 on a 1.0 m chord, turbulent, so thickness is
+    # 0.37 / Re^0.2 = 18.3 mm, 1.83 percent of chord, and average
+    # one side Cf is 0.074 / Re^0.2 = 0.00366.
+    r=simulate('airfoil',180,6)
+    assert r['reynolds']==3383977
+    assert r['boundary_layer_thickness_mm']==18.3
+    assert r['boundary_layer_pct_length']==1.83
+    assert r['skin_friction_coefficient']==0.00366
+    assert r['boundary_layer_regime']=='turbulent'
+    assert r['boundary_layer_transition_reynolds']==500000
+    assert r['boundary_layer_run_length_m']==1.0
+    assert 'rough flat plate' in r['boundary_layer_estimate_quality']
+    assert 'turbulent boundary layer' in r['boundary_layer_verdict']
+    # Slow down to 18 km/h and Re falls to 338,397, below the
+    # assumed transition: laminar, 5 / sqrt(Re) = 8.6 mm and
+    # Cf 1.328 / sqrt(Re) = 0.00228, thinner and lower friction
+    # but far more separation prone.
+    slow=simulate('airfoil',18,6)
+    assert slow['boundary_layer_regime']=='laminar'
+    assert slow['boundary_layer_thickness_mm']==8.6
+    assert slow['boundary_layer_pct_length']==0.86
+    assert slow['skin_friction_coefficient']==0.00228
+    assert 'separates easily' in slow['boundary_layer_verdict']
+    # The simple switch at transition is abrupt and the verdict
+    # says so: just below 500,000 the laminar formulas give
+    # 7.1 mm and Cf 0.00188, at 500,000 the turbulent formulas
+    # jump to 26.8 mm and Cf 0.00536 because they assume
+    # turbulence from the front. Real transition is gradual.
+    below=boundary_layer('airfoil',6,499999,1.0)
+    assert below['boundary_layer_regime']=='laminar'
+    assert below['boundary_layer_thickness_mm']==7.1
+    assert below['skin_friction_coefficient']==0.00188
+    at=boundary_layer('airfoil',6,500000,1.0)
+    assert at['boundary_layer_regime']=='turbulent'
+    assert at['boundary_layer_thickness_mm']==26.8
+    assert at['boundary_layer_pct_length']==2.68
+    assert at['skin_friction_coefficient']==0.00536
+    assert 'overestimates' in at['boundary_layer_verdict']
+    # Jet at 500 km/h runs 17.0 m in the Python model, so Re is
+    # about 160 million and the layer is 143.9 mm thick at the
+    # rear yet only 0.85 percent of length, Cf 0.00169. The car
+    # at 180 km/h on 4.5 m reads 60.9 mm, 1.35 percent, Cf
+    # 0.00271. Longer run, thicker layer in mm, thinner as a
+    # percent, lower Cf.
+    jet=simulate('jet',500,8)
+    assert jet['boundary_layer_run_length_m']==17.0
+    assert jet['boundary_layer_thickness_mm']==143.9
+    assert jet['boundary_layer_pct_length']==0.85
+    assert jet['skin_friction_coefficient']==0.00169
+    assert 'thin turbulent' in jet['boundary_layer_verdict']
+    car=simulate('car',180,0)
+    assert car['boundary_layer_thickness_mm']==60.9
+    assert car['boundary_layer_pct_length']==1.35
+    assert car['skin_friction_coefficient']==0.00271
+    # Bluff shapes still get numbers, but labelled crude order of
+    # magnitude only, because separation dominates their drag.
+    sphere=simulate('sphere',180,0)
+    assert sphere['boundary_layer_thickness_mm']==10.5
+    assert sphere['boundary_layer_pct_length']==2.1
+    assert sphere['skin_friction_coefficient']==0.0042
+    assert 'crude' in sphere['boundary_layer_estimate_quality']
+    for shape in ('cylinder','box'):
+        out=simulate(shape,180,0)
+        assert out['boundary_layer_thickness_mm'] is not None
+        assert 'crude' in out['boundary_layer_estimate_quality']
+    # Altitude thins the air, lowers Re, and thickens the layer:
+    # same airfoil at 10,000 m reads 23.1 mm and Cf 0.00463.
+    high=simulate('airfoil',180,6,1,10000)
+    assert high['boundary_layer_thickness_mm']==23.1
+    assert high['skin_friction_coefficient']==0.00463
+    # Scale doubles run length, so mm thickness grows but the
+    # percent of length and Cf fall.
+    big=simulate('airfoil',180,6,scale=2.0)
+    assert big['boundary_layer_run_length_m']==2.0
+    assert big['boundary_layer_thickness_mm']==31.9
+    assert big['boundary_layer_pct_length']==1.59
+    assert big['skin_friction_coefficient']==0.00319
+    # Past stall the flow is separated, so no attached estimate.
+    stalled=simulate('airfoil',180,20)
+    assert stalled['boundary_layer_thickness_mm'] is None
+    assert stalled['skin_friction_coefficient'] is None
+    assert 'stalled' in stalled['boundary_layer_verdict']
+    # Zero Reynolds or zero length reports none, bad input raises.
+    assert boundary_layer('airfoil',6,0,1.0)['boundary_layer_thickness_mm'] is None
+    assert boundary_layer('airfoil',6,1000000,0)['skin_friction_coefficient'] is None
+    with pytest.raises(ValueError):
+        boundary_layer('airfoil',6,float('nan'),1.0)
+    with pytest.raises(ValueError):
+        boundary_layer('airfoil',6,-1,1.0)
+    with pytest.raises(ValueError):
+        boundary_layer('banana',6,1000000,1.0)
+    # API carries it, and the standalone page has the JS version.
+    c=app.test_client()
+    api=c.post('/api/simulate',json={'shape':'airfoil','speed_kmh':180,'angle':6}).get_json()
+    assert api['boundary_layer_thickness_mm']==18.3
+    assert 'boundary layer' in api['note'].lower()
+    from pathlib import Path
+    html=Path(__file__).with_name('wind_tunnel.html').read_text()
+    assert 'function boundaryLayer(obj,angDeg,Re,L)' in html
+    assert 'Boundary layer estimate:' in html
+    assert '__wtBoundaryLayer' in html

@@ -575,6 +575,95 @@ def split_bill(data):
               'the table after tax and tip, not a per item charge '
               'from the restaurant, and it never changes what anyone '
               'owes.')}
+    # Shared item split comparison. Shared items are split evenly
+    # here, which is simple, but at a table where one person ordered
+    # a steak and another ordered a side salad, splitting the shared
+    # appetizer evenly can feel off. This prices the alternative:
+    # each shared item split in proportion to the sharers' solo
+    # subtotals, as a rough proxy for order size, with tax, discount,
+    # tip and card surcharge then allocated in proportion to the new
+    # subtotals. Every step uses largest remainder in exact cents, so
+    # the alternative subtotals still add up to the food total and the
+    # alternative totals to the same grand total. If none of an
+    # item's sharers ordered anything solo, that item falls back to
+    # the even split, and a sharer with no solo item pays nothing for
+    # shared items under this method, which is shown plainly instead
+    # of hidden. Solo subtotal is only a proxy, it does not prove who
+    # ate more of a shared plate. Readout only, it never changes
+    # what anyone owes.
+    def allocate_weighted(amount,weights):
+        weight_total=sum(weights.values())
+        if weight_total<=0:
+            base,extra=divmod(amount,len(people))
+            return {person:base+(1 if i<extra else 0)
+                    for i,person in enumerate(people)}
+        raw={person:amount*weights[person]/weight_total
+             for person in people}
+        out={person:int(raw[person]) for person in people}
+        left=amount-sum(out.values())
+        for person in sorted(people,key=lambda person:raw[person]-out[person],
+                             reverse=True)[:left]:
+            out[person]+=1
+        return out
+    alt_shared={person:0 for person in people}
+    zero_solo_sharers=[]
+    for row in item_rows:
+        if len(row['shared_by'])<2: continue
+        row_total=cents(row['total'])
+        weights={person:(solo_subtotal[person]
+                         if person in row['shared_by'] else 0)
+                 for person in people}
+        for person in row['shared_by']:
+            if solo_subtotal[person]==0 and person not in zero_solo_sharers:
+                zero_solo_sharers.append(person)
+        if sum(weights.values())<=0:
+            share,extra=divmod(row_total,len(row['shared_by']))
+            shares={person:0 for person in people}
+            for i,person in enumerate(row['shared_by']):
+                shares[person]=share+(1 if i<extra else 0)
+        else:
+            shares=allocate_weighted(row_total,weights)
+        for person in people: alt_shared[person]+=shares[person]
+    alt_subtotal={person:solo_subtotal[person]+alt_shared[person]
+                  for person in people}
+    alt_tax=allocate_weighted(tax,alt_subtotal)
+    alt_discount=allocate_weighted(discount,alt_subtotal)
+    alt_tip=allocate_weighted(tip,alt_subtotal)
+    alt_surcharge=allocate_weighted(surcharge,alt_subtotal)
+    alt_owed={person:alt_subtotal[person]+alt_tax[person]
+              -alt_discount[person]+alt_tip[person]
+              +alt_surcharge[person] for person in people}
+    split_per_person=[{
+        'name':person,'solo':money(solo_subtotal[person]),
+        'shared_even':money(shared_subtotal[person]),
+        'shared_proportional':money(alt_shared[person]),
+        'subtotal_even':money(subtotal[person]),
+        'subtotal_proportional':money(alt_subtotal[person]),
+        'total_even':money(owed[person]),
+        'total_proportional':money(alt_owed[person]),
+        'delta_proportional_minus_even':money(alt_owed[person]-owed[person])}
+        for person in people]
+    biggest_mover=max(split_per_person,
+                      key=lambda r:abs(cents(r['delta_proportional_minus_even'])))
+    shared_split_comparison={
+      'per_person':split_per_person,
+      'shared_items_total':money(shared_items_total),
+      'biggest_mover':biggest_mover['name'],
+      'biggest_move':biggest_mover['delta_proportional_minus_even'],
+      'zero_solo_sharers':zero_solo_sharers,
+      'reconciles':(sum(alt_subtotal.values())==items_total
+                    and sum(alt_owed.values())==total
+                    and sum(alt_shared.values())==shared_items_total),
+      'note':('Shared items are split evenly in the shares above. '
+              'The proportional alternative splits each shared item '
+              'in proportion to the sharers solo subtotals, as a '
+              'rough proxy for order size, then allocates tax, '
+              'discount, tip and card surcharge on the new '
+              'subtotals, all in exact cents to the same grand '
+              'total. Solo subtotal does not prove who ate more of '
+              'a shared plate, and a sharer with no solo item pays '
+              'nothing for shared items under this method. It never '
+              'changes what anyone owes.')}
     return {'id':uuid.uuid4().hex[:10],'created':int(time.time()),'payer':payer,
       'payers':[p for p in people if paid[p]>0],'items':item_rows,
       'people':[{'name':p,'subtotal':money(subtotal[p]),'tax':money(tax_share[p]),
@@ -605,6 +694,7 @@ def split_bill(data):
       'largest_item_burden':largest_item_burden,
       'rounding_cent_audit':rounding_cent_audit,
       'all_in_item_costs':all_in_item_costs,
+      'shared_split_comparison':shared_split_comparison,
       'payments':payments}
 
 @app.get('/')
@@ -745,6 +835,23 @@ def export():
         for row in aic['items']:
             for s in row['per_sharer']:
                 w.writerow([s['name'],row['name'],s['all_in_share']])
+    if result.get('shared_split_comparison'):
+        ssc=result['shared_split_comparison']
+        w.writerow([]); w.writerow(['shared_split_shared_items_total',
+                                    ssc['shared_items_total']])
+        w.writerow(['shared_split_biggest_mover',ssc['biggest_mover']])
+        w.writerow(['shared_split_biggest_move',ssc['biggest_move']])
+        w.writerow(['shared_split_reconciles',ssc['reconciles']])
+        w.writerow(['shared_split_person','solo','shared_even',
+                    'shared_proportional','subtotal_even',
+                    'subtotal_proportional','total_even',
+                    'total_proportional','delta_proportional_minus_even'])
+        for p in ssc['per_person']:
+            w.writerow([p['name'],p['solo'],p['shared_even'],
+                        p['shared_proportional'],p['subtotal_even'],
+                        p['subtotal_proportional'],p['total_even'],
+                        p['total_proportional'],
+                        p['delta_proportional_minus_even']])
     w.writerow([]); w.writerow(['from','to','amount'])
     for p in result['payments']: w.writerow([p['from'],p['to'],p['amount']])
     return send_file(io.BytesIO(out.getvalue().encode()),mimetype='text/csv',as_attachment=True,download_name='check-split.csv')
@@ -771,7 +878,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px so
 <button onclick="calculate()">Split the check</button></section>
 <section class="card" id="results" style="display:none"><h2>Who owes what</h2><div id="summary"></div>
 <table><thead><tr><th>Person</th><th>Food</th><th>Tax</th><th>Tip</th><th>Card fee</th><th>Total</th><th>Already paid</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><div id="roundingCentAudit"></div><div id="allInItemCosts"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
+<div id="sanity"></div><div id="tipFairness"></div><div id="effectiveTipRate"></div><div id="tipTaxBasis"></div><div id="tipLadder"></div><div id="wholeDollars"></div><div id="cashBreakdown"></div><div id="sharingConcentration"></div><div id="largestItemBurden"></div><div id="roundingCentAudit"></div><div id="allInItemCosts"></div><div id="sharedSplitComparison"></div><h3>Settle up</h3><div id="payments"></div><button onclick="exportCsv()">Export CSV</button>
 <button class="secondary" onclick="copySummary()">Copy summary to text friends</button></section></main>
 <script>
 let people=['Niko','Alex','Sam'],items=[
@@ -828,6 +935,8 @@ async function calculate(){const body={people,items,payer:$('payer').value,tax:+
  $('roundingCentAudit').innerHTML=rca?`<h3>Rounding cent audit</h3><p>Rounding to whole cents moved at most <b>${Math.max(Math.abs(rca.most_extra_cents),Math.abs(rca.most_saved_cents))} cents</b> for anyone: <b>${rca.most_extra_person}</b> pays ${rca.most_extra_cents} cents extra against the exact fractional share, <b>${rca.most_saved_person}</b> saves ${Math.abs(rca.most_saved_cents)} cents, a spread of ${rca.spread_cents} cents, and the nets add up to ${rca.total_net_cents} cents.</p>`+rca.per_person.map(p=>`<p>${p.name}: exact $${p.exact_total.toFixed(4)}, charged $${p.charged_total.toFixed(2)} (${p.net_rounding_cents>=0?'+':''}${p.net_rounding_cents} cents from rounding: items ${p.item_rounding_cents}, tax ${p.tax_rounding_cents}, tip ${p.tip_rounding_cents}, discount ${p.discount_rounding_cents}, card surcharge ${p.surcharge_rounding_cents}).</p>`).join('')+`<p class="muted">${rca.note}</p>`:'';
  const aic=result.all_in_item_costs;
  $('allInItemCosts').innerHTML=aic?`<h3>All in item costs</h3><p>Tax, tip${result.summary.discount?', discount':''}${result.summary.card_surcharge?' and card surcharge':''} put the real markup at <b>${aic.overall_markup_percent}%</b> over menu prices, about <b>$${aic.markup_per_food_dollar.toFixed(2)} extra per food dollar</b>. Priciest item all in: <b>${aic.priciest_item_name}</b> at $${aic.priciest_item_all_in_total.toFixed(2)}.</p>`+aic.items.map(row=>`<p>${row.name}${row.quantity>1?` (quantity ${row.quantity})`:''}: $${row.menu_total.toFixed(2)} on the menu, <b>$${row.all_in_total.toFixed(2)} all in</b> (${row.markup_amount>=0?'+':''}$${row.markup_amount.toFixed(2)}${row.markup_percent===null?'':`, ${row.markup_percent}%`}), split as ${row.per_sharer.map(s=>`${s.name} $${s.all_in_share.toFixed(2)}`).join(', ')}.</p>`).join('')+`<p class="muted">${aic.note}</p>`:'';
+ const ssc=result.shared_split_comparison;
+ $('sharedSplitComparison').innerHTML=ssc&&ssc.shared_items_total>0?`<h3>Shared items: even versus proportional</h3><p>Shared items total $${ssc.shared_items_total.toFixed(2)}. Split in proportion to solo orders instead of evenly, the biggest move is <b>${ssc.biggest_mover}</b> at ${ssc.biggest_move>=0?'+':''}$${ssc.biggest_move.toFixed(2)}.</p>`+ssc.per_person.map(p=>`<p>${p.name}: $${p.solo.toFixed(2)} solo, shared $${p.shared_even.toFixed(2)} even versus $${p.shared_proportional.toFixed(2)} proportional, total $${p.total_even.toFixed(2)} even versus <b>$${p.total_proportional.toFixed(2)} proportional</b> (${p.delta_proportional_minus_even>=0?'+':''}$${p.delta_proportional_minus_even.toFixed(2)}).</p>`).join('')+`<p class="muted">${ssc.note}</p>`:'';
  $('payments').innerHTML=result.payments.map(p=>`<p><b>${p.from}</b> pays <b>${p.to}</b> $${p.amount.toFixed(2)}</p>`).join('')||'<p>Nobody owes anything.</p>';}
 async function exportCsv(){const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='check-split.csv';a.click();}

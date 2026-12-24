@@ -779,6 +779,156 @@ def one_motor_out_estimate(mass_kg, thrust_left_n, thrust_right_n,
     }
 
 
+def wind_glide_estimate(mass_kg, altitude_m=100.0, headwind_ms=0.0):
+    """Wind adjusted best glide speed to fly, engine out.
+
+    The still air best glide speed from best_glide maximises lift
+    to drag, but over the ground in wind it is not the speed that
+    goes farthest. Into a headwind, flying faster than still air
+    best glide trades extra sink for penetration and improves
+    ground range. With a tailwind, flying slower keeps the model
+    in the moving air longer and also improves ground range, as
+    long as the stall margin survives. This scans candidate
+    speeds through the same drag polar as best_glide and picks
+    the speed maximising ground glide ratio, ground horizontal
+    speed over sink rate, then reports that speed, the ground
+    ratio and range from the glide start altitude, time aloft,
+    and the gain over flying the still air best glide speed in
+    the same wind.
+
+    The scan is bounded on purpose. The floor is 1.1 x stall, so
+    a tailwind optimum never asks for a speed with too little
+    stall margin, and the cap is 2 x still air best glide speed,
+    past which a draggy biplane in a steep dive is outside what
+    this simple polar should claim. If the optimum sits at a
+    bound, the verdict says so. If even the cap speed cannot
+    make positive ground speed against the headwind, no speed,
+    ratio, range or gain is reported instead of a fake number,
+    only the baseline range at still air best glide speed, which
+    is negative in that wind. The gain percent is also withheld
+    when the baseline range is zero or negative, because a
+    percent of a negative range means nothing. Estimate only:
+    fixed drag polar, no stopped propeller drag, no turns, and
+    the wind component is held all the way down, same limits as
+    best_glide.
+    """
+    for name, v in [("mass_kg", mass_kg), ("altitude_m", altitude_m),
+                    ("headwind_ms", headwind_ms)]:
+        if v is None or not isinstance(v, (int, float)) or \
+                math.isnan(v) or math.isinf(v):
+            raise ValueError(f"{name} must be a finite number")
+    if mass_kg <= 0:
+        raise ValueError("mass_kg must be > 0")
+    if altitude_m < 0:
+        raise ValueError("altitude_m must be >= 0")
+    weight_n = mass_kg * G
+    stall_ms = math.sqrt(2 * weight_n / (RHO * WING_AREA * CL_MAX))
+    k = 1.0 / (math.pi * ASPECT_RATIO * OSWALD_E)
+    cl_best = math.sqrt(CD0 / k)
+    still_air_best_ms = math.sqrt(
+        2 * weight_n / (RHO * WING_AREA * cl_best))
+    floor_ms = 1.1 * stall_ms
+    cap_ms = 2.0 * still_air_best_ms
+
+    def glide_at(speed_ms):
+        cl = 2 * weight_n / (RHO * speed_ms ** 2 * WING_AREA)
+        cd = CD0 + k * cl * cl
+        glide_angle = math.atan(cd / cl)
+        sink_ms = speed_ms * math.sin(glide_angle)
+        horizontal_ms = speed_ms * math.cos(glide_angle)
+        ground_ratio = (horizontal_ms - headwind_ms) / sink_ms
+        return ground_ratio, sink_ms
+
+    baseline_ratio, _baseline_sink = glide_at(still_air_best_ms)
+    baseline_range_m = baseline_ratio * altitude_m
+    best_speed_ms = floor_ms
+    best_ratio, best_sink_ms = glide_at(floor_ms)
+    steps = int(round((cap_ms - floor_ms) / 0.01))
+    for i in range(1, steps + 1):
+        speed_ms = cap_ms if i == steps else floor_ms + i * 0.01
+        ratio, sink_ms = glide_at(speed_ms)
+        if ratio > best_ratio:
+            best_speed_ms = speed_ms
+            best_ratio = ratio
+            best_sink_ms = sink_ms
+    if best_speed_ms <= floor_ms + 1e-9:
+        at_bound = "floor"
+    elif best_speed_ms >= cap_ms - 1e-9:
+        at_bound = "cap"
+    else:
+        at_bound = None
+    if best_ratio <= 0:
+        verdict = (f"even at the scan cap of {cap_ms * 3.6:.1f} km/h, "
+                   "2 x still air best glide speed, the headwind beats "
+                   "ground speed, so no positive ground range is "
+                   "reported, turn downwind or land into wind short")
+        return {
+            "wind_glide_speed_kmh": None,
+            "wind_glide_ground_ratio": None,
+            "wind_glide_range_ground_m": None,
+            "wind_glide_time_s": None,
+            "wind_glide_sink_ms": None,
+            "wind_glide_baseline_range_m": round(baseline_range_m, 1),
+            "wind_glide_gain_m": None,
+            "wind_glide_gain_pct": None,
+            "wind_glide_min_speed_kmh": round(floor_ms * 3.6, 1),
+            "wind_glide_max_speed_kmh": round(cap_ms * 3.6, 1),
+            "wind_glide_at_bound": at_bound,
+            "wind_glide_verdict": verdict,
+        }
+    range_m = best_ratio * altitude_m
+    gain_m = range_m - baseline_range_m
+    gain_pct = (round(100 * gain_m / baseline_range_m, 1)
+                if baseline_range_m > 0 else None)
+    if round(gain_m, 1) == 0:
+        gain_m = 0.0
+    if gain_pct == 0:
+        gain_pct = 0.0
+    if altitude_m == 0:
+        verdict = ("no altitude to trade, glide range is zero at any "
+                   "speed, the speed to fly is shown for when there "
+                   "is height")
+    elif headwind_ms > 0.5:
+        verdict = (f"headwind glide, fly faster than the "
+                   f"{still_air_best_ms * 3.6:.1f} km/h still air best "
+                   "glide speed, penetration beats the extra sink")
+    elif headwind_ms < -0.5:
+        verdict = (f"tailwind glide, fly slower than the "
+                   f"{still_air_best_ms * 3.6:.1f} km/h still air best "
+                   "glide speed to stay in the moving air longer, "
+                   "keeping the stall margin")
+    else:
+        verdict = ("light wind, speed to fly is about the still air "
+                   "best glide speed")
+    if altitude_m > 0 and at_bound == "floor":
+        verdict += ("; optimum sits at the 1.1 x stall floor, slower "
+                    "might stretch ground range in this tailwind but "
+                    "leaves too little stall margin")
+    elif altitude_m > 0 and at_bound == "cap":
+        verdict += ("; optimum sits at the scan cap of 2 x still air "
+                    "best glide speed, faster is outside what this "
+                    "simple polar should claim")
+    if altitude_m > 0 and baseline_range_m <= 0:
+        verdict += ("; at still air best glide speed it drifts "
+                    "backwards over the ground in this wind, so the "
+                    "gain is measured from a negative range and no "
+                    "gain percent is reported")
+    return {
+        "wind_glide_speed_kmh": round(best_speed_ms * 3.6, 1),
+        "wind_glide_ground_ratio": round(best_ratio, 2),
+        "wind_glide_range_ground_m": round(range_m, 1),
+        "wind_glide_time_s": round(altitude_m / best_sink_ms, 1),
+        "wind_glide_sink_ms": round(best_sink_ms, 2),
+        "wind_glide_baseline_range_m": round(baseline_range_m, 1),
+        "wind_glide_gain_m": round(gain_m, 1),
+        "wind_glide_gain_pct": gain_pct,
+        "wind_glide_min_speed_kmh": round(floor_ms * 3.6, 1),
+        "wind_glide_max_speed_kmh": round(cap_ms * 3.6, 1),
+        "wind_glide_at_bound": at_bound,
+        "wind_glide_verdict": verdict,
+    }
+
+
 def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
             electronics_kg=0.45, electronics_pos_cm=0.0,
             left_running=True, right_running=True,
@@ -911,6 +1061,13 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
     # holds height, or descends is visible before it happens.
     one_motor = one_motor_out_estimate(
         mass, thrust_left_n, thrust_right_n, headwind_ms=headwind)
+    # Wind adjusted glide speed to fly: still air best glide is
+    # not the farthest speed over the ground in wind, faster into
+    # a headwind and slower with a tailwind both go farther, so
+    # scan the same drag polar for the best ground glide ratio
+    # on the current heading from the glide start altitude.
+    wind_glide = wind_glide_estimate(
+        mass, altitude_m=glide_altitude_m, headwind_ms=headwind)
     # CG stability: electronics offset moves CG, aft is worse.
     cg_shift_cm = electronics_kg * electronics_pos_cm / mass
     if cg_shift_cm > 2.5:
@@ -940,8 +1097,11 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         warnings.append(f"Shallow climb gradient {climb_gradient_pct:.1f} percent. Obstacles at the end of the field are a real risk.")
     if bank_angle_deg >= 45:
         warnings.append(f"Bank {bank_angle_deg:.0f} degrees raises stall speed to {turn['turn_stall_kmh']:.1f} km/h at {turn['load_factor_g']:.2f} g. Fly at least {turn['turn_speed_kmh']:.1f} km/h in the turn to keep a 1.3 stall margin.")
-    if glide_altitude_m > 0 and glide["glide_range_ground_m"] <= 0:
-        warnings.append("Engine-out glide drifts backwards over the ground in this headwind. A landing spot ahead is out of reach on this heading.")
+    if glide_altitude_m > 0 and \
+            wind_glide["wind_glide_range_ground_m"] is None:
+        warnings.append(f"Engine-out glide cannot make positive ground range on this heading even at the {wind_glide['wind_glide_max_speed_kmh']:.1f} km/h scan cap, it drifts backwards over the ground. Turn downwind or land into wind short.")
+    elif glide_altitude_m > 0 and glide["glide_range_ground_m"] <= 0:
+        warnings.append(f"Engine-out glide drifts backwards over the ground at still air best glide speed in this headwind. Flying about {wind_glide['wind_glide_speed_kmh']:.1f} km/h instead reaches about {wind_glide['wind_glide_range_ground_m']:.1f} m over the ground in this model.")
     if ceiling["service_ceiling_m"] is not None and \
             0 < ceiling["service_ceiling_m"] < 500:
         warnings.append(f"Low service ceiling about {ceiling['service_ceiling_m']} m in this model. Climb fades quickly with altitude, stay low and light.")
@@ -1050,6 +1210,18 @@ def analyse(bottles=2, bottle_kg=0.5, thrust_left_n=14.0, thrust_right_n=14.0,
         "one_motor_climb_gradient_pct": one_motor["one_motor_climb_gradient_pct"],
         "one_motor_takeoff_roll_m": one_motor["one_motor_takeoff_roll_m"],
         "one_motor_verdict": one_motor["one_motor_verdict"],
+        "wind_glide_speed_kmh": wind_glide["wind_glide_speed_kmh"],
+        "wind_glide_ground_ratio": wind_glide["wind_glide_ground_ratio"],
+        "wind_glide_range_ground_m": wind_glide["wind_glide_range_ground_m"],
+        "wind_glide_time_s": wind_glide["wind_glide_time_s"],
+        "wind_glide_sink_ms": wind_glide["wind_glide_sink_ms"],
+        "wind_glide_baseline_range_m": wind_glide["wind_glide_baseline_range_m"],
+        "wind_glide_gain_m": wind_glide["wind_glide_gain_m"],
+        "wind_glide_gain_pct": wind_glide["wind_glide_gain_pct"],
+        "wind_glide_min_speed_kmh": wind_glide["wind_glide_min_speed_kmh"],
+        "wind_glide_max_speed_kmh": wind_glide["wind_glide_max_speed_kmh"],
+        "wind_glide_at_bound": wind_glide["wind_glide_at_bound"],
+        "wind_glide_verdict": wind_glide["wind_glide_verdict"],
         "headwind_ms": round(headwind, 1), "crosswind_ms": round(crosswind, 1),
         "cg_shift_cm": round(cg_shift_cm, 2), "stability": stability,
         "gust_margin_ms": round(gust_margin, 1),

@@ -5,7 +5,7 @@ import csv, io, math
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-VERSION = "2026-12-23 compressibility correction estimate"
+VERSION = "2026-12-23 boundary layer estimate"
 
 def speed_of_sound_ms(altitude_m):
     """ISA temperature lapse rate approximation: temperature falls about
@@ -578,6 +578,117 @@ def compressibility_correction(shape, angle, mach, cl, lift_n):
             "lift_compressibility_increase_pct": round(increase_pct, 1),
             "compressibility_verdict": verdict}
 
+# Transition Reynolds number assumed for the boundary layer
+# estimate, the standard flat plate value. Below it the layer is
+# treated as laminar all the way to the rear, at or above it as
+# turbulent. Real transition is gradual and moves with roughness,
+# pressure gradient and free stream turbulence, so this is a
+# stated assumption, not a measured property of these shapes.
+TRANSITION_REYNOLDS = 500000
+
+# How far to trust a flat plate boundary layer correlation on
+# each shape. Streamlined shapes get a rough estimate. A car
+# body separates at the rear. On bluff shapes separation, not
+# skin friction, dominates drag, so the numbers are crude and
+# order of magnitude only.
+BOUNDARY_LAYER_QUALITY = {
+    "airfoil": "rough flat plate estimate",
+    "jet": "rough flat plate estimate",
+    "car": "rough flat plate estimate, body shape and rear separation matter",
+    "sphere": "crude flat plate estimate only, separation dominates drag on this bluff shape",
+    "cylinder": "crude flat plate estimate only, separation dominates drag on this bluff shape",
+    "box": "crude flat plate estimate only, separation dominates drag on this bluff shape",
+}
+
+def boundary_layer(shape, angle, reynolds, length_m):
+    """Boundary layer thickness and skin friction at the rear.
+
+    Air touching the surface is dragged to a stop, and the thin
+    layer where it speeds back up to free stream is the boundary
+    layer. Its thickness at the trailing edge or rear of the
+    object sets how much slow air the wake inherits, and its
+    state decides separation: a laminar layer is thin and low
+    friction but separates easily, which is why low Reynolds
+    wings stall early, while a turbulent layer is thicker and
+    higher friction but clings on far better. This uses the
+    textbook flat plate correlations with the characteristic
+    length as the streamwise run length x and the Reynolds
+    number already computed for the run. Laminar, below the
+    assumed transition Reynolds number of 500,000: thickness
+    about 5x over sqrt(Re) and average skin friction
+    coefficient Cf about 1.328 over sqrt(Re). Turbulent, at or
+    above transition: thickness about 0.37x over Re to the 0.2
+    and Cf about 0.074 over Re to the 0.2. Cf here is the
+    average over one side of a flat plate, not this model's
+    drag coefficient, which uses a reference area and includes
+    form and induced drag, so the two are not interchangeable.
+    The simple switch at transition is abrupt, and the
+    turbulent formulas assume turbulence from the front, so
+    just past transition they likely overestimate both numbers
+    because a real layer is laminar over its front part. Angle,
+    roughness and pressure gradient are ignored. Past stall
+    the flow over a lifting shape is separated, so no attached
+    boundary layer estimate is reported there. Zero Reynolds
+    number or zero length reports None instead of dividing by
+    zero. Educational estimate, not CFD.
+    """
+    for value in (angle, reynolds, length_m):
+        if not math.isfinite(value):
+            raise ValueError("Boundary layer inputs must be finite.")
+    if reynolds < 0 or length_m < 0:
+        raise ValueError("Reynolds number and length must be at or above zero.")
+    if shape not in SHAPES:
+        raise ValueError(f"Unknown shape: {shape}")
+    empty = {"boundary_layer_thickness_mm": None,
+             "boundary_layer_pct_length": None,
+             "skin_friction_coefficient": None,
+             "boundary_layer_regime": None,
+             "boundary_layer_transition_reynolds": TRANSITION_REYNOLDS,
+             "boundary_layer_run_length_m": round(length_m, 3),
+             "boundary_layer_estimate_quality": None}
+    if reynolds == 0 or length_m == 0:
+        return {**empty,
+                "boundary_layer_verdict": "no boundary layer estimate at zero Reynolds number or zero length"}
+    if shape in STALL_ANGLES and abs(angle) > STALL_ANGLES[shape]:
+        return {**empty,
+                "boundary_layer_verdict": "stalled, the flow is separated so no attached boundary layer estimate is reported"}
+    if reynolds < TRANSITION_REYNOLDS:
+        regime = "laminar"
+        thickness_m = 5.0 * length_m / math.sqrt(reynolds)
+        cf = 1.328 / math.sqrt(reynolds)
+        verdict = ("laminar boundary layer, thin and low friction but it "
+                   "separates easily, which is why low Reynolds wings "
+                   "stall early")
+    else:
+        regime = "turbulent"
+        thickness_m = 0.37 * length_m / reynolds ** 0.2
+        cf = 0.074 / reynolds ** 0.2
+        if reynolds < 2000000:
+            verdict = ("just past the assumed transition, the turbulent "
+                       "correlation assumes turbulence from the front and "
+                       "likely overestimates thickness and skin friction, "
+                       "real transition is gradual")
+        elif 100 * thickness_m / length_m < 1:
+            verdict = ("thin turbulent boundary layer relative to length "
+                       "at this high Reynolds number, it resists "
+                       "separation but skin friction adds up over the "
+                       "whole surface")
+        else:
+            verdict = ("turbulent boundary layer a few percent of the "
+                       "length thick at the rear, thicker and higher "
+                       "friction than laminar but far more resistant "
+                       "to separation")
+    return {"boundary_layer_thickness_mm": round(thickness_m * 1000, 1),
+            "boundary_layer_pct_length": round(
+                100 * thickness_m / length_m, 2),
+            "skin_friction_coefficient": round(cf, 5),
+            "boundary_layer_regime": regime,
+            "boundary_layer_transition_reynolds": TRANSITION_REYNOLDS,
+            "boundary_layer_run_length_m": round(length_m, 3),
+            "boundary_layer_estimate_quality":
+                BOUNDARY_LAYER_QUALITY[shape],
+            "boundary_layer_verdict": verdict}
+
 def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
     if shape not in SHAPES: raise ValueError(f'Unknown shape: {shape}')
     cfg = SHAPES[shape]
@@ -651,7 +762,8 @@ def simulate(shape="airfoil", speed_kmh=120, angle=6, scale=1.0, altitude_m=0):
         **center_of_pressure(shape, angle, cl),
         **gust_response(shape, angle, speed, q, area, cl),
         **compressibility_correction(shape, angle, mach, cl, lift),
-        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall. Stall speed margin is sqrt(cl max over cl), the speed ratio above stall at the same weight if current lift equals weight, and it is not reported past stall where cl falls. Equivalent flat plate area is drag divided by dynamic pressure, cd times reference area, the area of a plate with drag coefficient 1.0 held square to the wind that would make the same drag, so it compares whole shapes where cd alone hides size. Center of pressure is 0.25 minus cm_ac over cl as percent of chord, with assumed camber pitching moment coefficients of minus 0.10 for the airfoil and minus 0.05 for the jet about the quarter chord aerodynamic center, so it walks forward as lift rises and is not reported past stall. Gust response assumes a sudden 5 m/s upward gust hitting the whole wing at once, adding atan(gust over speed) degrees of angle and slope times that angle of lift coefficient, so slow flight near stall can be gust stalled with no pilot input. Compressibility correction is the Prandtl-Glauert factor 1 over sqrt(1 minus Mach squared) applied to lift only, negligible at low Mach and about 32 percent at Mach 0.65, and it is not reported past stall or at Mach 0.8 and above where shock waves break the rule.",
+        **boundary_layer(shape, angle, reynolds, length),
+        "note": "Educational estimate using standard coefficients, not CFD. Drag power required is drag times speed, the thrust power that must reach the air before engine and propeller losses. Induced drag is the k times cl squared part of the drag coefficient, the price of making lift. Glide sink rate and range assume a steady unpowered glide at the current angle and speed with no wind. Turn radius, rate, and accelerated stall margin assume a coordinated level turn holding altitude at the current angle and speed. Lift curve slope is dCl per degree and per radian in this model, positive in the linear range and negative past stall. Stall speed margin is sqrt(cl max over cl), the speed ratio above stall at the same weight if current lift equals weight, and it is not reported past stall where cl falls. Equivalent flat plate area is drag divided by dynamic pressure, cd times reference area, the area of a plate with drag coefficient 1.0 held square to the wind that would make the same drag, so it compares whole shapes where cd alone hides size. Center of pressure is 0.25 minus cm_ac over cl as percent of chord, with assumed camber pitching moment coefficients of minus 0.10 for the airfoil and minus 0.05 for the jet about the quarter chord aerodynamic center, so it walks forward as lift rises and is not reported past stall. Gust response assumes a sudden 5 m/s upward gust hitting the whole wing at once, adding atan(gust over speed) degrees of angle and slope times that angle of lift coefficient, so slow flight near stall can be gust stalled with no pilot input. Compressibility correction is the Prandtl-Glauert factor 1 over sqrt(1 minus Mach squared) applied to lift only, negligible at low Mach and about 32 percent at Mach 0.65, and it is not reported past stall or at Mach 0.8 and above where shock waves break the rule. Boundary layer thickness and skin friction coefficient are flat plate correlations using the characteristic length as run length, laminar 5x over sqrt(Re) and Cf 1.328 over sqrt(Re) below the assumed transition Reynolds number of 500,000, turbulent 0.37x over Re to the 0.2 and Cf 0.074 over Re to the 0.2 at or above it, with Cf averaged over one side of a plate and not interchangeable with the drag coefficient. The switch at transition is abrupt and the turbulent formulas likely overestimate just past it, bluff shapes get a crude order of magnitude estimate only because separation dominates their drag, and no attached estimate is reported past stall.",
     }
 
 def best_angle(shape="airfoil", speed_kmh=180, scale=1.0, altitude_m=0):
@@ -770,7 +882,7 @@ function vals(){return{shape:shapeEl.value,speed_kmh:+speedEl.value,angle:+angle
 const shapeEl=document.getElementById('shape'),speedEl=document.getElementById('speed'),angleEl=document.getElementById('angle'),scaleEl=document.getElementById('scale'),altitudeEl=document.getElementById('altitude');
 function labels(){speedVal.textContent=speedEl.value;angleVal.textContent=angleEl.value;scaleVal.textContent=scaleEl.value;altVal.textContent=altitudeEl.value}
 async function run(){labels();result=await(await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})).json();
-stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Stall speed margin',(result.speed_ratio_vs_stall===null?'n/a':result.speed_ratio_vs_stall+'x stall speed ('+result.speed_margin_pct+'% margin, using '+result.cl_used_pct_of_max+'% of cl max '+result.cl_max+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['Center of pressure',(result.center_of_pressure_pct_chord===null?'n/a':result.center_of_pressure_pct_chord+'% of chord (aerodynamic center 25%, '+result.cp_aft_of_ac_pct_chord+' points aft)')],['5 m/s gust response',(result.gust_delta_angle_deg===null?'n/a':'+'+result.gust_delta_angle_deg+' degrees, +'+result.gust_delta_lift_n+' N lift, stall margin after '+result.gust_stall_margin_after_deg+' degrees')],['Compressibility corrected lift',(result.lift_compressibility_corrected_n===null?'n/a':result.lift_compressibility_corrected_n+' N (+'+result.lift_compressibility_increase_pct+'%, factor '+result.compressibility_factor+', cl '+result.cl_compressibility_corrected+')')],['Equivalent flat plate area',(result.flat_plate_area_m2===null?'n/a':result.flat_plate_area_m2+' m2 ('+result.flat_plate_area_cm2+' cm2, square about '+result.flat_plate_square_side_cm+' cm a side)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
+stats.innerHTML=[['Drag',result.drag_n+' N'],['Drag power required',result.drag_power_kw+' kW ('+result.drag_power_hp+' hp)'],['Lift',result.lift_n+' N'],['Drag coefficient',result.cd],['Lift coefficient',result.cl],['Lift to drag ratio',result.lift_drag_ratio],['Induced drag share',(result.induced_drag_share_pct===null?'n/a':result.induced_drag_share_pct+'% ('+result.induced_drag_n+' N)')],['Mach',result.mach],['Dynamic pressure',result.dynamic_pressure_pa+' Pa'],['Reynolds number',result.reynolds.toLocaleString()],['Stall margin',(result.stall_margin_deg===null?'n/a':result.stall_margin_deg+' degrees')],['Lift curve slope',(result.lift_curve_slope_per_deg===null?'n/a':result.lift_curve_slope_per_deg+' per degree ('+result.lift_curve_slope_per_rad+' per rad, '+result.lift_slope_regime+')')],['Stall speed margin',(result.speed_ratio_vs_stall===null?'n/a':result.speed_ratio_vs_stall+'x stall speed ('+result.speed_margin_pct+'% margin, using '+result.cl_used_pct_of_max+'% of cl max '+result.cl_max+')')],['Glide sink rate',(result.sink_rate_ms===null?'n/a':result.sink_rate_ms+' m/s ('+result.sink_rate_fpm+' ft/min, '+result.glide_range_km_from_1000m+' km from 1000 m up)')],['Center of pressure',(result.center_of_pressure_pct_chord===null?'n/a':result.center_of_pressure_pct_chord+'% of chord (aerodynamic center 25%, '+result.cp_aft_of_ac_pct_chord+' points aft)')],['5 m/s gust response',(result.gust_delta_angle_deg===null?'n/a':'+'+result.gust_delta_angle_deg+' degrees, +'+result.gust_delta_lift_n+' N lift, stall margin after '+result.gust_stall_margin_after_deg+' degrees')],['Compressibility corrected lift',(result.lift_compressibility_corrected_n===null?'n/a':result.lift_compressibility_corrected_n+' N (+'+result.lift_compressibility_increase_pct+'%, factor '+result.compressibility_factor+', cl '+result.cl_compressibility_corrected+')')],['Boundary layer at rear',(result.boundary_layer_thickness_mm===null?'n/a':result.boundary_layer_thickness_mm+' mm ('+result.boundary_layer_pct_length+'% of '+result.boundary_layer_run_length_m+' m length, '+result.boundary_layer_regime+', Cf '+result.skin_friction_coefficient+')')],['Equivalent flat plate area',(result.flat_plate_area_m2===null?'n/a':result.flat_plate_area_m2+' m2 ('+result.flat_plate_area_cm2+' cm2, square about '+result.flat_plate_square_side_cm+' cm a side)')],['45 degree bank turn',(result.turn_45_radius_m===null?'n/a':result.turn_45_radius_m+' m radius, '+result.turn_45_rate_deg_s+' deg/s, '+result.turn_45_load_factor+' g, stall margin '+result.turn_45_stall_margin_deg+' degrees')]].map(x=>`<div class=stat><div class=big>${x[1]}</div>${x[0]}</div>`).join('');
 warning.textContent=result.stall_warning?'Stall warning: '+result.stall_verdict+'.':(result.turn_45_stall_margin_deg!==null&&result.turn_45_stall_margin_deg<0)?'Accelerated stall warning: '+result.turn_verdict+'.':(result.stall_margin_deg!==null&&result.stall_margin_deg<=5)?'Stall margin: '+result.stall_margin_deg+' degrees left, '+result.stall_verdict+'.':result.mach>=0.8?'Transonic warning: near Mach 1 real drag rises sharply from shock waves, and these incompressible coefficients do not capture that.':result.note+' Flow regime: '+result.flow_regime+'.';draw();}
 function downloadCsv(){const v=vals();location='/api/export.csv?'+new URLSearchParams(v)}
 async function bestAngle(){const v=vals();const r=await(await fetch('/api/best-angle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)})).json();

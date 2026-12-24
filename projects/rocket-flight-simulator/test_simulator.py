@@ -472,3 +472,48 @@ def test_delta_v_loss_split_gravity_vs_drag():
     assert delta_v_loss_split(5,15)['delta_v_loss_verdict'].startswith('drag')
     assert delta_v_loss_split(10,10)['delta_v_loss_verdict'].startswith('gravity and drag')
     assert delta_v_loss_split(None,None)['gravity_loss_ms'] is None
+
+def test_wind_landing_dispersion_spread():
+    s=simulate(DEFAULTS)['summary']
+    # Same flight at 2 m/s less wind, typed wind, and 2 m/s more.
+    # Touchdown moves from 49.2 m behind the pad to 91.4 m downwind,
+    # a 140.6 m spread from wind error alone, even though the typed
+    # wind is zero and the nominal touchdown is only 21.2 m out.
+    entries=s['wind_landing_dispersion']
+    assert [e['wind_speed_ms'] for e in entries]==[-2.0,0.0,2.0]
+    assert [e['touchdown_range_m'] for e in entries]==[-49.2,21.2,91.4]
+    assert entries[1]['touchdown_change_m']==0.0
+    assert entries[0]['touchdown_change_m']==-70.4
+    assert entries[2]['touchdown_change_m']==70.2
+    assert s['wind_dispersion_spread_m']==140.6
+    assert s['wind_dispersion_verdict'].startswith('wide landing dispersion')
+    # Spread is max minus min of the reported touchdown points.
+    points=[e['touchdown_range_m'] for e in entries]
+    assert abs(s['wind_dispersion_spread_m']-(max(points)-min(points)))<0.11
+    # The trade: a bigger canopy lands softer but floats longer, so
+    # the same wind error spreads touchdown wider, 216.6 m, while a
+    # smaller canopy narrows the spread to 102.2 m and lands harder.
+    big=simulate({**DEFAULTS,'parachute_area':0.30})['summary']
+    assert big['wind_dispersion_spread_m']==216.6
+    assert big['landing_speed_ms']<s['landing_speed_ms']
+    assert big['wind_dispersion_verdict'].startswith('very wide')
+    small=simulate({**DEFAULTS,'parachute_area':0.06})['summary']
+    assert small['wind_dispersion_spread_m']==102.2
+    assert small['landing_speed_ms']>s['landing_speed_ms']
+    assert small['wind_dispersion_verdict'].startswith('moderate')
+    # Typed wind shifts all three points downwind together, spread
+    # stays about the same because descent time barely changes.
+    windy=simulate({**DEFAULTS,'wind_speed_ms':8})['summary']
+    assert windy['wind_landing_dispersion'][1]['touchdown_range_m']==301.9
+    assert abs(windy['wind_dispersion_spread_m']-140.6)<2
+    # A variant past the wind limit reports a null point and no
+    # spread instead of extrapolating past the simulator range.
+    edge=simulate({**DEFAULTS,'wind_speed_ms':19})['summary']
+    assert edge['wind_landing_dispersion'][2]['touchdown_range_m'] is None
+    assert edge['wind_dispersion_spread_m'] is None
+    # No liftoff means no touchdown and no dispersion, not zeros.
+    grounded=simulate({**DEFAULTS,'prop_mass':0})['summary']
+    assert grounded['wind_dispersion_spread_m'] is None
+    assert all(e['touchdown_range_m'] is None
+               for e in grounded['wind_landing_dispersion'])
+    assert 'no touchdown' in grounded['wind_dispersion_verdict']

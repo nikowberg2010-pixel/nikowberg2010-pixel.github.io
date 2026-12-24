@@ -633,3 +633,157 @@ def test_one_motor_out_edge_cases():
         one_motor_out_estimate(3.05, -1.0, 14.0)
     with pytest.raises(ValueError):
         one_motor_out_estimate(3.05, float("nan"), 14.0)
+
+
+def test_wind_glide_speed_default_and_headwind():
+    from physics import wind_glide_estimate
+    # Default 2 m/s headwind from 100 m: still air best glide is
+    # 38.3 km/h and reaches 578.8 m over the ground, but flying
+    # 40.4 km/h improves the ground ratio to 5.82 and reaches
+    # 582.5 m in 63.9 s, a gain of 3.7 m, about 0.6 percent.
+    # The scan floor is 1.1 x stall, 34.8 km/h, and the cap is
+    # 2 x still air best glide, 76.5 km/h, neither bound active.
+    r = analyse()
+    assert r["wind_glide_speed_kmh"] == 40.4
+    assert r["wind_glide_speed_kmh"] > r["best_glide_kmh"] == 38.3
+    assert r["wind_glide_ground_ratio"] == 5.82
+    assert r["wind_glide_range_ground_m"] == 582.5
+    assert r["wind_glide_time_s"] == 63.9
+    assert r["wind_glide_sink_ms"] == 1.57
+    assert r["wind_glide_baseline_range_m"] == r["glide_range_ground_m"] == 578.8
+    assert r["wind_glide_gain_m"] == 3.7
+    assert r["wind_glide_gain_pct"] == 0.6
+    assert r["wind_glide_min_speed_kmh"] == 34.8
+    assert r["wind_glide_max_speed_kmh"] == 76.5
+    assert r["wind_glide_at_bound"] is None
+    assert "fly faster" in r["wind_glide_verdict"]
+    # Range is ground ratio times altitude, gain is range minus
+    # the baseline at still air best glide speed in the same wind.
+    assert r["wind_glide_range_ground_m"] == pytest.approx(
+        100 * r["wind_glide_ground_ratio"], abs=0.5)
+    assert r["wind_glide_gain_m"] == pytest.approx(
+        r["wind_glide_range_ground_m"]
+        - r["wind_glide_baseline_range_m"], abs=0.15)
+    # An 8 m/s headwind is where speed to fly really pays:
+    # 53.4 km/h reaches 262.9 m against 171.6 m at still air
+    # best glide speed, a gain of 91.4 m, about 53.3 percent,
+    # at the cost of time aloft, 39.6 s.
+    strong = analyse(wind_ms=8, wind_dir_deg=0)
+    assert strong["wind_glide_speed_kmh"] == 53.4
+    assert strong["wind_glide_ground_ratio"] == 2.63
+    assert strong["wind_glide_range_ground_m"] == 262.9
+    assert strong["wind_glide_baseline_range_m"] == 171.6
+    assert strong["wind_glide_gain_m"] == 91.4
+    assert strong["wind_glide_gain_pct"] == 53.3
+    assert strong["wind_glide_time_s"] == 39.6
+    # Heavier payload shifts every speed up with the square root
+    # of weight, same 8 m/s headwind optimum at 66.1 km/h.
+    heavy = wind_glide_estimate(6.05, altitude_m=100.0, headwind_ms=8.0)
+    assert heavy["wind_glide_speed_kmh"] == 66.1
+    assert heavy["wind_glide_range_ground_m"] == 368.5
+    assert heavy["wind_glide_gain_m"] == 39.5
+    # Direct call agrees with analyse at the same weight and wind.
+    direct = wind_glide_estimate(r["mass_kg"], altitude_m=100.0,
+                                 headwind_ms=2.0)
+    assert direct["wind_glide_speed_kmh"] == r["wind_glide_speed_kmh"]
+    assert direct["wind_glide_range_ground_m"] == \
+        r["wind_glide_range_ground_m"]
+
+
+def test_wind_glide_speed_tailwind_and_calm():
+    from physics import wind_glide_estimate
+    # A 4 m/s tailwind flips the advice: fly slower, 35.6 km/h,
+    # ground ratio 9.96, reaching 996.0 m against 986.0 m at
+    # still air best glide speed, a gain of 10.0 m, and stay up
+    # longer, 72.3 s, because sink is lower at the slower speed.
+    tail = analyse(wind_ms=4, wind_dir_deg=180)
+    assert tail["wind_glide_speed_kmh"] == 35.6
+    assert tail["wind_glide_speed_kmh"] < tail["best_glide_kmh"]
+    assert tail["wind_glide_ground_ratio"] == 9.96
+    assert tail["wind_glide_range_ground_m"] == 996.0
+    assert tail["wind_glide_baseline_range_m"] == 986.0
+    assert tail["wind_glide_gain_m"] == 10.0
+    assert tail["wind_glide_gain_pct"] == 1.0
+    assert tail["wind_glide_time_s"] == 72.3
+    assert tail["wind_glide_at_bound"] is None
+    assert "fly slower" in tail["wind_glide_verdict"]
+    # An 8 m/s tailwind wants a speed below the safe floor, so
+    # the optimum sits at the 1.1 x stall floor, 34.8 km/h, and
+    # the verdict says the bound is active instead of quietly
+    # reporting a near stall speed.
+    floored = wind_glide_estimate(3.05, altitude_m=100.0,
+                                  headwind_ms=-8.0)
+    assert floored["wind_glide_speed_kmh"] == \
+        floored["wind_glide_min_speed_kmh"] == 34.8
+    assert floored["wind_glide_at_bound"] == "floor"
+    assert floored["wind_glide_range_ground_m"] == 1288.4
+    assert floored["wind_glide_gain_m"] == 31.0
+    assert "1.1 x stall floor" in floored["wind_glide_verdict"]
+    # Calm air recovers the still air answer exactly: 38.3 km/h,
+    # ratio 7.14, 714.5 m, and zero gain, not negative zero.
+    calm = wind_glide_estimate(3.05, altitude_m=100.0, headwind_ms=0.0)
+    assert calm["wind_glide_speed_kmh"] == 38.3
+    assert calm["wind_glide_ground_ratio"] == 7.14
+    assert calm["wind_glide_range_ground_m"] == 714.5
+    assert calm["wind_glide_gain_m"] == 0.0
+    assert calm["wind_glide_gain_pct"] == 0.0
+    assert "light wind" in calm["wind_glide_verdict"]
+
+
+def test_wind_glide_speed_edge_cases():
+    from physics import wind_glide_estimate
+    # A 12 m/s headwind beats still air best glide ground speed,
+    # baseline range is negative 99.9 m, but flying 68.9 km/h
+    # still reaches 142.5 m. Gain is reported in metres only,
+    # no percent of a negative baseline, and the warning now
+    # names the faster speed instead of calling it unreachable.
+    rescued = analyse(wind_ms=12, wind_dir_deg=0)
+    assert rescued["wind_glide_speed_kmh"] == 68.9
+    assert rescued["wind_glide_range_ground_m"] == 142.5
+    assert rescued["wind_glide_baseline_range_m"] == -99.9
+    assert rescued["wind_glide_gain_m"] == 242.4
+    assert rescued["wind_glide_gain_pct"] is None
+    assert any("68.9 km/h instead reaches about 142.5 m" in w
+               for w in rescued["warnings"])
+    # A 20 m/s headwind pushes the optimum onto the scan cap,
+    # 76.5 km/h, barely positive at 6.2 m, and says so.
+    capped = wind_glide_estimate(3.05, altitude_m=100.0,
+                                 headwind_ms=20.0)
+    assert capped["wind_glide_speed_kmh"] == \
+        capped["wind_glide_max_speed_kmh"] == 76.5
+    assert capped["wind_glide_at_bound"] == "cap"
+    assert capped["wind_glide_range_ground_m"] == 6.2
+    assert "scan cap" in capped["wind_glide_verdict"]
+    # A 22 m/s headwind beats even the cap speed, so no speed,
+    # ratio, range, time or gain is reported instead of a fake
+    # positive number, with a warning through analyse.
+    blown = wind_glide_estimate(3.05, altitude_m=100.0,
+                                headwind_ms=22.0)
+    assert blown["wind_glide_speed_kmh"] is None
+    assert blown["wind_glide_ground_ratio"] is None
+    assert blown["wind_glide_range_ground_m"] is None
+    assert blown["wind_glide_time_s"] is None
+    assert blown["wind_glide_gain_m"] is None
+    assert blown["wind_glide_gain_pct"] is None
+    assert blown["wind_glide_baseline_range_m"] == -778.6
+    assert "no positive ground range" in blown["wind_glide_verdict"]
+    blown_r = analyse(wind_ms=22, wind_dir_deg=0)
+    assert blown_r["wind_glide_range_ground_m"] is None
+    assert any("cannot make positive ground range" in w
+               for w in blown_r["warnings"])
+    # Zero altitude is honestly zero range and time at any speed,
+    # with the speed to fly still shown and no gain percent.
+    ground = wind_glide_estimate(3.05, altitude_m=0.0, headwind_ms=2.0)
+    assert ground["wind_glide_speed_kmh"] == 40.4
+    assert ground["wind_glide_range_ground_m"] == 0.0
+    assert ground["wind_glide_time_s"] == 0.0
+    assert ground["wind_glide_gain_m"] == 0.0
+    assert ground["wind_glide_gain_pct"] is None
+    assert "no altitude" in ground["wind_glide_verdict"]
+    for args in [(0,), (-1,), (float("nan"),)]:
+        with pytest.raises(ValueError):
+            wind_glide_estimate(*args)
+    with pytest.raises(ValueError):
+        wind_glide_estimate(3.05, altitude_m=-10)
+    with pytest.raises(ValueError):
+        wind_glide_estimate(3.05, headwind_ms=float("inf"))

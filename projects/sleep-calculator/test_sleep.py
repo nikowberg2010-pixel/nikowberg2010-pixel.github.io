@@ -578,3 +578,53 @@ def test_night_to_night_variability_steady_gap_and_too_few():
     assert variability['verdict'] is None
     empty=analyze_log([],target_hours=9)['night_to_night_variability']
     assert empty['nights']==0 and empty['verdict'] is None
+
+def test_debt_repayment_plan_horizons_and_paces():
+    from app import analyze_log
+    # Seven 8 hour nights against a 9 hour target leave a 7 hour
+    # shortfall. Clearing it evenly takes 2.33 extra hours a night
+    # for 3 nights, 1.0 for 7 nights, or 0.5 for 14 nights.
+    rows=[{'date':f'2026-12-{d:02d}','hours':8} for d in range(14,21)]
+    plan=analyze_log(rows,target_hours=9)['debt_repayment_plan']
+    assert plan['status']=='debt' and plan['sleep_debt_hours']==7.0
+    assert plan['last_logged_date']=='2026-12-20'
+    assert [h['extra_hours_per_night'] for h in plan['horizons']]==[
+        2.33,1.0,0.5]
+    assert [h['extra_minutes_per_night'] for h in plan['horizons']]==[
+        140,60,30]
+    assert [h['within_one_hour_a_night'] for h in plan['horizons']]==[
+        False,True,True]
+    assert [h['finish_date'] for h in plan['horizons']]==[
+        '2026-12-23','2026-12-27','2027-01-03']
+    assert [(p['extra_hours_per_night'],p['nights_needed'],
+             p['finish_date']) for p in plan['paces']]==[
+        (0.5,14,'2027-01-03'),(1.0,7,'2026-12-27')]
+    assert plan['verdict']==(
+        'Clears within a week, but needs up to an hour a night')
+    assert 'does not literally repay' in plan['note']
+
+def test_debt_repayment_plan_surplus_too_few_and_big_debt():
+    from app import analyze_log
+    # Nights ahead of target in total need no repayment plan.
+    ahead=[{'date':f'2026-12-{d:02d}','hours':9.5}
+           for d in range(14,21)]
+    plan=analyze_log(ahead,target_hours=9)['debt_repayment_plan']
+    assert plan['status']=='no_debt' and plan['surplus_hours']==3.5
+    assert plan['horizons']==[] and plan['paces']==[]
+    assert plan['verdict']=='No shortfall to clear'
+    # Fewer than 3 nights stays quiet, including an empty log.
+    few=analyze_log(ahead[:2],target_hours=9)['debt_repayment_plan']
+    assert few['status']=='insufficient_data' and few['verdict'] is None
+    empty=analyze_log([],target_hours=9)['debt_repayment_plan']
+    assert empty['nights']==0 and empty['status']=='insufficient_data'
+    # A 21 hour shortfall cannot clear in two weeks at an hour a
+    # night, and the verdict says so instead of promising a fix.
+    rough=[{'date':f'2026-12-{d:02d}','hours':6}
+           for d in range(14,21)]
+    big=analyze_log(rough,target_hours=9)['debt_repayment_plan']
+    assert big['sleep_debt_hours']==21.0
+    assert big['horizons'][2]['extra_hours_per_night']==1.5
+    assert big['paces'][0]['nights_needed']==42
+    assert big['paces'][0]['finish_date']=='2027-01-31'
+    assert big['verdict']==(
+        'Too much for two weeks, steady nights matter more')

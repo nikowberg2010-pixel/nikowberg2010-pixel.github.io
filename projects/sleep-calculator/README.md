@@ -42,8 +42,13 @@ variability from successive differences between back to back
 nights: average and median absolute change, the biggest jump up
 and down with dates, and how often duration changes by an hour
 or more against staying within half an hour, with missing dates
-breaking pairs. Descriptive only. Planning summary only, not
-medical advice.
+breaking pairs. Descriptive only. It also turns the
+net sleep debt into a repayment plan: the extra sleep a night
+needed to clear the shortfall evenly over 3, 7 or 14 nights with
+finish dates, and how many nights clearing it takes at half an
+hour or a full hour extra a night, with a plain verdict. Extra
+sleep does not literally repay a shortfall hour for hour.
+Planning summary only, not medical advice.
 
 Run on Windows by double clicking `run_windows.bat`, then open
 http://127.0.0.1:5004 if the browser does not open.
@@ -51,9 +56,24 @@ http://127.0.0.1:5004 if the browser does not open.
 Make it yours: log two weeks of sleep, compare rested scores with bedtime,
 and adjust the cycle length or latency to match your own data.
 
-Version: 1.14.0
+Version: 1.15.0
 
 Changelog:
+- 2026-12-23 (1.15.0): Sleep log now reports a debt repayment
+  plan. The capped catch up suggestion only spreads a shortfall
+  over 3 nights, which can hide how unrealistic that pace is, so
+  the same arithmetic debt is priced over 3, 7 and 14 nights and
+  the other way around, as nights needed at half an hour or a
+  full hour extra a night, with finish dates counted from the
+  night after the latest logged night and a plain verdict. Seven
+  synthetic 8 hour nights against a 9 hour target leave a 7 hour
+  shortfall, which takes 2.33 extra hours a night for 3 nights,
+  1.0 for 7 nights, or 0.5 for 14 nights, and a 21 hour shortfall
+  is called too much for two weeks instead of promising a fix.
+  Nights ahead of target in total need no plan, and it needs at
+  least 3 logged nights. Extra sleep does not literally repay a
+  shortfall hour for hour. Planning summary only, not medical
+  advice. Tests: 33 passed.
 - 2026-12-23 (1.14.0): Sleep log now reports night to night
   variability from successive differences between consecutive
   calendar nights, because duration stdev ignores order and a
@@ -174,3 +194,4 @@ Dec 23 update: social jetlag breakdown splitting the weekend midpoint shift into
 Dec 23 update: target streaks in the sleep log, longest runs of nights meeting and missing the target plus the current streak, with missing dates breaking a run. Descriptive only, planning summary only, not a medical measure.
 Dec 23 update: recovery pattern in the sleep log comparing the night after a short night with the night after a night meeting the target, with missing dates breaking pairs. Descriptive only, planning summary only, not a medical measure.
 Dec 23 update: night to night variability in the sleep log from successive differences between back to back nights, with average and median absolute change, biggest jump up and down, and missing dates breaking pairs. Descriptive only, planning summary only, not a medical measure.
+Dec 23 update: sleep debt repayment plan pricing the shortfall over 3, 7 and 14 nights and at half hour and full hour paces, with finish dates and a plain verdict. Planning summary only, not medical advice.

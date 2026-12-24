@@ -741,3 +741,55 @@ def test_track_carries_orbit_phase(monkeypatch):
     assert current['minutes_to_next_apogee']>0
     assert current['minutes_to_next_perigee']>0
     assert 'near circular' in current['orbit_phase_verdict']
+
+def test_apsidal_precession_sample_tle():
+    import app
+    r=app.apsidal_precession_estimate(app.SAMPLE_TLE[1])
+    # Synthetic check on the sample ISS TLE, inclination 51.64
+    # degrees: perigee advances about 3.69 degrees per day inside
+    # the orbit plane, a full rotation in about 97.5 days, slower
+    # than the plane itself regresses. Near circular, so the
+    # verdict admits perigee is barely a place here.
+    assert r['apsidal_precession_deg_per_day']==3.69
+    assert r['perigee_drift_direction']=='advancing'
+    assert r['perigee_full_rotation_days']==97.5
+    assert r['critical_inclination_deg']==63.4
+    assert 'near circular' in r['apsidal_precession_verdict']
+
+def test_apsidal_precession_critical_inclination_freezes_perigee():
+    import app, pytest
+    # Synthetic lines carrying only the columns read here.
+    def line2(inc,ecc,mm):
+        return f"2 00000 {inc:8.4f}   0.0000 {ecc:07.0f} {270:8.4f} {0:8.4f} {mm:11.8f}    10"
+    # Molniya style orbit at the critical inclination: the factor
+    # 5 cos squared inclination minus 1 crosses zero near 63.4
+    # degrees, so perigee stays frozen and apogee stays parked.
+    molniya=app.apsidal_precession_estimate(line2(63.4,7200000,2.006))
+    assert molniya['apsidal_precession_deg_per_day']==0.0
+    assert molniya['perigee_drift_direction']=='nearly frozen'
+    assert molniya['perigee_full_rotation_days'] is None
+    assert 'critical' in molniya['apsidal_precession_verdict']
+    # Equatorial low orbit twists fastest, about 15.97 degrees per
+    # day, a full perigee rotation in about 22.5 days.
+    equatorial=app.apsidal_precession_estimate(line2(0,1000,15.5))
+    assert equatorial['apsidal_precession_deg_per_day']==15.97
+    assert equatorial['perigee_full_rotation_days']==22.5
+    # Past the critical inclination the sign flips: a polar orbit
+    # perigee retreats about 3.42 degrees per day.
+    polar=app.apsidal_precession_estimate(line2(90,1000,14.5))
+    assert polar['apsidal_precession_deg_per_day']==-3.42
+    assert polar['perigee_drift_direction']=='retreating'
+    assert polar['perigee_full_rotation_days']==105.4
+    with pytest.raises(ValueError):
+        app.apsidal_precession_estimate('not a tle')
+    with pytest.raises(ValueError):
+        app.apsidal_precession_estimate(line2(200,1000,15.0))
+
+def test_track_carries_apsidal_precession(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['apsidal_precession_deg_per_day']==3.69
+    assert current['perigee_drift_direction']=='advancing'
+    assert current['perigee_full_rotation_days']==97.5

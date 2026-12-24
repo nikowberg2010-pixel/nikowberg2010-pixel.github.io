@@ -214,6 +214,13 @@
       confidenceEl.textContent = confidenceTrend.label;
       suggestEl.appendChild(confidenceEl);
     }
+    var paceVariability = AirWriting.letterPaceVariability(paceTimes);
+    if (paceVariability.verdict === "pace uneven") {
+      var paceVariabilityEl = document.createElement("div");
+      paceVariabilityEl.className = "aw2-muted";
+      paceVariabilityEl.textContent = paceVariability.label;
+      suggestEl.appendChild(paceVariabilityEl);
+    }
     var pace = AirWriting.writingPace(paceTimes, performance.now());
     if (pace.perMinute !== null) {
       var paceEl = document.createElement("div");

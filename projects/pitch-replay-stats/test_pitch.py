@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 27
+    assert result["version"] == 28
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 27
+    assert demo["version"] == 28
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,14 +644,14 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 27
+    assert demo["version"] == 28
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
 
 
 def test_pass_completion_by_third_synthetic():
     from app import pass_completion_by_third, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     def ev(team, start_x, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [start_x, 34]},
@@ -728,14 +728,14 @@ def test_pass_completion_by_third_edges():
     assert all(t["completion_pct"] is None for t in empty["thirds"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 27
+    assert demo["version"] == 28
     assert "pass_completion_by_third" in demo
     assert demo["pass_completion_by_third"]["attempted"] >= 0
 
 
 def test_pass_completion_by_channel_synthetic():
     from app import pass_completion_by_channel, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     def ev(team, start_y, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, start_y]},
@@ -818,14 +818,14 @@ def test_pass_completion_by_channel_edges():
     assert all(c["completion_pct"] is None for c in empty["channels"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 27
+    assert demo["version"] == 28
     assert "pass_completion_by_channel" in demo
     assert demo["pass_completion_by_channel"]["attempted"] >= 0
 
 
 def test_pass_completion_by_phase_synthetic():
     from app import pass_completion_by_phase, VERSION
-    assert VERSION == 27
+    assert VERSION == 28
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team, "t_start": t}
     events = []
@@ -910,6 +910,102 @@ def test_pass_completion_by_phase_edges():
     assert all(p["completion_pct"] is None for p in empty["phases"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 27
+    assert demo["version"] == 28
     assert "pass_completion_by_phase" in demo
     assert demo["pass_completion_by_phase"]["attempted"] >= 0
+
+
+def test_pass_streaks_synthetic():
+    from app import pass_streaks, VERSION
+    assert VERSION == 28
+    def ev(team, t, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "t_start": t, "t_end": t + 0.5,
+                "from": 99, "to": 98}
+    events = []
+    # Team 0 opens with six in a row. The sender and receiver
+    # never chain and one gap is 38 seconds, so v14 possession
+    # sequences would split this, but a team streak does not.
+    events += [ev(0, t) for t in (0, 1, 2, 40, 41, 42)]
+    events += [ev(0, 43, "intercepted")]
+    events += [ev(1, t) for t in (44, 45)]
+    events += [ev(1, 46, "intercepted")]
+    events += [ev(0, t) for t in (47, 48, 49)]
+    # A timed unknown outcome breaks the run, so the next team
+    # 0 completed pass is a new single pass streak, not a
+    # fourth pass stitched across an unseen outcome.
+    events += [ev(0, 50, "unknown"), ev(0, 51)]
+    events += [ev(1, t) for t in (52, 53, 54, 55)]
+    events += [ev(1, 56, "intercepted")]
+    events += [ev(1, t) for t in (57, 58)]
+    events += [{"outcome": "completed", "from_team": 1},
+               ev(None, 59)]
+    out = pass_streaks(events)
+    # Unknown, untimed, and unknown team passes are excluded
+    # and counted, never guessed into a streak.
+    assert out["unknown_excluded"] == 1
+    assert out["untimed_excluded"] == 1
+    assert out["unknown_team_excluded"] == 1
+    assert out["completed"] == 18
+    assert out["streak_count"] == 6
+    assert out["longest_streak"] == 6
+    assert out["longest_streak_team"] == 0
+    assert out["longest_streak_start_s"] == 0.0
+    assert out["longest_streak_end_s"] == 42.5
+    assert out["avg_streak_length"] == 3.0
+    assert out["five_plus_streaks"] == 1
+    assert out["five_plus_passes"] == 6
+    assert out["five_plus_share_of_completed_pct"] == 33.3
+    assert [d["streaks"] for d in out["distribution"]] == [1, 2, 1, 1, 1]
+    assert [d["share_pct"] for d in out["distribution"]] == [
+        16.7, 33.3, 16.7, 16.7, 16.7]
+    assert out["small_sample"] is False
+    team0, team1 = out["teams"]
+    assert team0["completed"] == 10 and team0["streak_count"] == 3
+    assert team0["longest_streak"] == 6
+    assert team0["avg_streak_length"] == 3.33
+    assert team0["five_plus_share_of_completed_pct"] == 60.0
+    assert [d["streaks"] for d in team0["distribution"]] == [1, 0, 1, 0, 1]
+    assert team0["small_sample"] is True
+    assert team1["completed"] == 8 and team1["streak_count"] == 3
+    assert team1["longest_streak"] == 4
+    assert team1["avg_streak_length"] == 2.67
+    assert team1["five_plus_streaks"] == 0
+    assert team1["five_plus_share_of_completed_pct"] == 0.0
+    assert [d["streaks"] for d in team1["distribution"]] == [0, 2, 0, 1, 0]
+    assert "no receiver chain" in out["note"]
+    assert "can span a stoppage" in out["note"]
+    assert "small sample" in out["note"]
+
+
+def test_pass_streaks_edges():
+    from app import pass_streaks, demo_result
+    def ev(team, t, outcome="completed"):
+        return {"outcome": outcome, "from_team": team,
+                "t_start": t, "t_end": t + 0.5}
+    # Input order does not matter, start time does. A completed
+    # pass by the other team ends a run and starts its own,
+    # and an interception by either team ends a run outright.
+    out = pass_streaks([ev(0, 3), ev(0, 1), ev(0, 2),
+                        ev(1, 4), ev(1, 5),
+                        ev(0, 6, "intercepted"), ev(0, 7)])
+    assert out["completed"] == 6 and out["streak_count"] == 3
+    assert out["teams"][0]["longest_streak"] == 3
+    assert out["teams"][1]["longest_streak"] == 2
+    assert out["longest_streak_team"] == 0
+    # No completed passes invents no streak.
+    empty = pass_streaks([])
+    assert empty["completed"] == 0 and empty["streak_count"] == 0
+    assert empty["longest_streak"] == 0
+    assert empty["longest_streak_team"] is None
+    assert empty["avg_streak_length"] is None
+    assert empty["five_plus_share_of_completed_pct"] is None
+    assert all(d["share_pct"] is None for d in empty["distribution"])
+    only_cut = pass_streaks([ev(0, 1, "intercepted"),
+                             ev(1, 2, "intercepted")])
+    assert only_cut["streak_count"] == 0
+    # The demo result carries the new stat end to end.
+    demo = demo_result()
+    assert demo["version"] == 28
+    assert "pass_streaks" in demo
+    assert demo["pass_streaks"]["completed"] >= 0

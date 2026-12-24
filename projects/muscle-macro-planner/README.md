@@ -47,8 +47,11 @@ uncertainty band, an illustrative plus or minus 10 percent on
 the maintenance estimate, with the calorie and carb range that
 would keep the same planned rate across the band and the rate
 today's calories would imply at either end. That band is not a
-confidence interval. General information only, not medical
-advice.
+confidence interval. It also previews maintaining the goal
+weight once the surplus or deficit stops: maintenance calories
+and protein, carbs, fat, fiber and water at the target weight
+with the same formulas, against today's plan. General
+information only, not medical advice.
 
 Defaults are set up for a 160 lb athlete aiming for 175 lb. Change the height
 to your real height before using the numbers.
@@ -62,9 +65,27 @@ weight trends, training performance, hunger and how your clothes fit.
 Make it yours: log weigh ins for a few weeks, then check whether the trend
 adjustment suggestion matches how training and hunger actually feel.
 
-Version: 1.14.0
+Version: 1.15.0
 
 Changelog:
+- 2026-12-23 (1.15.0): Added a goal weight macro preview. The
+  dynamic projection shows calories that keep the planned rate
+  at each milestone, but not what eating looks like once the
+  goal weight is reached and the surplus or deficit stops. This
+  previews maintenance at the target weight with the same
+  height, age, activity and macro formulas, plus fiber and
+  water at the new weight, with deltas against today's plan. On
+  the default plan, gaining 160 to 175 lb on 3349 calories,
+  maintaining 175 lb is estimated at 3294 maintenance calories
+  and 3291 preview calories with 158 g protein, 460 g carbs and
+  91 g fat, which is 58 calories under the gaining plan because
+  the surplus stops even though maintenance rose by 122. On a
+  cut the preview sits above the cutting calories instead. Same
+  inputs are assumed, which will not all hold, and body
+  composition at the goal weight is unknown, so it is a preview
+  to recheck on arrival. It shows in the results and the CSV
+  export. General information only, not medical advice.
+  Tests: 34 passed.
 - 2026-12-23 (1.14.0): Added a maintenance uncertainty band.
   Maintenance is estimated, not measured, so an illustrative
   plus or minus 10 percent band is put on it, with the calorie
@@ -194,3 +215,4 @@ Dec 23 update: per meal protein target check against about 0.4 g per kg per meal
 Dec 23 update: leucine estimate per meal at an assumed 8 percent of protein, with a 6.5 to 10 percent source range and a rough 2.5 g general reference point that is not a requirement. General information only, not medical advice.
 Dec 23 update: isocaloric macro swap options pricing every pairwise protein, carbs and fat trade at unchanged daily calories, with resulting grams, protein per kg and calorie split, and infeasible trades flagged. General information only, not medical advice.
 Dec 23 update: maintenance uncertainty band putting an illustrative plus or minus 10 percent on the maintenance estimate, with the calorie and carb range that keeps the planned rate and the implied rate at either end. Not a confidence interval. General information only, not medical advice.
+Dec 23 update: goal weight macro preview estimating maintenance calories and macros at the target weight once the surplus or deficit stops, against today's plan. General information only, not medical advice.

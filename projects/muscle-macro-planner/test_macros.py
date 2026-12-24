@@ -609,3 +609,54 @@ def test_maintenance_uncertainty_band_cut_and_maintenance():
     assert holding['implied_rate_at_high_maintenance_lb_week']==-0.64
     assert holding['maintenance_low_calories']<holding[
         'maintenance_calories']<holding['maintenance_high_calories']
+
+def test_goal_weight_preview_default_gain():
+    # Default plan gains 160 to 175 lb on 3349 calories. Maintaining
+    # 175 lb is estimated at 3294 maintenance calories, and the
+    # preview macros come to 3291 calories: 158 g protein, 460 g
+    # carbs, 91 g fat. That is 58 calories under the gaining plan,
+    # because the surplus stops even though maintenance rose.
+    result=plan({'sex':'male','age':16,'weight_lb':160,'target_lb':175,
+                 'height_in':70,'activity':'athlete',
+                 'gain_rate_lb_week':0.35,'meals':4})
+    gp=result['goal_weight_preview']
+    assert result['calories']==3349
+    assert gp['target_lb']==175.0 and gp['target_kg']==79.4
+    assert gp['maintenance_calories']==3294
+    assert gp['maintenance_delta_vs_current']==122
+    assert gp['calories']==3291
+    assert gp['calories_delta_vs_current_plan']==-58
+    assert (gp['protein_g'],gp['carbs_g'],gp['fat_g'])==(158,460,91)
+    assert gp['protein_g_per_kg']==1.99
+    assert gp['fiber_g']==46 and gp['water_ml']==2800
+    assert (gp['protein_delta_g'],gp['carbs_delta_g'],
+            gp['fat_delta_g'])==(0,-10,-2)
+    assert gp['reconciles'] is True
+    assert gp['calories']==gp['protein_g']*4+gp['carbs_g']*4+gp['fat_g']*9
+    assert 'not medical advice' in gp['note']
+
+def test_goal_weight_preview_cut_and_maintenance():
+    # Cutting 180 to 160 lb: maintaining the goal weight takes more
+    # calories than the cut itself, 2411 against 2308, even though
+    # maintenance at the lighter weight is lower.
+    cut=plan({'sex':'female','age':30,'weight_lb':180,'target_lb':160,
+              'height_in':66,'activity':'moderate','meals':3,
+              'training_days_per_week':3})
+    gp=cut['goal_weight_preview']
+    assert cut['calories']==2308
+    assert gp['maintenance_calories']==2413
+    assert gp['maintenance_delta_vs_current']==-150
+    assert gp['calories']==2411
+    assert gp['calories_delta_vs_current_plan']==103
+    assert (gp['protein_g'],gp['carbs_g'],gp['fat_g'])==(144,308,67)
+    assert gp['reconciles'] is True
+    # Target equals current weight, so the preview is the plan.
+    holding=plan({'sex':'male','age':20,'weight_lb':160,
+                  'target_lb':160,'height_in':70,'activity':'athlete'})
+    hp=holding['goal_weight_preview']
+    assert hp['calories']==holding['calories']==3139
+    assert hp['calories_delta_vs_current_plan']==0
+    assert hp['maintenance_delta_vs_current']==0
+    assert (hp['protein_delta_g'],hp['carbs_delta_g'],
+            hp['fat_delta_g'])==(0,0,0)
+    assert hp['reconciles'] is True

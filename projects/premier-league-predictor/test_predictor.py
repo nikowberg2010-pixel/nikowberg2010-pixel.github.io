@@ -85,7 +85,7 @@ def test_win_margin_markets():
 
 def test_draw_no_bet_and_scoreline_spread():
     from app import VERSION, goal_markets
-    assert VERSION == 16
+    assert VERSION == 17
     m = predict('Arsenal', 'Manchester United')['markets']
     # Draw no bet is conditional on no draw, so the sides add to 100
     # and the strong home side is favoured once draws are removed.
@@ -327,7 +327,7 @@ def test_total_goals_distribution():
 
 def test_result_type_breakdown():
     from app import result_type_breakdown, VERSION
-    assert VERSION == 16
+    assert VERSION == 17
     # Hand built matrix: 2-0 half, 1-1 a quarter, 0-1 a quarter.
     m = [[0.0] * 8 for _ in range(8)]
     m[2][0] = 0.5; m[1][1] = 0.25; m[0][1] = 0.25
@@ -371,7 +371,7 @@ def test_result_type_breakdown():
 
 def test_lead_path():
     from app import lead_path, VERSION
-    assert VERSION == 16
+    assert VERSION == 17
     # Certain 2-1: three goal orders, home home away, home away
     # home, away home home. Only the last has the home side
     # trailing, only the first is wire to wire, and the away side
@@ -420,7 +420,7 @@ def test_lead_path():
 
 def test_first_goal_conversion():
     from app import first_goal_conversion, VERSION
-    assert VERSION == 16
+    assert VERSION == 17
     # Certain 2-1: home scores first in 2 of the 3 goal orders and
     # always wins from there. Away scores first in 1 of 3 and still
     # loses, so the first scorer wins 66.7 percent of the time.
@@ -500,7 +500,7 @@ def test_first_goal_conversion():
 
 def test_two_goal_lead():
     from app import two_goal_lead, VERSION
-    assert VERSION == 16
+    assert VERSION == 17
     # Certain 2-2: six goal orders, and only HHAA ever puts the
     # home side two clear, only AAHH the away side, so each gets
     # two clear 16.7 percent of the time and from there always
@@ -575,7 +575,7 @@ def test_two_goal_lead():
 
 def test_late_swing():
     from app import late_swing, VERSION
-    assert VERSION == 16
+    assert VERSION == 17
     # No expected goals: level at 75 for certain, nothing changes,
     # and the hold conditionals are None, not invented.
     zero = late_swing(0, 0)
@@ -628,3 +628,66 @@ def test_late_swing():
         late_swing(-1, 1)
     with pytest.raises(ValueError):
         late_swing(float('nan'), 1)
+
+
+def test_equalizer_path():
+    from app import equalizer_path, VERSION
+    assert VERSION == 17
+    # Certain 1-1: whoever scores second equalizes, so exactly
+    # one equalizer for certain and it ends a draw.
+    m = [[0.0] * 8 for _ in range(8)]; m[1][1] = 1.0
+    g = equalizer_path(m)
+    assert g['any_equalizer_pct'] == 100.0
+    assert g['exactly_one_equalizer_pct'] == 100.0
+    assert g['two_or_more_equalizers_pct'] == 0.0
+    assert g['expected_equalizers'] == 1.0
+    assert g['if_equalizer_draw_pct'] == 100.0
+    # Certain 2-2: six orders, four of them level twice (the
+    # alternating orders), so two or more is 66.7 percent and
+    # the expected count is 1.67.
+    m = [[0.0] * 8 for _ in range(8)]; m[2][2] = 1.0
+    g = equalizer_path(m)
+    assert g['two_or_more_equalizers_pct'] == 66.7
+    assert g['exactly_one_equalizer_pct'] == 33.3
+    assert g['expected_equalizers'] == 1.67
+    # Certain 2-1: two of three orders pass through 1-1, so an
+    # equalizer 66.7 percent of the time, and it still ends a
+    # home win. Certain 1-0 and 0-0 can never have one, so the
+    # conditionals are None, not invented.
+    m = [[0.0] * 8 for _ in range(8)]; m[2][1] = 1.0
+    g = equalizer_path(m)
+    assert g['any_equalizer_pct'] == 66.7
+    assert g['expected_equalizers'] == 0.67
+    assert g['if_equalizer_home_win_pct'] == 100.0
+    for score in ((1, 0), (0, 0), (2, 0)):
+        one = [[0.0] * 8 for _ in range(8)]; one[score[0]][score[1]] = 1.0
+        go = equalizer_path(one)
+        assert go['any_equalizer_pct'] == 0.0
+        assert go['if_equalizer_draw_pct'] is None
+    # Real prediction: an equalizer is a minority path for the
+    # strong home side, exactly one plus two or more rebuilds
+    # the any share, and when one happens the home side still
+    # usually wins. The conditional split adds to 100.
+    r = predict('Arsenal', 'Manchester United')
+    g = r['equalizer_path']
+    assert g['any_equalizer_pct'] == 25.9
+    assert g['two_or_more_equalizers_pct'] == 3.7
+    assert round(g['exactly_one_equalizer_pct']
+                 + g['two_or_more_equalizers_pct'], 1) == 25.9
+    assert g['expected_equalizers'] == 0.3
+    cond = (g['if_equalizer_home_win_pct']
+            + g['if_equalizer_draw_pct']
+            + g['if_equalizer_away_win_pct'])
+    assert round(cond, 1) == 100.0
+    assert (g['if_equalizer_home_win_pct']
+            > g['if_equalizer_away_win_pct'])
+    assert 'Equalizer path' in g['label']
+    assert 'equally likely' in g['label']
+    # A weak home side sees more equalizers and they end in
+    # away wins far more often.
+    weak = predict('Crystal Palace', 'Arsenal')['equalizer_path']
+    assert weak['any_equalizer_pct'] > g['any_equalizer_pct']
+    assert (weak['if_equalizer_away_win_pct']
+            > weak['if_equalizer_home_win_pct'])
+    with pytest.raises(ValueError):
+        equalizer_path([])

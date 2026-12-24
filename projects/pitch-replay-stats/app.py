@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 27
+VERSION = 28
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1550,6 +1550,165 @@ def pass_completion_by_phase(events, clip_duration_s=None):
                       "attempts are flagged small sample.")
     return result
 
+def pass_streaks(events):
+    """Longest completed pass streak per team (v28).
+
+    Possession sequences (v14) chain passes only when the
+    receiver makes the next pass within 12 seconds, so a
+    sequence can end while the same team still has the ball,
+    through a dribble, a second touch by someone else, or a
+    slow restart. This asks the simpler team question: how
+    many completed passes did a team string together in a row
+    before the run broke. Timed known outcome passes are read
+    in start time order, and a streak is a maximal run of
+    consecutive completed passes by the same team. It needs
+    no receiver chain and has no time limit. An intercepted
+    pass by either team ends the run and starts none, a
+    completed pass by the other team ends it and starts a
+    new one, and an unknown outcome transfer ends it too, so
+    a streak is never stitched across an outcome that was
+    not seen. Unknown outcome and untimed passes are excluded
+    and counted separately, never guessed. Only detected
+    transfers can break a streak, so a shot, a foul, the ball
+    going out, or an undetected turnover in between does not
+    end one, and with no time limit a streak can span a
+    stoppage. It is consecutive detected completed passes,
+    not proof of one continuous possession. Each row reports
+    completed passes, streak count, longest streak with its
+    start and end times, average streak length, the share of
+    completed passes that came in streaks of five or more,
+    and the streak length distribution, overall and per team.
+    Rows with fewer than five streaks are flagged small
+    sample, because one long run in three streaks is not a
+    reliable share.
+    """
+    bucket_defs = [("one", "1 pass", 1, 1),
+                   ("two", "2 passes", 2, 2),
+                   ("three", "3 passes", 3, 3),
+                   ("four", "4 passes", 4, 4),
+                   ("five_plus", "5 or more passes", 5, None)]
+    timed = []
+    unknown_excluded = 0
+    untimed_excluded = 0
+    unknown_team_excluded = 0
+    for ev in events or []:
+        if ev.get("outcome") not in ("completed", "intercepted"):
+            if ev.get("outcome") == "unknown":
+                unknown_excluded += 1
+                timed.append(ev)
+            continue
+        t = ev.get("t_start")
+        if not isinstance(t, (int, float)) or not math.isfinite(t):
+            untimed_excluded += 1
+            continue
+        if ev.get("outcome") == "completed" and \
+                ev.get("from_team") not in (0, 1):
+            unknown_team_excluded += 1
+            timed.append(ev)
+            continue
+        timed.append(ev)
+    # Unknown outcome and unknown team transfers stay in the
+    # order only as breakers when timed. Untimed ones cannot
+    # be placed, so they are counted above and left out, and
+    # the note says a streak is over timed passes only.
+    ordered = sorted(
+        [ev for ev in timed
+         if isinstance(ev.get("t_start"), (int, float))
+         and math.isfinite(ev["t_start"])],
+        key=lambda ev: ev["t_start"])
+    streaks = []
+    current = None
+
+    def close():
+        nonlocal current
+        if current:
+            streaks.append(current)
+        current = None
+
+    for ev in ordered:
+        if ev.get("outcome") != "completed" or \
+                ev.get("from_team") not in (0, 1):
+            close()
+            continue
+        if current is None or current["team"] != ev["from_team"]:
+            close()
+            current = {"team": ev["from_team"], "passes": 0,
+                       "t_start": ev["t_start"],
+                       "t_end": ev.get("t_end")}
+        current["passes"] += 1
+        if isinstance(ev.get("t_end"), (int, float)) and \
+                math.isfinite(ev["t_end"]):
+            current["t_end"] = ev["t_end"]
+        else:
+            current["t_end"] = ev["t_start"]
+    close()
+
+    def pct(part, whole):
+        return round(100 * part / whole, 1) if whole else None
+
+    def finish(rows, team=None):
+        completed = sum(q["passes"] for q in rows)
+        longest = max(rows, key=lambda q: q["passes"], default=None)
+        five_plus = [q for q in rows if q["passes"] >= 5]
+        distribution = []
+        row = {}
+        if team is not None:
+            row["team"] = team
+        row.update({
+            "completed": completed,
+            "streak_count": len(rows),
+            "longest_streak": longest["passes"] if longest else 0,
+            "longest_streak_team": longest["team"] if longest else None,
+            "longest_streak_start_s": (
+                round(longest["t_start"], 1) if longest else None),
+            "longest_streak_end_s": (
+                round(longest["t_end"], 1) if longest else None),
+            "avg_streak_length": (
+                round(completed / len(rows), 2) if rows else None),
+            "five_plus_streaks": len(five_plus),
+            "five_plus_passes": sum(q["passes"] for q in five_plus),
+            "five_plus_share_of_completed_pct": pct(
+                sum(q["passes"] for q in five_plus), completed),
+            "small_sample": len(rows) < 5,
+        })
+        for name, label, lo, hi in bucket_defs:
+            count = sum(1 for q in rows
+                        if q["passes"] >= lo
+                        and (hi is None or q["passes"] <= hi))
+            distribution.append({
+                "bucket": name, "label": label,
+                "min_passes": lo, "max_passes": hi,
+                "streaks": count,
+                "share_pct": pct(count, len(rows)),
+                "small_sample": len(rows) < 5})
+            row[name + "_streaks"] = count
+            row[name + "_share_pct"] = pct(count, len(rows))
+        row["distribution"] = distribution
+        return row
+
+    result = finish(streaks)
+    result["unknown_excluded"] = unknown_excluded
+    result["untimed_excluded"] = untimed_excluded
+    result["unknown_team_excluded"] = unknown_team_excluded
+    result["teams"] = [finish([q for q in streaks
+                               if q["team"] == t], team=t)
+                       for t in (0, 1)]
+    result["note"] = ("A streak is consecutive timed detected "
+                      "completed passes by the same team, with no "
+                      "receiver chain and no time limit, unlike "
+                      "possession sequences. An interception by "
+                      "either team, a completed pass by the other "
+                      "team, or a timed unknown outcome transfer ends "
+                      "it. Unknown outcome, untimed, and unknown "
+                      "team passes are excluded and counted, not "
+                      "guessed. Only detected transfers break a "
+                      "streak, so a shot, foul, ball out, or "
+                      "undetected turnover does not, and a streak "
+                      "can span a stoppage. Rows under five "
+                      "streaks are flagged small sample.")
+    return result
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -2493,7 +2652,8 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pass_completion_by_phase":
                 pass_completion_by_phase(
                     passes["events"],
-                    clip_duration_s=(info or {}).get("duration"))}
+                    clip_duration_s=(info or {}).get("duration")),
+            "pass_streaks": pass_streaks(passes["events"])}
 
 
 def demo_result() -> dict:
@@ -2902,6 +3062,31 @@ def export():
                                  by_phase.get("unknown_excluded", ""),
                                  by_phase.get("untimed_excluded", ""),
                                  by_phase.get("phase_basis", "")])
+    streaks = result.get("pass_streaks") or {}
+    if streaks:
+        writer.writerow([]); writer.writerow(["pass_streaks", "team", "bucket", "min_passes", "max_passes", "streaks", "share_pct", "small_sample", "completed", "streak_count", "longest_streak", "longest_streak_team", "longest_streak_start_s", "longest_streak_end_s", "avg_streak_length", "five_plus_streaks", "five_plus_passes", "five_plus_share_of_completed_pct", "unknown_excluded", "untimed_excluded", "unknown_team_excluded"])
+        for q in [dict(streaks, team="overall")] + list(streaks.get("teams", [])):
+            for drow in q.get("distribution", []):
+                writer.writerow(["pass_streaks", q.get("team", ""),
+                                 drow.get("bucket", ""),
+                                 drow.get("min_passes", ""),
+                                 drow.get("max_passes", ""),
+                                 drow.get("streaks", ""),
+                                 drow.get("share_pct", ""),
+                                 drow.get("small_sample", ""),
+                                 q.get("completed", ""),
+                                 q.get("streak_count", ""),
+                                 q.get("longest_streak", ""),
+                                 q.get("longest_streak_team", ""),
+                                 q.get("longest_streak_start_s", ""),
+                                 q.get("longest_streak_end_s", ""),
+                                 q.get("avg_streak_length", ""),
+                                 q.get("five_plus_streaks", ""),
+                                 q.get("five_plus_passes", ""),
+                                 q.get("five_plus_share_of_completed_pct", ""),
+                                 streaks.get("unknown_excluded", ""),
+                                 streaks.get("untimed_excluded", ""),
+                                 streaks.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -3322,13 +3507,14 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
 function thirdLine(team){const q=result.pass_completion_by_third&&result.pass_completion_by_third.teams?result.pass_completion_by_third.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low x third',q.low_x_attempted,q.low_x_completion_pct),part('middle third',q.middle_attempted,q.middle_completion_pct),part('high x third',q.high_x_attempted,q.high_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting third: '+bits.join(', '):'';}
 function channelLine(team){const q=result.pass_completion_by_channel&&result.pass_completion_by_channel.teams?result.pass_completion_by_channel.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('low y wide',q.low_y_wide_attempted,q.low_y_wide_completion_pct),part('central',q.central_attempted,q.central_completion_pct),part('high y wide',q.high_y_wide_attempted,q.high_y_wide_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by starting channel: '+bits.join(', '):'';}
 function phaseLine(team){const q=result.pass_completion_by_phase&&result.pass_completion_by_phase.teams?result.pass_completion_by_phase.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('first third',q.first_attempted,q.first_completion_pct),part('middle third',q.middle_attempted,q.middle_completion_pct),part('final third',q.final_attempted,q.final_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by clip phase: '+bits.join(', '):'';}
+function streakLine(team){const q=result.pass_streaks&&result.pass_streaks.teams?result.pass_streaks.teams[team]:null;if(!q||!q.streak_count)return '';return '<br>Pass streaks: longest '+q.longest_streak+' completed in a row, average '+q.avg_streak_length+' over '+q.streak_count+' streaks, '+q.five_plus_share_of_completed_pct+'% of completed passes in streaks of 5 plus';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

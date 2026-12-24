@@ -56,7 +56,18 @@ throttle, and reports one motor climb rate, climb gradient
 over the ground, and takeoff roll from the same excess power
 climb and roll model. Estimate only: no dead propeller drag
 and no rudder drag for holding the yaw straight, so a real
-one motor climb will be a bit worse.</p>
+one motor climb will be a bit worse. Wind adjusted glide speed
+to fly scans the same drag polar for the engine-out speed that
+goes farthest over the ground in the current wind, faster than
+still air best glide into a headwind and slower with a tailwind,
+bounded below by 1.1 x stall and above by 2 x still air best
+glide speed, with ground ratio, range, time aloft and gain over
+flying still air best glide speed in the same wind. If the
+optimum sits at a bound it says so, and if even the cap speed
+cannot make positive ground speed against the headwind it
+reports no positive ground range instead of a fake number.
+Estimate only: fixed drag polar, no stopped propeller drag, no
+turns, wind component held all the way down.</p>
 <form id=f>
 <label>Bottles <input name=bottles type=number value=2 min=0 max=8></label>
 <label>Bottle kg <input name=bottle_kg type=number step=0.1 value=0.5></label>

@@ -928,6 +928,79 @@ function scoreVariabilityTrend(reps) {
     verdict: verdict, label: label };
 }
 
+// Depth variability trend across a set (v18). Depth trend (v7)
+// compares average depth early against late and range consistency
+// (v11) gives one range variation number for the whole set, but
+// neither says whether depth gets erratic late: a set can hold
+// nearly the same average depth angle while the last reps swing
+// between deep and shallow, and shallow reps are the ones a CFA
+// style test does not count. This compares the coefficient of
+// variation of depth angle (smaller is deeper) in the first half
+// with the second half, reports the average depth angle behind
+// each half, and names the shallowest rep. A second half
+// variation at least 10 percentage points higher reads as more
+// variable, at least 10 points lower as steadier. Needs at least
+// 6 reps with depth data so each half has 3, middle rep of an
+// odd set sits out both halves. The cutoffs are a plain heuristic
+// on the 2D video angles, not a CFA judge and not medical advice.
+function depthVariabilityTrend(reps) {
+  reps = reps || [];
+  var rows = reps.filter(function (r) {
+    return typeof r.depthAngle === "number" && r.depthAngle > 0; });
+  if (rows.length < 6)
+    return { reps: rows.length, firstHalfAvgDepthAngle: null,
+      secondHalfAvgDepthAngle: null, firstHalfCvPct: null,
+      secondHalfCvPct: null, cvChangePp: null,
+      shallowestRep: null, shallowestDepthAngle: null,
+      verdict: "too-few-reps",
+      label: "Too few reps with depth data to judge depth " +
+        "variability trend, need at least 6 reps" };
+  function stats(list) {
+    var mean = list.reduce(function (a, r) {
+      return a + r.depthAngle; }, 0) / list.length;
+    var sd = Math.sqrt(list.reduce(function (a, r) {
+      return a + (r.depthAngle - mean) * (r.depthAngle - mean);
+    }, 0) / list.length);
+    return { mean: Math.round(mean * 10) / 10,
+             cvPct: Math.round(sd / mean * 1000) / 10 };
+  }
+  var half = Math.floor(rows.length / 2);
+  var first = stats(rows.slice(0, half));
+  var second = stats(rows.slice(rows.length - half));
+  var changePp = Math.round((second.cvPct - first.cvPct) * 10) / 10;
+  var shallowest = rows[0];
+  rows.forEach(function (r) {
+    if (r.depthAngle > shallowest.depthAngle) shallowest = r; });
+  var shallowestRep = typeof shallowest.n === "number"
+    ? shallowest.n : reps.indexOf(shallowest) + 1;
+  var verdict = changePp >= 10 ? "more-variable"
+    : changePp <= -10 ? "steadier" : "holding";
+  var detail = "second half depth angles vary " + second.cvPct +
+    " percent around their average against " + first.cvPct +
+    " percent in the first half (" +
+    (changePp >= 0 ? "up " + changePp : "down " + Math.abs(changePp)) +
+    " percentage points), average depth angle " + first.mean +
+    " degrees in the first half and " + second.mean +
+    " in the second, rep " + shallowestRep +
+    " shallowest at " + shallowest.depthAngle + " degrees";
+  var label = verdict === "more-variable"
+    ? "Depth getting more variable as the set goes on, " +
+      detail + ", deep and shallow reps mixed together usually " +
+      "means the set is past repeatable, rest or end it"
+    : verdict === "steadier"
+      ? "Depth getting steadier as the set goes on, " +
+        detail + ", you settled into the same depth every rep"
+      : "Depth variability holding through the set, " + detail;
+  return { reps: rows.length,
+    firstHalfAvgDepthAngle: first.mean,
+    secondHalfAvgDepthAngle: second.mean,
+    firstHalfCvPct: first.cvPct,
+    secondHalfCvPct: second.cvPct, cvChangePp: changePp,
+    shallowestRep: shallowestRep,
+    shallowestDepthAngle: shallowest.depthAngle,
+    verdict: verdict, label: label };
+}
+
 // Set summary with fatigue trend. Compares the first half of the set
 // with the second half, so a late set form drop is visible instead of
 // being hidden inside one average. Needs at least 4 reps for a trend.
@@ -948,6 +1021,7 @@ function summarizeSet(reps, partials, exercise) {
     durationVariabilityTrend: durationVariabilityTrend([]),
     phaseBalanceTrend: phaseBalanceTrend([]),
     scoreVariabilityTrend: scoreVariabilityTrend([]),
+    depthVariabilityTrend: depthVariabilityTrend([]),
     nextSet: recommendNextSet({ reps: 0 }) };
   function avg(rows, key) {
     var vals = rows.map(function (r) { return r[key]; })
@@ -1014,6 +1088,7 @@ function summarizeSet(reps, partials, exercise) {
     durationVariabilityTrend: durationVariabilityTrend(reps),
     phaseBalanceTrend: phaseBalanceTrend(reps),
     scoreVariabilityTrend: scoreVariabilityTrend(reps),
+    depthVariabilityTrend: depthVariabilityTrend(reps),
     fatigue: fatigue };
   summary.nextSet = recommendNextSet(summary);
   return summary;
@@ -1192,10 +1267,11 @@ var api = { angle: angle, analyzePose: analyzePose, RepCounter: RepCounter,
             durationVariabilityTrend: durationVariabilityTrend,
             phaseBalanceTrend: phaseBalanceTrend,
             scoreVariabilityTrend: scoreVariabilityTrend,
+            depthVariabilityTrend: depthVariabilityTrend,
             syntheticPose: syntheticPose,
             depthProgress: depthProgress, createSmoother: createSmoother,
             cameraErrorMessage: cameraErrorMessage,
-            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 17 };
+            THRESH: THRESH, LANDMARKS: L, CONNECTIONS: CONNECTIONS, version: 18 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 global.FormAnalyzer = api;
 })(typeof window !== "undefined" ? window : globalThis);

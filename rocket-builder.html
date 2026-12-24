@@ -6,7 +6,13 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Rocket Builder Mini Game</title>
-<!-- Changelog 2026-12-23 (tower clearance): flight computer now
+<!-- Changelog 2026-12-23 (flight time estimate): flight computer now
+     estimates time to apogee plus descent time, integrating terminal
+     speed through thinning air instead of dividing apogee by the sea
+     level landing speed, because a canopy falls faster up high where
+     the air is thin and the naive division more than doubles the
+     descent time for high flights.
+     Changelog 2026-12-23 (tower clearance): flight computer now
      estimates time and speed to climb one body length off the pad,
      because a slow clearance leaves the rocket barely moving beside
      the tower where a gust can push it sideways before the fins bite.
@@ -417,6 +423,7 @@
           <div class="bigNum"><small>FIN LOADING</small><b id="stFinLoading">0 kg/m2</b></div>
           <div class="bigNum"><small>TOWER CLEARANCE</small><b id="stTowerClear">0 s</b></div>
           <div class="bigNum"><small>BALLISTIC FALL, NO CHUTE</small><b id="stBallisticFall">0 m/s</b></div>
+          <div class="bigNum"><small>EST. FLIGHT TIME</small><b id="stFlightTime">0 min</b></div>
           <div class="bigNum hero"><small>EST. APOGEE</small><b id="stApogee">0 m</b></div>
         </div>
         <ul class="warnings" id="warnings"></ul>
@@ -631,6 +638,20 @@ function ballisticFallVerdict(fallMs){
   if (fallMs <= 340) return "near sonic crash, the airframe comes back almost as fast as it went up";
   return "supersonic scale crash estimate, constant drag coefficient breaks down up here so treat it as an upper bound";
 }
+function descentTimeVerdict(descentSeconds, hasChute){
+  /* Descent time from apogee under canopy, or ballistic with no
+     canopy. The long bands are the recovery lesson: every extra
+     minute under canopy is a minute for wind to carry the rocket
+     away from the pad, which is the cost side of a soft landing.
+     Bands are for this game scale, where presets float down for
+     roughly 18 to 27 minutes. Null means no liftoff, which is not
+     a descent at all. */
+  if (descentSeconds === null) return "no liftoff, so there is no descent to time";
+  if (!hasChute) return "ballistic descent, back on the ground in well under a minute because nothing slows her down";
+  if (descentSeconds < 300) return "short float down, little time for wind to carry her away";
+  if (descentSeconds <= 1500) return "long float down, wind drift during descent decides where she lands";
+  return "very long float down, she will drift a long way from the pad unless the air is calm";
+}
 function derive(c){
   var nose=NOSES[c.nose], body=BODIES[c.body], mat=MATERIALS[c.material],
       eng=ENGINES[c.engine], fins=FINS[c.fins], ctl=CONTROLS[c.control];
@@ -837,6 +858,10 @@ function estimateFlight(c){
   var burnoutSpeed = d.fuelKg > 0 ? null : 0;
   var burnoutAlt = d.fuelKg > 0 ? null : 0;
   var burnoutTime = d.fuelKg > 0 ? null : 0;
+  /* Time to apogee, stamped whenever the estimate reaches a new
+     highest point. The loop stops just past apogee, so this is the
+     ascent half of the total flight time estimate. */
+  var apogeeTime = 0;
   while (t < 900){
     var mass = d.dry + fuel;
     var thrust = 0;
@@ -854,7 +879,7 @@ function estimateFlight(c){
     if (burnoutSpeed === null && fuel <= 0){
       burnoutSpeed = v; burnoutAlt = Math.max(0, y); burnoutTime = t;
     }
-    if (y > maxY) maxY = y;
+    if (y > maxY){ maxY = y; apogeeTime = t; }
     if (v > 0){ var q = 0.5 * rho * v * v; if (q > maxQ){ maxQ = q; maxQAlt = y; } }
     if (v > peakSpeed){ peakSpeed = v; peakSpeedAlt = y; }
     if (v > 0){
@@ -874,6 +899,24 @@ function estimateFlight(c){
      instead of a fake share of an orbit it never approached. */
   var orbitSpeed = maxY > 0 ? circularOrbitSpeed(maxY) : null;
   var orbitalShare = orbitSpeed ? peakSpeed / orbitSpeed : null;
+  /* Descent time estimate. Dividing apogee by the sea level landing
+     speed badly overstates it, because terminal speed grows as the
+     air thins: density falls off as exp(-y/8500) in this estimate,
+     so terminal speed at altitude y is the sea level value times
+     exp(y/17000). Integrating dy over that speed from the ground to
+     apogee gives (17000/v0) times (1 - exp(-apogee/17000)). It
+     assumes the canopy is open at apogee and at terminal speed the
+     whole way down, and it ignores horizontal drift, so treat it
+     as a planning estimate. With no parachute it uses the ballistic
+     fall speed instead, an upper bound speed, so that descent time
+     is a lower bound and tumbling would stretch it. No liftoff
+     reports nulls instead of a fake flight time. */
+  var descentTerminalMs = c.chute ? d.landingMs : d.ballisticFallMs;
+  var descentTime = (maxY > 0 && descentTerminalMs > 0) ?
+    17000 / descentTerminalMs * (1 - Math.exp(-maxY / 17000)) : null;
+  var ascentTime = maxY > 0 ? apogeeTime : null;
+  var totalFlightTime = (ascentTime === null || descentTime === null) ?
+    null : ascentTime + descentTime;
   return {apogee:maxY, maxQ:maxQ, maxQAlt:maxQAlt, gravityLoss:gravityLoss, dragLoss:dragLoss,
           peakSpeed:peakSpeed, peakSpeedAlt:peakSpeedAlt,
           orbitSpeedAtApogee:orbitSpeed, orbitalShare:orbitalShare,
@@ -903,6 +946,9 @@ function estimateFlight(c){
           ballisticFallVerdict:d.ballisticFallVerdict,
           burnoutSpeed:burnoutSpeed, burnoutAlt:burnoutAlt,
           burnoutTime:burnoutTime,
+          ascentTime:ascentTime, descentTime:descentTime,
+          totalFlightTime:totalFlightTime,
+          descentTimeVerdict:descentTimeVerdict(descentTime, c.chute),
           coastGain:burnoutAlt === null ? null : Math.max(0, maxY - burnoutAlt),
           propellantVerdict:d.propellantVerdict};
 }
@@ -1059,6 +1105,20 @@ function refreshStats(){
     " km/h), about " + d.ballisticFallMultiple.toFixed(1) +
     " times the parachute landing speed, " + d.ballisticFallVerdict +
     ". Nose first at sea level density with constant drag coefficient, so tumbling would slow her and this is an upper bound.";
+  document.getElementById("stFlightTime").textContent =
+    flightEst.totalFlightTime === null ? "no liftoff" :
+    flightEst.totalFlightTime < 90 ?
+      Math.round(flightEst.totalFlightTime) + " s" :
+      Math.round(flightEst.totalFlightTime / 60) + " min";
+  document.getElementById("nDrag").textContent += flightEst.totalFlightTime === null ?
+    " Flight time estimate: no liftoff, so there is no flight to time." :
+    " Flight time estimate is about " +
+    Math.round(flightEst.ascentTime) + " seconds up to apogee and about " +
+    (flightEst.descentTime < 90 ?
+      Math.round(flightEst.descentTime) + " seconds" :
+      (flightEst.descentTime / 60).toFixed(1) + " minutes") +
+    " coming down, " + flightEst.descentTimeVerdict +
+    ". Descent integrates terminal speed through thinning air, since a canopy falls faster up high, and assumes it opens at apogee.";
   document.getElementById("stBurnoutSpeed").textContent =
     flightEst.burnoutSpeed === null ? "no liftoff" :
     fmtNum(flightEst.burnoutSpeed) + " m/s";
@@ -1088,6 +1148,7 @@ function refreshStats(){
   if (d.finLoading !== null && d.finLoading > 900) w.push({cls:"", txt:"<b>Heavily loaded fins:</b> fin loading estimate near " + fmtNum(d.finLoading) + " kg/m2, little fin area for the liftoff mass, so the fins need fast air to straighten her and gusts at low speed can overpower them. Bigger fins or a lighter build bring the loading down."});
   if (d.towerClearTime !== null && d.towerClearTime > 2) w.push({cls:"", txt:"<b>Slow tower clearance:</b> about " + d.towerClearTime.toFixed(1) + " seconds to climb one body length, reaching only about " + fmtNum(d.towerClearSpeed) + " m/s. Until she clears the tower the fins have little air to bite, so a gust can push her sideways. A stronger engine, a lighter build, or less fuel clears her sooner."});
   if (d.payloadFraction > 0.12) w.push({cls:"", txt:"<b>Payload heavy:</b> the nose section is " + Math.round(d.payloadFraction * 100) + "% of liftoff mass. Real orbital payloads are only a few percent. A lighter nose or material, or more fuel in a bigger tank, brings the share down."});
+  if (cfg.chute && flightEst.descentTime !== null && flightEst.descentTime > 1500) w.push({cls:"", txt:"<b>Long descent:</b> about " + (flightEst.descentTime / 60).toFixed(1) + " minutes under canopy from apogee, so even a light wind carries her a long way from the pad. A lower apogee or a calmer day keeps the recovery walk short."});
   if (cfg.engine === "solid") w.push({cls:"", txt:"<b>Solid motor:</b> once lit it cannot throttle or shut off. Full send until burnout."});
   if (cfg.engine === "ion") w.push({cls:"bad", txt:"<b>Ion drive:</b> 5 kN will not lift this rocket off Earth. It belongs in deep space."});
   if (cfg.fuel <= 5) w.push({cls:"", txt:"<b>Nearly empty tank:</b> thrust to weight looks great with no fuel, but there is almost nothing to burn."});

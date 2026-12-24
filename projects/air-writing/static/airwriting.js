@@ -1339,6 +1339,70 @@
       verdict: verdict, label: label };
   }
 
+  // Letter pace variability across a word (v18). Writing pace
+  // (v7) reports one average letters per minute number and
+  // confidence trend (v17) says whether the recognizer gets less
+  // sure, but an average hides burst and pause writing: three
+  // letters scribbled fast, a long pause, then two more reads as
+  // a steady pace while the fast burst is where gaps close and
+  // letters merge. This measures the gaps in time between
+  // finished letters and reports the mean, median, fastest and
+  // slowest gap, the variation as a coefficient of variation,
+  // and how often the gap direction flips. A variation at or
+  // over 40 percent of the mean gap reads as pace uneven.
+  // Input is letter finish timestamps in milliseconds, the same
+  // list writingPace takes. Needs at least 5 letters so there
+  // are 4 gaps. A pause to think of the next letter trips it
+  // without anything being wrong. The cutoffs are a heuristic,
+  // not a measured accuracy score.
+  function letterPaceVariability(timestamps) {
+    var times = (Array.isArray(timestamps) ? timestamps : [])
+      .filter(function (t) {
+        return typeof t === "number" && isFinite(t); })
+      .sort(function (a, b) { return a - b; });
+    var gaps = [];
+    for (var i = 1; i < times.length; i++)
+      if (times[i] > times[i - 1]) gaps.push(times[i] - times[i - 1]);
+    if (gaps.length < 4)
+      return { letters: times.length, gaps: gaps.length,
+        meanGapMs: null, medianGapMs: null, fastestGapMs: null,
+        slowestGapMs: null, cvPct: null, alternations: null,
+        verdict: "too few letters",
+        label: "Write at least 5 letters before letter pace " +
+          "variability can be judged." };
+    var n = gaps.length;
+    var mean = gaps.reduce(function (a, g) { return a + g; }, 0) / n;
+    var sorted = gaps.slice().sort(function (a, b) { return a - b; });
+    var median = n % 2 ? sorted[(n - 1) / 2]
+      : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+    var sd = Math.sqrt(gaps.reduce(function (a, g) {
+      return a + (g - mean) * (g - mean); }, 0) / n);
+    var cvPct = Math.round(sd / mean * 1000) / 10;
+    var alternations = 0, lastSign = 0;
+    for (var j = 1; j < n; j++) {
+      var sign = gaps[j] > gaps[j - 1] ? 1
+        : gaps[j] < gaps[j - 1] ? -1 : 0;
+      if (sign && lastSign && sign !== lastSign) alternations++;
+      if (sign) lastSign = sign;
+    }
+    var verdict = cvPct >= 40 ? "pace uneven" : "pace even";
+    var label = verdict === "pace uneven"
+      ? "Your letter pace is uneven, gaps between letters vary " +
+        cvPct + " percent around a " + Math.round(mean) +
+        " ms average, from " + sorted[0] + " ms to " +
+        sorted[n - 1] + " ms. Fast bursts are where letters " +
+        "merge, so keep the same rhythm on every letter. " +
+        "Heuristic, not an accuracy score."
+      : "Letter pace looks even, gaps between letters average " +
+        Math.round(mean) + " ms and vary " + cvPct +
+        " percent around that.";
+    return { letters: times.length, gaps: n,
+      meanGapMs: Math.round(mean), medianGapMs: Math.round(median),
+      fastestGapMs: sorted[0], slowestGapMs: sorted[n - 1],
+      cvPct: cvPct, alternations: alternations,
+      verdict: verdict, label: label };
+  }
+
   // ---- Coordinate mapping ----
   // One coordinate system everywhere: screen coordinates, left to right as
   // the user sees them. MediaPipe landmark x is camera coordinates. In
@@ -1669,11 +1733,12 @@
     letterSpacingVariability: letterSpacingVariability,
     letterAspectVariability: letterAspectVariability,
     letterConfidenceTrend: letterConfidenceTrend,
+    letterPaceVariability: letterPaceVariability,
     templates: T,
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 17
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 18
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

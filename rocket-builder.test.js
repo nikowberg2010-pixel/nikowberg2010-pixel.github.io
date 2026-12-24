@@ -702,3 +702,79 @@ console.log("rocket-builder aerodynamic heating tests passed",
       heavyMs: Math.round(dHeavyFall.ballisticFallMs),
       chaosMs: Math.round(dChaosFall.ballisticFallMs) });
 }
+
+// Flight time estimate: ascent to apogee plus descent, with descent
+// integrating terminal speed through thinning air. Dividing apogee
+// by the sea level landing speed would more than double the descent
+// time for these presets, because a canopy falls faster up high.
+{
+  const api = eval(html.slice(start, end) +
+    "\n;({ descentTimeVerdict })");
+  for (const name of ["Balanced", "Speed demon", "Heavy lifter", "Solid chaos"]) {
+    const cfg = preset(name);
+    const d = derive(cfg);
+    const est = estimateFlight(cfg);
+    const v0 = cfg.chute ? d.landingMs : d.ballisticFallMs;
+    const expected = 17000 / v0 * (1 - Math.exp(-est.apogee / 17000));
+    assert(Math.abs(est.descentTime - expected) < 1e-9,
+      name + " descent time matches the thinning air integral");
+    assert(est.ascentTime > 0 && est.ascentTime < est.descentTime + 200,
+      name + " ascent time sane");
+    assert(Math.abs(est.totalFlightTime -
+      (est.ascentTime + est.descentTime)) < 1e-9,
+      name + " total is ascent plus descent");
+    // The naive division is always an overestimate, and a big one
+    // from these apogees.
+    assert(est.descentTime < est.apogee / v0,
+      name + " descent beats the naive sea level division");
+  }
+  // Balanced: about 109 seconds up, about 22.6 minutes down under
+  // canopy, about 24.4 minutes total. The naive division of its
+  // 32.3 km apogee by 10.6 m/s would claim about 50 minutes down.
+  const estBal = estimateFlight(preset("Balanced"));
+  assert(Math.abs(estBal.ascentTime - 109.4) < 2,
+    "balanced ascent near 109 s, got " + estBal.ascentTime);
+  assert(Math.abs(estBal.descentTime / 60 - 22.6) < 0.3,
+    "balanced descent near 22.6 min, got " + estBal.descentTime / 60);
+  assert(Math.abs(estBal.totalFlightTime / 60 - 24.4) < 0.3);
+  assert(estBal.descentTimeVerdict.startsWith("long float"));
+  // Speed demon floats longest, about 26.6 minutes down, and trips
+  // the very long band. Heavy lifter comes down sooner, about
+  // 18.0 minutes, because it lands faster from a lower apogee.
+  const estSpeed = estimateFlight(preset("Speed demon"));
+  assert(Math.abs(estSpeed.descentTime / 60 - 26.6) < 0.3);
+  assert(estSpeed.descentTimeVerdict.startsWith("very long float"));
+  const estHeavy = estimateFlight(preset("Heavy lifter"));
+  assert(Math.abs(estHeavy.descentTime / 60 - 18.0) < 0.3);
+  assert(estHeavy.descentTime < estBal.descentTime);
+  // Solid chaos has no parachute, so descent is ballistic: under a
+  // minute down from about 8.3 km, and the verdict says why.
+  const estChaos = estimateFlight(preset("Solid chaos"));
+  assert(estChaos.descentTime < 60,
+    "chaos ballistic descent under a minute, got " + estChaos.descentTime);
+  assert(estChaos.descentTimeVerdict.startsWith("ballistic descent"));
+  // More fuel means a higher apogee and a longer float down on the
+  // same canopy.
+  const lowCfg = preset("Balanced"); lowCfg.fuel = 30;
+  assert(estimateFlight(lowCfg).descentTime < estBal.descentTime,
+    "lower apogee floats down sooner");
+  // No liftoff reports nulls instead of a fake flight time.
+  const ionCfg = preset("Balanced"); ionCfg.engine = "ion";
+  const estIon = estimateFlight(ionCfg);
+  assert.strictEqual(estIon.ascentTime, null);
+  assert.strictEqual(estIon.descentTime, null);
+  assert.strictEqual(estIon.totalFlightTime, null);
+  assert(estIon.descentTimeVerdict.startsWith("no liftoff"));
+  assert(api.descentTimeVerdict(120, true).startsWith("short float"));
+  assert(api.descentTimeVerdict(900, true).startsWith("long float"));
+  assert(api.descentTimeVerdict(2000, true).startsWith("very long float"));
+  assert(api.descentTimeVerdict(30, false).startsWith("ballistic"));
+  assert(api.descentTimeVerdict(null, true).startsWith("no liftoff"));
+  console.log("rocket-builder flight time tests passed",
+    { balancedAscentS: Math.round(estBal.ascentTime),
+      balancedDescentMin: Number((estBal.descentTime / 60).toFixed(1)),
+      balancedTotalMin: Number((estBal.totalFlightTime / 60).toFixed(1)),
+      speedDescentMin: Number((estSpeed.descentTime / 60).toFixed(1)),
+      heavyDescentMin: Number((estHeavy.descentTime / 60).toFixed(1)),
+      chaosDescentS: Math.round(estChaos.descentTime) });
+}

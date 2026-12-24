@@ -56,6 +56,13 @@ Features:
   total across items in proportion to menu totals in exact
   cents, with the overall markup percent, markup per food
   dollar, and each sharer's all in share of each item.
+- Shared item split comparison: shared items are split evenly in
+  the main shares, and the app also prices splitting each shared
+  item in proportion to the sharers solo subtotals, as a rough
+  proxy for order size, with tax, tip, discount and card surcharge
+  reallocated on the new subtotals in exact cents to the same
+  grand total. A sharer with no solo item pays nothing for shared
+  items under that method, which is named plainly.
 - Exact cent rounding, so the split always adds up to the real total.
 - Settle up list, copyable group chat summary and CSV export.
 
@@ -71,9 +78,27 @@ Resume bullet after you use and change it: Built a Python check splitting app
 with itemized shared items, proportional tax and tip allocation, exact cent
 rounding and settle up payments.
 
-Version: 1.14.0
+Version: 1.15.0
 
 Changelog:
+- 2026-12-23 (1.15.0): Added a shared item split comparison.
+  Shared items are split evenly in the main shares, and this
+  prices the alternative of splitting each shared item in
+  proportion to the sharers solo subtotals, as a rough proxy for
+  order size, then reallocating tax, discount, tip and card
+  surcharge on the new subtotals. Every step uses largest
+  remainder in exact cents, so the alternative subtotals add up
+  to the food total and the alternative totals to the same grand
+  total. On the default check the 19.50 of shared fries and sodas
+  moves from 6.50 each to 6.78 for Niko, 7.39 for Alex and 5.33
+  for Sam, and totals move to 29.14, 31.78 and 22.94 against the
+  same 83.86 total, with Sam the biggest mover at 1.47 less. If
+  none of an item sharers ordered anything solo, that item falls
+  back to the even split, and a sharer with no solo item pays
+  nothing for shared items under this method, which the readout
+  names. Solo subtotal does not prove who ate more of a shared
+  plate. It shows in the results and the CSV export, and it never
+  changes what anyone owes. Tests: 33 passed.
 - 2026-12-23 (1.14.0): Added all in item costs. The grand total
   is spread across the items in proportion to each item total,
   the same way tax, tip, discount and card surcharge are
@@ -194,3 +219,4 @@ Dec 23 update: effective tip rate per person against the group rate, with deviat
 Dec 23 update: largest item burden naming the biggest item on the check, who carries it in exact cents, and how much of each sharer's own subtotal that one item is.
 Dec 23 update: rounding cent audit showing, per person in fractions of a cent, how item splits and the proportional tax, tip, discount and card surcharge allocations rounded against the exact fractional share, with nets adding up to zero.
 Dec 23 update: all in item costs spreading the grand total across items in exact cents, so the 9 dollar fries show as 11.27 after tax and tip at a 25.2 percent markup on the default check. It is an allocation in proportion to menu totals, not a per item charge from the restaurant.
+Dec 23 update: shared item split comparison pricing shared items in proportion to solo orders against the even split, in exact cents to the same grand total, with zero solo sharers named.
