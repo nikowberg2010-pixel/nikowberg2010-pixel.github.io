@@ -3361,3 +3361,166 @@ def test_track_passes_carry_elevation_profile_shape(monkeypatch):
     assert p['profile_shape_available'] is False
     assert p['profile_shape_fraction_above_90pct_peak'] is None
     assert 'truncated' in p['profile_shape_verdict']
+
+def test_pass_free_space_path_loss_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    # Hand checked synthetic case at the default 145.8 MHz.
+    # Wavelength is c over f, about 2.056 m. Loss is 20 log10
+    # of 4 pi range over wavelength: 420 km gives about
+    # 128.19 dB, each doubling of range adds 20 log10(2),
+    # about 6.02 dB, so 840 km is about 134.21 dB and
+    # 1680 km about 140.23 dB. Swing 12.04 dB, and the
+    # weakest to strongest power ratio is 10 to the 1.204,
+    # exactly 16, the squared range ratio (1680 over 420
+    # squared). Rise and set samples both sit 12.04 dB
+    # above the minimum, maximum tied on the two end
+    # samples, earliest reported.
+    r=app.pass_free_space_path_loss(
+        [at(0,16,1680),at(2,40,840),at(4,50,420),
+         at(6,44,840),at(8,16,1680)])
+    assert r['path_loss_available'] is True
+    assert r['path_loss_downlink_mhz']==145.8
+    assert r['path_loss_wavelength_m']==2.056
+    assert r['path_loss_minimum_db']==128.19
+    assert r['path_loss_minimum_range_km']==420.0
+    assert r['path_loss_minimum_time']==at(4,50,420)[0].isoformat()
+    assert r['path_loss_maximum_db']==140.23
+    assert r['path_loss_maximum_range_km']==1680.0
+    assert r['path_loss_maximum_time']==at(0,16,1680)[0].isoformat()
+    assert r['path_loss_swing_db']==12.04
+    assert r['path_loss_rise_sample_db']==140.23
+    assert r['path_loss_set_sample_db']==140.23
+    assert r['path_loss_rise_excess_db']==12.04
+    assert r['path_loss_set_excess_db']==12.04
+    assert r['path_loss_weakest_to_strongest_power_ratio']==16.0
+    assert r['path_loss_minimum_tie_count']==1
+    assert r['path_loss_maximum_tie_count']==2
+    assert r['path_loss_sample_count']==5
+    assert 'free space path loss at 145.8 MHz' in r['path_loss_verdict']
+    assert 'not a received signal strength' in r['path_loss_note']
+    assert 'understates' in r['path_loss_note']
+
+def test_pass_free_space_path_loss_frequency_and_asymmetric():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    samples=[at(0,16,1800),at(2,40,900),at(4,50,620),
+             at(6,44,580),at(8,16,1700)]
+    # Hand checked: at 145.8 MHz the closest sample, 580 km,
+    # is about 130.99 dB and the farthest, 1800 km at rise,
+    # about 140.83 dB, swing 9.84 dB, power ratio about
+    # 9.63, the squared range ratio (1800 over 580 squared).
+    # Set sample 1700 km is about 140.33 dB, 9.34 dB above
+    # the minimum, so the ends are not symmetric.
+    r=app.pass_free_space_path_loss(samples)
+    assert r['path_loss_minimum_db']==130.99
+    assert r['path_loss_minimum_range_km']==580.0
+    assert r['path_loss_maximum_db']==140.83
+    assert r['path_loss_maximum_range_km']==1800.0
+    assert r['path_loss_swing_db']==9.84
+    assert r['path_loss_weakest_to_strongest_power_ratio']==9.63
+    assert r['path_loss_rise_excess_db']==9.84
+    assert r['path_loss_set_sample_db']==140.33
+    assert r['path_loss_set_excess_db']==9.34
+    # Doubling the frequency halves the wavelength and adds
+    # 20 log10(2), about 6.02 dB, to every loss, while the
+    # swing and power ratio, set by range alone, do not move.
+    r2=app.pass_free_space_path_loss(samples,downlink_mhz=291.6)
+    assert r2['path_loss_wavelength_m']==1.028
+    assert r2['path_loss_minimum_db']==137.01
+    assert r2['path_loss_maximum_db']==146.85
+    assert r2['path_loss_swing_db']==r['path_loss_swing_db']
+    assert (r2['path_loss_weakest_to_strongest_power_ratio']
+            ==r['path_loss_weakest_to_strongest_power_ratio'])
+    # A single sample reports its one loss with a sampled
+    # swing of zero, flagged as saying nothing about the
+    # true swing, never dressed up as a flat pass.
+    r3=app.pass_free_space_path_loss([at(0,50,420)])
+    assert r3['path_loss_available'] is True
+    assert r3['path_loss_minimum_db']==128.19
+    assert r3['path_loss_maximum_db']==128.19
+    assert r3['path_loss_swing_db']==0.0
+    assert r3['path_loss_weakest_to_strongest_power_ratio']==1.0
+    assert 'single sample' in r3['path_loss_verdict']
+
+def test_pass_free_space_path_loss_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    samples=[at(0,20,1500),at(2,40,700),at(4,20,1500)]
+    # Truncated at either window edge: an unobserved part
+    # could hold a weaker or stronger point.
+    r=app.pass_free_space_path_loss(samples,complete=False)
+    assert r['path_loss_available'] is False
+    assert r['path_loss_swing_db'] is None
+    assert r['path_loss_minimum_db'] is None
+    assert 'truncated' in r['path_loss_verdict']
+    # Missing, unreadable, out of pass, nonpositive range,
+    # gapped, out of order and mixed timezone input all
+    # return unavailable, never raise.
+    naive=(datetime(2026,1,1,0,2),40,700)
+    cases=[[],None,'nope',
+           [at(0,math.nan,1500),at(2,40,700)],
+           [at(0,20,math.inf),at(2,40,700)],
+           [at(0,True,1500),at(2,40,700)],
+           [at(0,20,True),at(2,40,700)],
+           [at(0,10,1500),at(2,40,700)],
+           [at(0,95,1500),at(2,40,700)],
+           [at(0,20,0),at(2,40,700)],
+           [at(0,20,-5),at(2,40,700)],
+           [at(0,20,1500),at(6,40,700)],
+           [at(2,40,700),at(0,20,1500)],
+           [at(0,20,1500),at(0,40,700)],
+           [(t0,20),at(2,40,700)],
+           [('nope',20,1500),at(2,40,700)],
+           [at(0,20,1500),naive,at(4,20,1500)]]
+    for bad in cases:
+        r=app.pass_free_space_path_loss(bad)
+        assert r['path_loss_available'] is False
+        assert r['path_loss_minimum_db'] is None
+        assert r['path_loss_swing_db'] is None
+        assert r['path_loss_verdict'].startswith('unavailable, ')
+        assert 'not a received signal strength' in r['path_loss_note']
+    for bad_frequency in (math.nan,math.inf,True,'145.8',0,0.5,10001):
+        r=app.pass_free_space_path_loss(
+            samples,downlink_mhz=bad_frequency)
+        assert r['path_loss_available'] is False
+        assert r['path_loss_downlink_mhz'] is None
+
+def test_track_passes_carry_free_space_path_loss(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['path_loss_available'] is True
+    assert p['path_loss_downlink_mhz']==145.8
+    # Minimum loss sits at the sampled closest range, the
+    # swing is the maximum minus the minimum, the power
+    # ratio is at least 1, and the ends sit at or above
+    # the minimum.
+    assert p['path_loss_minimum_range_km']==p['sampled_closest_range_km']
+    assert p['path_loss_swing_db']>=0
+    assert p['path_loss_weakest_to_strongest_power_ratio']>=1.0
+    assert p['path_loss_rise_excess_db']>=0
+    assert p['path_loss_set_excess_db']>=0
+    assert 'free space path loss' in p['path_loss_verdict']
+    assert 'not a received signal strength' in p['path_loss_note']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so no path loss swing is claimed.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['path_loss_available'] is False
+    assert p['path_loss_swing_db'] is None
+    assert 'truncated' in p['path_loss_verdict']

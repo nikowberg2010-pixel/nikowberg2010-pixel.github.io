@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 49
+VERSION = 50
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -6408,6 +6408,332 @@ def player_motion_audit(frames, jump_speed_mps=11.0,
     }
 
 
+def coincident_track_audit(frames, close_m=0.5,
+                           near_identical_m=0.1):
+    """Audit distinct tracks stored almost on top of each
+    other in the same frame (v50).
+
+    Detection suppression, stitching, and merging are meant
+    to leave one stored track per player, yet nothing in
+    the result reported whether two different track ids
+    sit at nearly the same pitch position in the same
+    sampled frame. That pattern is the first sign of one
+    player detected twice and carried as two tracks, two
+    tracks merged onto the same person after an occlusion,
+    or a false detection pinned to a real player, and it
+    double counts that spot in detection counts, team
+    shape, occupancy, spacing, and space control. This
+    audit works over usable stored frames in stored order:
+    a usable frame is a dict whose players value is a list
+    or tuple and whose t value is a usable number, the
+    same frame rule as the player motion audit. A frame
+    that is not a dict, whose players value is missing or
+    not a list or tuple, or whose t value is unusable is
+    excluded and counted by cause, never read as an empty
+    pitch or a zero time. A player entry counts when it is
+    a dict with a usable track id (an integer that is not
+    a bool, or a non empty string) and a usable position
+    (at least two finite numbers). Entries failing that
+    rule are excluded and counted by cause, an entry with
+    an unknown team label still counts, and a duplicate
+    track id in one frame adds an entry but not an
+    appearance, so a track never pairs with itself, with
+    duplicate entries and frames carrying one reported
+    separately.
+
+    In each usable frame with at least two appearances,
+    every unordered pair of distinct tracks gets its
+    straight line distance. A pair instance is close when
+    that distance is at most 0.5 metres, exactly 0.5
+    counts as close, and near identical when it is at
+    most 0.1 metres, exactly 0.1 counts. It reports the
+    median, mean, and smallest of the closest pair
+    distance in each pair frame, close and near identical
+    pair instances and their frame shares, how many
+    distinct unordered track pairs were ever close, the
+    most close frames carried by one pair and that pair
+    share of all close instances, how many tracks were
+    ever in a close pair, and close instances split into
+    same team, cross team, and unknown team. The split
+    and the persistence are the diagnostic: one pair close
+    in most frames points at a duplicated or merged track,
+    while brief close pairs scattered across many pairings
+    look like ordinary contests for the ball.
+
+    Limits, stated plainly. A close pair does not prove a
+    duplicate detection. Two real players shoulder to
+    shoulder in a duel, a wall, a corner crowd, or a
+    goalkeeper and a defender on the line can have mapped
+    centres within half a metre, and the stored point is
+    a detection centre mapped through the homography, not
+    a surveyed foot position, so mapping noise alone can
+    pull two nearby players together. The reverse does
+    not hold either: no close pair does not prove every
+    track is a different player, because a duplicated
+    track can sit a metre or two away and still double
+    count, and smoothing can pull two tracks apart.
+    Stored frames are after stitching, merging, cleaning,
+    and smoothing, so this audits the positions the stats
+    used, not raw detections, and a pair the cleaning
+    already removed leaves no trace here. The audit
+    deletes and repairs nothing: every other stat still
+    uses the stored positions exactly as stored,
+    including close pairs, so a persistent close pair
+    means counts and shape numbers deserve a look, not
+    automatic distrust of the whole clip. With no pair
+    frame the closest distance and close share stats are
+    unavailable, not zero, and with pair frames but no
+    close pair the close shares are real zeros while the
+    most frequent pair share stays unavailable because
+    there is no close instance to take a share of. Fewer
+    than 30 pair frames is flagged small sample, and
+    consecutive frames are not independent observations.
+    Bad input never raises: anything that is not a list
+    or tuple of frames is treated as no frames, and
+    unusable threshold values fall back to their
+    defaults. Synthetic tests only so far; no real
+    footage result is claimed for v50.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(close_m) and close_m > 0):
+        close_m = 0.5
+    close_m = float(close_m)
+    if not (usable_number(near_identical_m)
+            and 0 <= near_identical_m <= close_m):
+        near_identical_m = min(0.1, close_m)
+    near_identical_m = float(near_identical_m)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    distinct_tracks = set()
+    appearances = 0
+    pair_frames = 0
+    pair_instances = 0
+    closest_distances = []
+    close_pair_instances = 0
+    frames_with_close_pair = 0
+    near_identical_pair_instances = 0
+    frames_with_near_identical_pair = 0
+    close_frames_by_pair = {}
+    tracks_ever_close = set()
+    close_same_team = 0
+    close_cross_team = 0
+    close_unknown_team = 0
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            continue
+        usable_frames += 1
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        frame_appearances = []
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            distinct_tracks.add(track_id)
+            appearances += 1
+            frame_appearances.append(
+                (track_id, entry.get("team"),
+                 float(entry["pos"][0]),
+                 float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        if len(frame_appearances) < 2:
+            continue
+        pair_frames += 1
+        frame_closest = None
+        frame_has_close = False
+        frame_has_near_identical = False
+        for i in range(len(frame_appearances)):
+            id_a, team_a, x_a, y_a = frame_appearances[i]
+            for j in range(i + 1, len(frame_appearances)):
+                id_b, team_b, x_b, y_b = frame_appearances[j]
+                pair_instances += 1
+                distance = math.hypot(x_b - x_a, y_b - y_a)
+                if (frame_closest is None
+                        or distance < frame_closest):
+                    frame_closest = distance
+                if distance > close_m + 1e-9:
+                    continue
+                close_pair_instances += 1
+                frame_has_close = True
+                if distance <= near_identical_m + 1e-9:
+                    near_identical_pair_instances += 1
+                    frame_has_near_identical = True
+                pair_key = frozenset((id_a, id_b))
+                close_frames_by_pair[pair_key] = (
+                    close_frames_by_pair.get(pair_key, 0) + 1)
+                tracks_ever_close.add(id_a)
+                tracks_ever_close.add(id_b)
+                if team_a in (0, 1) and team_b in (0, 1):
+                    if team_a == team_b:
+                        close_same_team += 1
+                    else:
+                        close_cross_team += 1
+                else:
+                    close_unknown_team += 1
+        closest_distances.append(frame_closest)
+        if frame_has_close:
+            frames_with_close_pair += 1
+        if frame_has_near_identical:
+            frames_with_near_identical_pair += 1
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    max_close_frames_per_pair = (
+        max(close_frames_by_pair.values())
+        if close_frames_by_pair
+        else (0 if pair_frames else None))
+    return {
+        "close_m": close_m,
+        "near_identical_m": near_identical_m,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "distinct_tracks": len(distinct_tracks),
+        "appearances": appearances,
+        "pair_frames": pair_frames,
+        "frames_without_pair": usable_frames - pair_frames,
+        "pair_instances": pair_instances,
+        "median_closest_pair_distance_m":
+            rounded(median(closest_distances), 2),
+        "mean_closest_pair_distance_m": (
+            rounded(sum(closest_distances) / pair_frames, 2)
+            if pair_frames else None),
+        "min_closest_pair_distance_m": (
+            rounded(min(closest_distances), 2)
+            if pair_frames else None),
+        "close_pair_instances": close_pair_instances,
+        "close_share_of_pair_instances_pct": share_pct(
+            close_pair_instances, pair_instances),
+        "frames_with_close_pair": frames_with_close_pair,
+        "frames_with_close_pair_share_pct": share_pct(
+            frames_with_close_pair, pair_frames),
+        "near_identical_pair_instances":
+            near_identical_pair_instances,
+        "frames_with_near_identical_pair":
+            frames_with_near_identical_pair,
+        "frames_with_near_identical_share_pct": share_pct(
+            frames_with_near_identical_pair, pair_frames),
+        "distinct_close_pairs": len(close_frames_by_pair),
+        "max_close_frames_per_pair":
+            max_close_frames_per_pair,
+        "most_frequent_close_pair_share_pct": share_pct(
+            max_close_frames_per_pair
+            if close_frames_by_pair else 0,
+            close_pair_instances),
+        "tracks_ever_close": len(tracks_ever_close),
+        "tracks_ever_close_share_pct": share_pct(
+            len(tracks_ever_close), len(distinct_tracks)),
+        "close_same_team_instances": close_same_team,
+        "close_cross_team_instances": close_cross_team,
+        "close_unknown_team_instances": close_unknown_team,
+        "small_sample": pair_frames < 30,
+        "note": ("Coincident track audit over usable stored "
+                 "frames in stored order: every unordered "
+                 "pair of distinct tracks in a frame, close "
+                 "at most 0.5 metres apart with exactly 0.5 "
+                 "counted as close, near identical at most "
+                 "0.1 metres. A close pair does not prove a "
+                 "duplicate detection: two real players "
+                 "shoulder to shoulder in a duel, a wall, "
+                 "or a corner crowd can have mapped centres "
+                 "within half a metre, and mapping noise "
+                 "can pull nearby players together. One "
+                 "pair close in most frames points at a "
+                 "duplicated or merged track, brief close "
+                 "pairs across many pairings look like "
+                 "ordinary contests, and no close pair does "
+                 "not prove every track is a different "
+                 "player. Stored frames are after "
+                 "stitching, merging, cleaning, and "
+                 "smoothing, so this audits the positions "
+                 "the stats used, not raw detections. The "
+                 "audit deletes and repairs nothing: other "
+                 "stats still use stored positions as "
+                 "stored, including close pairs. Under 30 "
+                 "pair frames is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -7388,7 +7714,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "pitch_bounds_audit":
                 pitch_bounds_audit(frames_out),
             "player_motion_audit":
-                player_motion_audit(frames_out)}
+                player_motion_audit(frames_out),
+            "coincident_track_audit":
+                coincident_track_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -8450,6 +8778,47 @@ def export():
                          motion_audit.get("tracks_with_flagged_share_pct", ""),
                          motion_audit.get("max_flagged_pairs_per_track", ""),
                          motion_audit.get("small_sample", "")])
+    coincident_audit = result.get("coincident_track_audit") or {}
+    if coincident_audit:
+        writer.writerow([]); writer.writerow(["coincident_track_audit", "close_m", "near_identical_m", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "distinct_tracks", "appearances", "pair_frames", "frames_without_pair", "pair_instances", "median_closest_pair_distance_m", "mean_closest_pair_distance_m", "min_closest_pair_distance_m", "close_pair_instances", "close_share_of_pair_instances_pct", "frames_with_close_pair", "frames_with_close_pair_share_pct", "near_identical_pair_instances", "frames_with_near_identical_pair", "frames_with_near_identical_share_pct", "distinct_close_pairs", "max_close_frames_per_pair", "most_frequent_close_pair_share_pct", "tracks_ever_close", "tracks_ever_close_share_pct", "close_same_team_instances", "close_cross_team_instances", "close_unknown_team_instances", "small_sample"])
+        writer.writerow(["coincident_track_audit",
+                         coincident_audit.get("close_m", ""),
+                         coincident_audit.get("near_identical_m", ""),
+                         coincident_audit.get("frames_total", ""),
+                         coincident_audit.get("usable_frames", ""),
+                         coincident_audit.get("unusable_frames_excluded", ""),
+                         coincident_audit.get("frames_bad_players", ""),
+                         coincident_audit.get("frames_bad_time", ""),
+                         coincident_audit.get("player_entries", ""),
+                         coincident_audit.get("invalid_track_entries", ""),
+                         coincident_audit.get("invalid_position_entries", ""),
+                         coincident_audit.get("unknown_team_entries", ""),
+                         coincident_audit.get("duplicate_track_entries", ""),
+                         coincident_audit.get("frames_with_duplicate_track", ""),
+                         coincident_audit.get("distinct_tracks", ""),
+                         coincident_audit.get("appearances", ""),
+                         coincident_audit.get("pair_frames", ""),
+                         coincident_audit.get("frames_without_pair", ""),
+                         coincident_audit.get("pair_instances", ""),
+                         coincident_audit.get("median_closest_pair_distance_m", ""),
+                         coincident_audit.get("mean_closest_pair_distance_m", ""),
+                         coincident_audit.get("min_closest_pair_distance_m", ""),
+                         coincident_audit.get("close_pair_instances", ""),
+                         coincident_audit.get("close_share_of_pair_instances_pct", ""),
+                         coincident_audit.get("frames_with_close_pair", ""),
+                         coincident_audit.get("frames_with_close_pair_share_pct", ""),
+                         coincident_audit.get("near_identical_pair_instances", ""),
+                         coincident_audit.get("frames_with_near_identical_pair", ""),
+                         coincident_audit.get("frames_with_near_identical_share_pct", ""),
+                         coincident_audit.get("distinct_close_pairs", ""),
+                         coincident_audit.get("max_close_frames_per_pair", ""),
+                         coincident_audit.get("most_frequent_close_pair_share_pct", ""),
+                         coincident_audit.get("tracks_ever_close", ""),
+                         coincident_audit.get("tracks_ever_close_share_pct", ""),
+                         coincident_audit.get("close_same_team_instances", ""),
+                         coincident_audit.get("close_cross_team_instances", ""),
+                         coincident_audit.get("close_unknown_team_instances", ""),
+                         coincident_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -8870,7 +9239,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -8898,6 +9267,7 @@ function samplingAuditLine(team){if(team!==0)return '';const q=result.frame_samp
 function detectionCountLine(team){if(team!==0)return '';const q=result.detection_count_stability_audit;if(!q||!q.usable_frames||q.median_count===null||q.median_count===undefined)return '';const run=q.longest_low_run_frames?(', longest low count run '+q.longest_low_run_frames+' frames'+(q.longest_low_run_s===null?'':' spanning '+q.longest_low_run_s+' s from first to last low frame')):(', no low count run');const change=q.steps_total?(', count unchanged in '+q.unchanged_share_pct+'% of neighbouring steps, mean absolute change '+q.mean_abs_change+' players, largest jump '+q.max_abs_change):(', no neighbouring usable frame pair for a count change');const high=q.frames_high_count===null?'':', '+q.frames_high_count+' high count frames at least one and a half times the median';return '<br>Detection count stability audit (both teams): median '+q.median_count+' detected players per usable frame (mean '+q.mean_count+', range '+q.min_count+' to '+q.max_count+') over '+q.usable_frames+' usable frames, '+q.frames_at_median_share_pct+'% of frames exactly at the median count, '+q.frames_low_count+' low count frames at most half the median including '+q.frames_zero_detections+' with zero detections'+high+run+change+' (a stable count does not prove identities, positions, or calibration are right and the median is this clip median, not a full team target, occlusion, players out of frame, substitutions, a sending off, and camera pan or zoom legitimately change the visible count, a low count can be correct at clip edges or in a close up, stored frames are after stitching and cleaning so this audits the counts the stats used not raw detections, and other stats still use stored frames as stored)';}
 function pitchBoundsLine(team){if(team!==0)return '';const q=result.pitch_bounds_audit;if(!q||!q.usable_frames||!q.player_entries)return '';const over=q.player_entries_outside?(', median overshoot '+q.player_overshoot_median_m+' m, largest '+q.player_overshoot_max_m+' m, '+q.player_far_outside_entries+' far outside entries more than '+q.far_outside_m+' m past a line, sides low x '+q.player_outside_low_x+', high x '+q.player_outside_high_x+', low y '+q.player_outside_low_y+', high y '+q.player_outside_high_y):(', no player overshoot observed');const ball=q.ball_samples?(', ball outside in '+q.ball_outside+' of '+q.ball_samples+' ball samples ('+q.ball_outside_share_pct+'%)'+(q.ball_outside?', largest ball overshoot '+q.ball_overshoot_max_m+' m':'')):(', no usable ball sample');return '<br>Pitch bounds audit (both teams): '+q.player_entries_outside+' of '+q.player_entries+' stored player entries outside the '+q.pitch_w_m+' by '+q.pitch_h_m+' m pitch ('+q.player_outside_share_pct+'%), in '+q.frames_with_outside_player+' of '+q.usable_frames+' usable frames, '+q.distinct_tracks_ever_outside+' of '+q.distinct_tracks+' distinct tracks ever outside, observed player x '+q.player_min_x_m+' to '+q.player_max_x_m+' m and y '+q.player_min_y_m+' to '+q.player_max_y_m+' m'+over+ball+' (an outside position does not prove calibration or detection failed, players step off for a throw in or a corner and the ball is out of play for throw ins, goal kicks, and corners, so a small outside share near a line can be exactly right, many entries far outside or one side carrying almost all of the overshoot points at extrapolation beyond the landmarks, every position inside does not prove calibration is right, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including outside ones)';}
 function playerMotionLine(team){if(team!==0)return '';const q=result.player_motion_audit;if(!q||!q.usable_frames||!q.speed_pairs)return '';const flagged=q.flagged_jump_pairs?(', '+q.flagged_jump_pairs+' flagged steps carrying '+q.flagged_distance_m+' m of step distance ('+q.flagged_distance_share_pct+'% of all step distance) on '+q.tracks_with_flagged_pair+' of '+q.tracks_with_speed_pairs+' tracks, most on one track '+q.max_flagged_pairs_per_track):(', no flagged step observed');const excluded=(q.pairs_excluded_long_gap+q.pairs_excluded_nonpositive_dt)?(', '+q.pairs_excluded_long_gap+' pairs over a longer gap and '+q.pairs_excluded_nonpositive_dt+' pairs with a nonpositive time step given no speed'):'';return '<br>Player motion audit (both teams): median implied speed '+q.median_implied_speed_mps+' m/s, mean '+q.mean_implied_speed_mps+' m/s, largest '+q.max_implied_speed_mps+' m/s over '+q.speed_pairs+' same track sample pairs no more than '+q.max_pair_gap_s+' s apart, '+q.flagged_jump_share_pct+'% flagged strictly above '+q.jump_speed_mps+' m/s, the gate distance and top speed apply'+flagged+excluded+' (a flagged step does not prove a wrong detection or an id swap, a genuine sprint can approach the gate and a small time step turns mapping noise into a large implied speed, many flagged steps on one track points at that track swapping identity while flagged steps on many tracks points at camera or calibration movement, no flagged step does not prove positions or identities are right because smoothing shrinks jumps, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including flagged ones)';}
+function coincidentTrackLine(team){if(team!==0)return '';const q=result.coincident_track_audit;if(!q||!q.pair_frames||q.median_closest_pair_distance_m===null)return '';const close=q.close_pair_instances?(', '+q.close_pair_instances+' close pair instances at most '+q.close_m+' m apart in '+q.frames_with_close_pair+' of '+q.pair_frames+' pair frames ('+q.frames_with_close_pair_share_pct+'%), '+q.near_identical_pair_instances+' near identical at most '+q.near_identical_m+' m, '+q.distinct_close_pairs+' distinct close pairs with the most persistent pair close in '+q.max_close_frames_per_pair+' frames ('+q.most_frequent_close_pair_share_pct+'% of close instances), '+q.tracks_ever_close+' of '+q.distinct_tracks+' tracks ever close, same team '+q.close_same_team_instances+', cross team '+q.close_cross_team_instances+', unknown team '+q.close_unknown_team_instances):(', no close pair observed');return '<br>Coincident track audit (both teams): median closest pair distance '+q.median_closest_pair_distance_m+' m, mean '+q.mean_closest_pair_distance_m+' m, smallest '+q.min_closest_pair_distance_m+' m over '+q.pair_frames+' frames with at least two stored tracks'+close+' (a close pair does not prove a duplicate detection, two real players shoulder to shoulder in a duel, a wall, or a corner crowd can have mapped centres within half a metre and mapping noise can pull nearby players together, one pair close in most frames points at a duplicated or merged track while brief close pairs across many pairings look like ordinary contests, no close pair does not prove every track is a different player, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including close pairs)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
