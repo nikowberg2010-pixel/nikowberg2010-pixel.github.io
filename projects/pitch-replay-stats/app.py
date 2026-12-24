@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 51
+VERSION = 52
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -7108,6 +7108,426 @@ def frozen_position_audit(frames, frozen_step_m=0.01,
     }
 
 
+def direction_reversal_audit(frames, reversal_angle_deg=150.0,
+                             min_step_m=0.5,
+                             max_pair_gap_s=1.0):
+    """Audit stored tracks that sharply reverse direction (v52).
+
+    The player motion audit (v49) flags steps that are too
+    fast and the frozen position audit (v51) flags steps
+    that barely move, but nothing reported the heading
+    between one step and the next. A track that runs one
+    way and then, one sample later, runs almost exactly
+    back the way it came is a classic sign of an identity
+    swap at a crossing, a detection bouncing between two
+    nearby players, or mapping jitter, and every distance
+    and speed stat then credits that zigzag as real
+    running. This audit works over usable stored frames
+    in stored order: a usable frame is a dict whose
+    players value is a list or tuple and whose t value is
+    a usable number, the same frame rule as the frozen
+    position audit. A frame that is not a dict, whose
+    players value is missing or not a list or tuple, or
+    whose t value is unusable is excluded and counted by
+    cause, never read as an empty pitch or a zero time.
+    A player entry counts when it is a dict with a usable
+    track id (an integer that is not a bool, or a non
+    empty string) and a usable position (at least two
+    finite numbers). Entries failing that rule are
+    excluded and counted by cause, an entry with an
+    unknown team label still counts, and a duplicate
+    track id in one frame adds an entry but not an
+    appearance, with duplicate entries and frames
+    carrying one reported separately.
+
+    For each track, consecutive appearances in stored
+    order form a step pair when the time step is positive
+    and at most 1 second, exactly 1 second counts. Pairs
+    over a longer gap or with a nonpositive time step are
+    counted and given no step. Two consecutive step pairs
+    of one track form a turn candidate. A turn is
+    eligible only when both steps are valid pairs and
+    both step lengths are at least 0.5 metres, exactly
+    0.5 counts, because the heading of a shorter step is
+    mostly mapping noise. Turn candidates with a valid
+    pair on both sides but a short step, and candidates
+    touching an excluded pair, are counted separately
+    and given no angle. The heading change of an
+    eligible turn is the angle between the two step
+    vectors, from 0 degrees for running straight on to
+    180 degrees for running exactly back, and a turn is
+    a reversal when that angle is strictly above 150
+    degrees, exactly 150 does not count. A reversal run
+    is a maximal run of consecutive reversal turns for
+    one track, its duration is the last appearance time
+    of the run minus the first, and a run is a zigzag
+    run when it holds at least 3 reversal turns. It
+    reports eligible turns and the excluded turn
+    candidates by cause, reversal turns and their share
+    of eligible turns, median, mean, and largest heading
+    change over eligible turns, run count with median,
+    mean, and longest run duration, the most turns in
+    one run, zigzag runs and their share of runs, tracks
+    with a reversal or a zigzag run, and the most
+    reversals on one track. The run length is the
+    diagnostic: one reversal can be a real cut back,
+    while one track reversing sample after sample is
+    the spot to check in the replay.
+
+    Limits, stated plainly. A reversal does not prove
+    an identity swap. A real sharp turn, a cut back
+    inside a defender, a player checking back to the
+    ball, or a goalkeeper resetting can honestly reverse
+    heading between samples, and at a slow sample rate a
+    curved run can look like a reversal because the
+    stored points only show where the player was at each
+    sample, not the path between them. The 0.5 metre
+    step floor cuts both ways: it keeps centimetre
+    jitter out, but a swap between two close players can
+    hide in short steps and leave no eligible turn. The
+    reverse does not hold either: no reversal does not
+    prove identities are right, because a swap onto a
+    player running the same way changes no heading.
+    Stored frames are after stitching, cleaning, and
+    smoothing, so this audits the positions the stats
+    used, not raw detections, and a zigzag the cleaning
+    already removed leaves no trace here. The audit
+    deletes and repairs nothing: every other stat still
+    uses the stored positions exactly as stored,
+    including reversing ones, so a long zigzag run means
+    distance and speed numbers for that track deserve a
+    look, not automatic distrust of the whole clip. With
+    no eligible turn the reversal share and heading
+    change stats are unavailable, not zero, and with
+    eligible turns but no reversal run the run duration
+    stats and zigzag share stay unavailable rather than
+    zero. Fewer than 30 eligible turns is flagged small
+    sample, and consecutive turns share a step, so they
+    are not independent observations. Bad input never
+    raises: anything that is not a list or tuple of
+    frames is treated as no frames, and unusable
+    threshold, step floor, or gap values fall back to
+    their defaults. Synthetic tests only so far; no real
+    footage result is claimed for v52.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(reversal_angle_deg)
+            and 0 <= reversal_angle_deg < 180):
+        reversal_angle_deg = 150.0
+    reversal_angle_deg = float(reversal_angle_deg)
+    if not (usable_number(min_step_m) and min_step_m > 0):
+        min_step_m = 0.5
+    min_step_m = float(min_step_m)
+    if not (usable_number(max_pair_gap_s)
+            and max_pair_gap_s > 0):
+        max_pair_gap_s = 1.0
+    max_pair_gap_s = float(max_pair_gap_s)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances_by_track = {}
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            continue
+        usable_frames += 1
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances_by_track.setdefault(
+                track_id, []).append(
+                    (float(frame["t"]),
+                     float(entry["pos"][0]),
+                     float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+
+    appearance_pairs = 0
+    step_pairs = 0
+    pairs_excluded_long_gap = 0
+    pairs_excluded_nonpositive_dt = 0
+    turn_candidates = 0
+    eligible_turns = 0
+    turns_excluded_short_step = 0
+    turns_excluded_invalid_step = 0
+    reversal_turns = 0
+    heading_changes = []
+    run_durations = []
+    run_turns = []
+    tracks_with_step_pairs = 0
+    tracks_with_eligible_turns = 0
+    tracks_with_reversal = 0
+    tracks_with_zigzag_run = 0
+    max_reversals_per_track = None
+    for appearances in appearances_by_track.values():
+        # One step record per consecutive appearance pair:
+        # (valid, dx, dy, length). Invalid pairs keep a
+        # placeholder so turn candidates touching them
+        # are counted, not silently skipped.
+        steps = []
+        for (t0, x0, y0), (t1, x1, y1) in zip(
+                appearances, appearances[1:]):
+            appearance_pairs += 1
+            dt = t1 - t0
+            if dt <= 0:
+                pairs_excluded_nonpositive_dt += 1
+                steps.append(None)
+                continue
+            if dt > max_pair_gap_s:
+                pairs_excluded_long_gap += 1
+                steps.append(None)
+                continue
+            step_pairs += 1
+            steps.append((x1 - x0, y1 - y0,
+                          math.hypot(x1 - x0, y1 - y0)))
+        if any(step is not None for step in steps):
+            tracks_with_step_pairs += 1
+        track_eligible_turns = 0
+        track_reversals = 0
+        track_has_zigzag_run = False
+        current_run_turns = 0
+        current_run_start_t = None
+        current_run_end_t = None
+
+        def close_run():
+            nonlocal current_run_turns, track_has_zigzag_run
+            if current_run_turns:
+                run_durations.append(
+                    current_run_end_t - current_run_start_t)
+                run_turns.append(current_run_turns)
+                if current_run_turns >= 3:
+                    track_has_zigzag_run = True
+            current_run_turns = 0
+
+        for index in range(len(steps) - 1):
+            turn_candidates += 1
+            first, second = steps[index], steps[index + 1]
+            if first is None or second is None:
+                turns_excluded_invalid_step += 1
+                close_run()
+                continue
+            if (first[2] < min_step_m - 1e-9
+                    or second[2] < min_step_m - 1e-9):
+                turns_excluded_short_step += 1
+                close_run()
+                continue
+            eligible_turns += 1
+            track_eligible_turns += 1
+            cosine = ((first[0] * second[0]
+                       + first[1] * second[1])
+                      / (first[2] * second[2]))
+            cosine = max(-1.0, min(1.0, cosine))
+            angle = math.degrees(math.acos(cosine))
+            heading_changes.append(angle)
+            if angle > reversal_angle_deg + 1e-9:
+                reversal_turns += 1
+                track_reversals += 1
+                if not current_run_turns:
+                    current_run_start_t = appearances[index][0]
+                current_run_turns += 1
+                current_run_end_t = appearances[index + 2][0]
+            else:
+                close_run()
+        close_run()
+        if track_eligible_turns:
+            tracks_with_eligible_turns += 1
+            if track_reversals:
+                tracks_with_reversal += 1
+            if track_has_zigzag_run:
+                tracks_with_zigzag_run += 1
+            if (max_reversals_per_track is None
+                    or track_reversals
+                    > max_reversals_per_track):
+                max_reversals_per_track = track_reversals
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    reversal_runs = len(run_durations)
+    zigzag_runs = sum(1 for turns in run_turns if turns >= 3)
+    return {
+        "reversal_angle_deg": reversal_angle_deg,
+        "min_step_m": min_step_m,
+        "max_pair_gap_s": max_pair_gap_s,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "distinct_tracks": len(appearances_by_track),
+        "appearances": sum(
+            len(values)
+            for values in appearances_by_track.values()),
+        "tracks_with_step_pairs": tracks_with_step_pairs,
+        "appearance_pairs": appearance_pairs,
+        "step_pairs": step_pairs,
+        "pairs_excluded_long_gap": pairs_excluded_long_gap,
+        "pairs_excluded_nonpositive_dt":
+            pairs_excluded_nonpositive_dt,
+        "turn_candidates": turn_candidates,
+        "eligible_turns": eligible_turns,
+        "turns_excluded_short_step": turns_excluded_short_step,
+        "turns_excluded_invalid_step":
+            turns_excluded_invalid_step,
+        "reversal_turns": reversal_turns,
+        "reversal_share_of_eligible_pct": share_pct(
+            reversal_turns, eligible_turns),
+        "median_heading_change_deg": rounded(
+            median(heading_changes)),
+        "mean_heading_change_deg": (
+            rounded(sum(heading_changes) / eligible_turns)
+            if eligible_turns else None),
+        "max_heading_change_deg": (
+            rounded(max(heading_changes))
+            if eligible_turns else None),
+        "reversal_runs": reversal_runs,
+        "median_run_duration_s": rounded(
+            median(run_durations), 2),
+        "mean_run_duration_s": (
+            rounded(sum(run_durations) / reversal_runs, 2)
+            if reversal_runs else None),
+        "max_run_duration_s": (
+            rounded(max(run_durations), 2)
+            if reversal_runs else None),
+        "max_run_turns": (
+            max(run_turns) if reversal_runs else None),
+        "zigzag_runs": zigzag_runs,
+        "zigzag_share_of_runs_pct": share_pct(
+            zigzag_runs, reversal_runs),
+        "tracks_with_eligible_turns":
+            tracks_with_eligible_turns,
+        "tracks_with_reversal": tracks_with_reversal,
+        "tracks_with_reversal_share_pct": share_pct(
+            tracks_with_reversal, tracks_with_eligible_turns),
+        "tracks_with_zigzag_run": tracks_with_zigzag_run,
+        "tracks_with_zigzag_share_pct": share_pct(
+            tracks_with_zigzag_run,
+            tracks_with_eligible_turns),
+        "max_reversals_per_track": max_reversals_per_track,
+        "small_sample": eligible_turns < 30,
+        "note": ("Direction reversal audit over usable "
+                 "stored frames in stored order: "
+                 "consecutive appearances of the same "
+                 "track no more than 1 second apart, "
+                 "exactly 1 second counted, a turn "
+                 "eligible only when both steps are at "
+                 "least 0.5 metres with exactly 0.5 "
+                 "counted, a reversal when the heading "
+                 "change between the two step vectors "
+                 "is strictly above 150 degrees with "
+                 "exactly 150 not counted, a zigzag "
+                 "run at 3 or more consecutive "
+                 "reversal turns, with turn candidates "
+                 "touching a short step, a longer gap, "
+                 "or a nonpositive time step counted, "
+                 "given no angle, and breaking any "
+                 "run. A reversal does not prove an "
+                 "identity swap: a real sharp turn, a "
+                 "cut back inside a defender, or a "
+                 "player checking back to the ball can "
+                 "honestly reverse heading between "
+                 "samples, and at a slow sample rate a "
+                 "curved run can look like a reversal. "
+                 "One reversal can be a real cut back, "
+                 "while one track reversing sample "
+                 "after sample points at an identity "
+                 "swap at a crossing, a detection "
+                 "bouncing between two nearby players, "
+                 "or mapping jitter, and no reversal "
+                 "does not prove identities are right, "
+                 "because a swap onto a player running "
+                 "the same way changes no heading and "
+                 "a swap between close players can "
+                 "hide in short steps. Stored frames "
+                 "are after stitching, cleaning, and "
+                 "smoothing, so this audits the "
+                 "positions the stats used, not raw "
+                 "detections. The audit deletes and "
+                 "repairs nothing: other stats still "
+                 "use stored positions as stored, "
+                 "including reversing ones. Under 30 "
+                 "eligible turns is flagged small "
+                 "sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -8092,7 +8512,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "coincident_track_audit":
                 coincident_track_audit(frames_out),
             "frozen_position_audit":
-                frozen_position_audit(frames_out)}
+                frozen_position_audit(frames_out),
+            "direction_reversal_audit":
+                direction_reversal_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -9241,6 +9663,54 @@ def export():
                          frozen_audit.get("tracks_with_long_run_share_pct", ""),
                          frozen_audit.get("max_frozen_steps_per_track", ""),
                          frozen_audit.get("small_sample", "")])
+    reversal_audit = result.get("direction_reversal_audit") or {}
+    if reversal_audit:
+        writer.writerow([]); writer.writerow(["direction_reversal_audit", "reversal_angle_deg", "min_step_m", "max_pair_gap_s", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "distinct_tracks", "appearances", "tracks_with_step_pairs", "appearance_pairs", "step_pairs", "pairs_excluded_long_gap", "pairs_excluded_nonpositive_dt", "turn_candidates", "eligible_turns", "turns_excluded_short_step", "turns_excluded_invalid_step", "reversal_turns", "reversal_share_of_eligible_pct", "median_heading_change_deg", "mean_heading_change_deg", "max_heading_change_deg", "reversal_runs", "median_run_duration_s", "mean_run_duration_s", "max_run_duration_s", "max_run_turns", "zigzag_runs", "zigzag_share_of_runs_pct", "tracks_with_eligible_turns", "tracks_with_reversal", "tracks_with_reversal_share_pct", "tracks_with_zigzag_run", "tracks_with_zigzag_share_pct", "max_reversals_per_track", "small_sample"])
+        writer.writerow(["direction_reversal_audit",
+                         reversal_audit.get("reversal_angle_deg", ""),
+                         reversal_audit.get("min_step_m", ""),
+                         reversal_audit.get("max_pair_gap_s", ""),
+                         reversal_audit.get("frames_total", ""),
+                         reversal_audit.get("usable_frames", ""),
+                         reversal_audit.get("unusable_frames_excluded", ""),
+                         reversal_audit.get("frames_bad_players", ""),
+                         reversal_audit.get("frames_bad_time", ""),
+                         reversal_audit.get("player_entries", ""),
+                         reversal_audit.get("invalid_track_entries", ""),
+                         reversal_audit.get("invalid_position_entries", ""),
+                         reversal_audit.get("unknown_team_entries", ""),
+                         reversal_audit.get("duplicate_track_entries", ""),
+                         reversal_audit.get("frames_with_duplicate_track", ""),
+                         reversal_audit.get("distinct_tracks", ""),
+                         reversal_audit.get("appearances", ""),
+                         reversal_audit.get("tracks_with_step_pairs", ""),
+                         reversal_audit.get("appearance_pairs", ""),
+                         reversal_audit.get("step_pairs", ""),
+                         reversal_audit.get("pairs_excluded_long_gap", ""),
+                         reversal_audit.get("pairs_excluded_nonpositive_dt", ""),
+                         reversal_audit.get("turn_candidates", ""),
+                         reversal_audit.get("eligible_turns", ""),
+                         reversal_audit.get("turns_excluded_short_step", ""),
+                         reversal_audit.get("turns_excluded_invalid_step", ""),
+                         reversal_audit.get("reversal_turns", ""),
+                         reversal_audit.get("reversal_share_of_eligible_pct", ""),
+                         reversal_audit.get("median_heading_change_deg", ""),
+                         reversal_audit.get("mean_heading_change_deg", ""),
+                         reversal_audit.get("max_heading_change_deg", ""),
+                         reversal_audit.get("reversal_runs", ""),
+                         reversal_audit.get("median_run_duration_s", ""),
+                         reversal_audit.get("mean_run_duration_s", ""),
+                         reversal_audit.get("max_run_duration_s", ""),
+                         reversal_audit.get("max_run_turns", ""),
+                         reversal_audit.get("zigzag_runs", ""),
+                         reversal_audit.get("zigzag_share_of_runs_pct", ""),
+                         reversal_audit.get("tracks_with_eligible_turns", ""),
+                         reversal_audit.get("tracks_with_reversal", ""),
+                         reversal_audit.get("tracks_with_reversal_share_pct", ""),
+                         reversal_audit.get("tracks_with_zigzag_run", ""),
+                         reversal_audit.get("tracks_with_zigzag_share_pct", ""),
+                         reversal_audit.get("max_reversals_per_track", ""),
+                         reversal_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -9661,7 +10131,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}${frozenPositionLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}${playerMotionLine(t.team)}${coincidentTrackLine(t.team)}${frozenPositionLine(t.team)}${directionReversalLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -9691,6 +10161,7 @@ function pitchBoundsLine(team){if(team!==0)return '';const q=result.pitch_bounds
 function playerMotionLine(team){if(team!==0)return '';const q=result.player_motion_audit;if(!q||!q.usable_frames||!q.speed_pairs)return '';const flagged=q.flagged_jump_pairs?(', '+q.flagged_jump_pairs+' flagged steps carrying '+q.flagged_distance_m+' m of step distance ('+q.flagged_distance_share_pct+'% of all step distance) on '+q.tracks_with_flagged_pair+' of '+q.tracks_with_speed_pairs+' tracks, most on one track '+q.max_flagged_pairs_per_track):(', no flagged step observed');const excluded=(q.pairs_excluded_long_gap+q.pairs_excluded_nonpositive_dt)?(', '+q.pairs_excluded_long_gap+' pairs over a longer gap and '+q.pairs_excluded_nonpositive_dt+' pairs with a nonpositive time step given no speed'):'';return '<br>Player motion audit (both teams): median implied speed '+q.median_implied_speed_mps+' m/s, mean '+q.mean_implied_speed_mps+' m/s, largest '+q.max_implied_speed_mps+' m/s over '+q.speed_pairs+' same track sample pairs no more than '+q.max_pair_gap_s+' s apart, '+q.flagged_jump_share_pct+'% flagged strictly above '+q.jump_speed_mps+' m/s, the gate distance and top speed apply'+flagged+excluded+' (a flagged step does not prove a wrong detection or an id swap, a genuine sprint can approach the gate and a small time step turns mapping noise into a large implied speed, many flagged steps on one track points at that track swapping identity while flagged steps on many tracks points at camera or calibration movement, no flagged step does not prove positions or identities are right because smoothing shrinks jumps, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including flagged ones)';}
 function coincidentTrackLine(team){if(team!==0)return '';const q=result.coincident_track_audit;if(!q||!q.pair_frames||q.median_closest_pair_distance_m===null)return '';const close=q.close_pair_instances?(', '+q.close_pair_instances+' close pair instances at most '+q.close_m+' m apart in '+q.frames_with_close_pair+' of '+q.pair_frames+' pair frames ('+q.frames_with_close_pair_share_pct+'%), '+q.near_identical_pair_instances+' near identical at most '+q.near_identical_m+' m, '+q.distinct_close_pairs+' distinct close pairs with the most persistent pair close in '+q.max_close_frames_per_pair+' frames ('+q.most_frequent_close_pair_share_pct+'% of close instances), '+q.tracks_ever_close+' of '+q.distinct_tracks+' tracks ever close, same team '+q.close_same_team_instances+', cross team '+q.close_cross_team_instances+', unknown team '+q.close_unknown_team_instances):(', no close pair observed');return '<br>Coincident track audit (both teams): median closest pair distance '+q.median_closest_pair_distance_m+' m, mean '+q.mean_closest_pair_distance_m+' m, smallest '+q.min_closest_pair_distance_m+' m over '+q.pair_frames+' frames with at least two stored tracks'+close+' (a close pair does not prove a duplicate detection, two real players shoulder to shoulder in a duel, a wall, or a corner crowd can have mapped centres within half a metre and mapping noise can pull nearby players together, one pair close in most frames points at a duplicated or merged track while brief close pairs across many pairings look like ordinary contests, no close pair does not prove every track is a different player, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including close pairs)';}
 function frozenPositionLine(team){if(team!==0)return '';const q=result.frozen_position_audit;if(!q||!q.step_pairs||q.frozen_share_of_step_pairs_pct===null)return '';const runs=q.frozen_runs?(', '+q.frozen_runs+' frozen runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_steps+' steps, '+q.long_runs+' long runs at '+q.long_run_s+' s or more, '+q.tracks_with_long_run+' of '+q.tracks_with_step_pairs+' tracks with a long run, most frozen steps on one track '+q.max_frozen_steps_per_track):(', no frozen run observed');return '<br>Frozen position audit (both teams): '+q.frozen_step_pairs+' of '+q.step_pairs+' step pairs frozen at most '+q.frozen_step_m+' m ('+q.frozen_share_of_step_pairs_pct+'%), '+q.exact_zero_step_pairs+' exact zero, frozen time '+q.frozen_time_s+' s of '+q.step_time_s+' s step time ('+q.frozen_time_share_pct+'%)'+runs+' (a frozen step does not prove a stale detection, a goalkeeper set for a shot, a player in a wall, or anyone standing still at a stoppage can honestly stay within a centimetre of mapped centre for seconds, a brief frozen step or two is ordinary centimetre rounding while one track frozen for many seconds while play moves points at a stale or coasted detection or a position clamped at a pitch boundary, no frozen step does not prove every position is fresh, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including frozen ones)';}
+function directionReversalLine(team){if(team!==0)return '';const q=result.direction_reversal_audit;if(!q||!q.eligible_turns||q.reversal_share_of_eligible_pct===null)return '';const runs=q.reversal_runs?(', '+q.reversal_runs+' reversal runs, median '+q.median_run_duration_s+' s, longest '+q.max_run_duration_s+' s over '+q.max_run_turns+' turns, '+q.zigzag_runs+' zigzag runs at 3 or more consecutive reversals, '+q.tracks_with_zigzag_run+' of '+q.tracks_with_eligible_turns+' tracks with a zigzag run, most reversals on one track '+q.max_reversals_per_track):(', no reversal run observed');const excluded=(q.turns_excluded_short_step+q.turns_excluded_invalid_step)?(', '+q.turns_excluded_short_step+' turn candidates excluded for a short step and '+q.turns_excluded_invalid_step+' touching a longer gap or nonpositive time step given no angle'):'';return '<br>Direction reversal audit (both teams): '+q.reversal_turns+' of '+q.eligible_turns+' eligible turns reversing strictly above '+q.reversal_angle_deg+' degrees ('+q.reversal_share_of_eligible_pct+'%), median heading change '+q.median_heading_change_deg+' degrees, mean '+q.mean_heading_change_deg+', largest '+q.max_heading_change_deg+', both steps at least '+q.min_step_m+' m'+runs+excluded+' (a reversal does not prove an identity swap, a real sharp turn, a cut back inside a defender, or a player checking back to the ball can honestly reverse heading between samples and at a slow sample rate a curved run can look like a reversal, one reversal can be a real cut back while one track reversing sample after sample points at an identity swap at a crossing, a detection bouncing between two nearby players, or mapping jitter, no reversal does not prove identities are right because a swap onto a player running the same way changes no heading and a swap between close players can hide in short steps, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including reversing ones)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

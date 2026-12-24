@@ -39,7 +39,7 @@ def test_build_result_carries_pass_metrics():
               {"id": 2, "team": 0, "points": [{"t": 0, "pos": [30, 10]}], "colours": []}]
     result = build_result({"fps": 30, "frames": 30, "duration": 1, "width": 960, "height": 540},
                           tracks, _frames([1, 1, 1, None, 2, 2, 2]))
-    assert result["version"] == 51
+    assert result["version"] == 52
     # v21 tempo rides along: one timed completed pass in a 1 s clip
     # is 60 clip passes per minute, with no gap to measure yet.
     assert result["pass_tempo"]["completed_timed"] == 1
@@ -367,7 +367,7 @@ def test_pass_tempo_median_beats_stoppage_skew():
 
 def test_pass_tempo_empty_single_and_no_duration():
     from app import pass_tempo, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     out = pass_tempo([])
     assert out["completed_timed"] == 0
     assert out["median_gap_s"] is None
@@ -428,7 +428,7 @@ def test_penalty_box_entries_count_completed_only():
 
 def test_penalty_box_entries_attacking_direction_and_edges():
     from app import penalty_box_entries, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, start, end, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": start}, {"ball": end}]}
@@ -465,7 +465,7 @@ def test_penalty_box_entries_attacking_direction_and_edges():
 
 def test_pass_completion_by_length_synthetic():
     from app import pass_completion_by_length, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, length, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [0, 34]}, {"ball": [length, 34]}]}
@@ -531,14 +531,14 @@ def test_pass_completion_by_length_edges():
     assert out["teams"][0]["attempted"] == 3
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_completion_by_length" in demo
     assert demo["pass_completion_by_length"]["attempted"] >= 0
 
 
 def test_pass_completion_by_direction_synthetic():
     from app import pass_completion_by_direction, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, dx, dy, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, 34]},
@@ -644,14 +644,14 @@ def test_pass_completion_by_direction_edges():
     assert all(d["completion_pct"] is None for d in empty["directions"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_completion_by_direction" in demo
     assert demo["pass_completion_by_direction"]["attempted"] >= 0
 
 
 def test_pass_completion_by_third_synthetic():
     from app import pass_completion_by_third, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, start_x, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [start_x, 34]},
@@ -728,14 +728,14 @@ def test_pass_completion_by_third_edges():
     assert all(t["completion_pct"] is None for t in empty["thirds"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_completion_by_third" in demo
     assert demo["pass_completion_by_third"]["attempted"] >= 0
 
 
 def test_pass_completion_by_channel_synthetic():
     from app import pass_completion_by_channel, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, start_y, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "path": [{"ball": [50, start_y]},
@@ -818,14 +818,14 @@ def test_pass_completion_by_channel_edges():
     assert all(c["completion_pct"] is None for c in empty["channels"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_completion_by_channel" in demo
     assert demo["pass_completion_by_channel"]["attempted"] >= 0
 
 
 def test_pass_completion_by_phase_synthetic():
     from app import pass_completion_by_phase, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team, "t_start": t}
     events = []
@@ -910,14 +910,14 @@ def test_pass_completion_by_phase_edges():
     assert all(p["completion_pct"] is None for p in empty["phases"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_completion_by_phase" in demo
     assert demo["pass_completion_by_phase"]["attempted"] >= 0
 
 
 def test_pass_streaks_synthetic():
     from app import pass_streaks, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, t, outcome="completed"):
         return {"outcome": outcome, "from_team": team,
                 "t_start": t, "t_end": t + 0.5,
@@ -1006,14 +1006,14 @@ def test_pass_streaks_edges():
     assert only_cut["streak_count"] == 0
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_streaks" in demo
     assert demo["pass_streaks"]["completed"] >= 0
 
 
 def test_pass_speed_distribution_synthetic():
     from app import pass_speed_distribution, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def ev(team, speed, outcome="completed"):
         # A 20 m straight line pass taking 20 / speed seconds,
         # so the estimated average speed is exactly speed m/s.
@@ -1106,14 +1106,14 @@ def test_pass_speed_distribution_edges():
     assert all(b["share_pct"] is None for b in empty["buckets"])
     # The demo result carries the new stat end to end.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pass_speed_distribution" in demo
     assert demo["pass_speed_distribution"]["completed_with_speed"] >= 0
 
 
 def test_team_compactness_synthetic():
     from app import team_compactness, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def shape(team, cx, scale):
         # Centre player plus four players scale metres away on
         # each axis. Four of five players sit scale metres from
@@ -1225,7 +1225,7 @@ def test_team_compactness_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "team_compactness" in demo
     for team in demo["team_compactness"]["teams"]:
         assert team["frames_used"] == 151
@@ -1235,7 +1235,7 @@ def test_team_compactness_edges():
 
 def test_team_stretch_synthetic():
     from app import team_stretch, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def shape(team, cx, length, width):
         # Four corners plus a centre player, so the bounding
         # box is exactly length by width and the area and
@@ -1371,7 +1371,7 @@ def test_team_stretch_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "team_stretch" in demo
     for team in demo["team_stretch"]["teams"]:
         assert team["frames_used"] == 151
@@ -1382,7 +1382,7 @@ def test_team_stretch_edges():
 
 def test_team_centroid_synthetic():
     from app import team_centroid, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def shape(team, cx, cy):
         # Five players symmetric around (cx, cy), so the
         # centroid is exactly (cx, cy) by hand.
@@ -1507,7 +1507,7 @@ def test_team_centroid_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "team_centroid" in demo
     for team in demo["team_centroid"]["teams"]:
         assert team["frames_used"] == 151
@@ -1518,7 +1518,7 @@ def test_team_centroid_edges():
 
 def test_opponent_pressure_synthetic():
     from app import opponent_pressure, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def line(team, x):
         # Five players in a line, 10 m apart in y.
         return [{"team": team, "pos": [x, 14 + 10 * i]}
@@ -1663,7 +1663,7 @@ def test_opponent_pressure_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "opponent_pressure" in demo
     for team in demo["opponent_pressure"]["teams"]:
         assert team["frames_used"] == 151
@@ -1677,7 +1677,7 @@ def test_opponent_pressure_edges():
 
 def test_teammate_support_synthetic():
     from app import teammate_support, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     def line(team, x, spacing):
         # Five players in a line along y, spacing metres
         # apart, centred on y 34. Every player nearest
@@ -1828,7 +1828,7 @@ def test_teammate_support_edges():
     # The demo result carries the new stat end to end. The
     # demo shows all 11 players per team in all 151 frames.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "teammate_support" in demo
     for team in demo["teammate_support"]["teams"]:
         assert team["frames_used"] == 151
@@ -1841,7 +1841,7 @@ def test_teammate_support_edges():
 
 def test_pitch_channel_occupancy_synthetic():
     from app import pitch_channel_occupancy, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Six visible players per team in every one of 30
     # frames, fixed y positions, so every count is exact
     # by hand. Channels are exact thirds of the 68 m
@@ -2006,7 +2006,7 @@ def test_pitch_channel_occupancy_edges():
     # width, so central is the dominant channel at 45.5
     # percent for both teams.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pitch_channel_occupancy" in demo
     for team in demo["pitch_channel_occupancy"]["teams"]:
         assert team["frames_used"] == 151
@@ -2022,7 +2022,7 @@ def test_pitch_channel_occupancy_edges():
 
 def test_ball_side_overload_synthetic():
     from app import ball_side_overload, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Ball fixed at (50, 34). Near spots are all within
     # 4 m of the ball and far spots are all over 15 m
     # away, so every count is exact by hand. Each team
@@ -2229,7 +2229,7 @@ def test_ball_side_overload_edges():
     # shapes stay spread out, so the median near count
     # is one player per team.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "ball_side_overload" in demo
     demo_overload = demo["ball_side_overload"]
     assert demo_overload["frames_used"] == 151
@@ -2254,7 +2254,7 @@ def test_ball_side_overload_edges():
 
 def test_pitch_third_occupancy_synthetic():
     from app import pitch_third_occupancy, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Six visible players per team in every one of 30
     # frames, fixed x positions, so every count is exact
     # by hand. Thirds are 35 m bands on the 105 m pitch:
@@ -2427,7 +2427,7 @@ def test_pitch_third_occupancy_edges():
     # end for either team. That is a scale check on the
     # maths, not a realistic territory example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pitch_third_occupancy" in demo
     demo_thirds = demo["pitch_third_occupancy"]
     assert demo_thirds["frames_total"] == 151
@@ -2462,7 +2462,7 @@ def test_pitch_third_occupancy_edges():
 
 def test_visible_line_gap_synthetic():
     from app import visible_line_gap, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Six visible players per team in
     # every one of 30 frames at fixed x positions, so
     # every gap is exact by hand. Team 0 x values 10,
@@ -2613,7 +2613,7 @@ def test_visible_line_gap_edges():
     # is a scale check on the maths, not a realistic
     # shape example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "visible_line_gap" in demo
     demo_gap = demo["visible_line_gap"]
     assert demo_gap["frames_total"] == 151
@@ -2633,7 +2633,7 @@ def test_visible_line_gap_edges():
 
 def test_visible_centroid_separation_synthetic():
     from app import visible_centroid_separation, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Five visible players per team in
     # every one of 30 frames, placed symmetrically around
     # a stated centre with offsets (-2, 0), (2, 0),
@@ -2801,7 +2801,7 @@ def test_visible_centroid_separation_edges():
     # That is a scale check on the maths, not a
     # realistic shape example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "visible_centroid_separation" in demo
     demo_sep = demo["visible_centroid_separation"]
     assert demo_sep["frames_total"] == 151
@@ -2823,7 +2823,7 @@ def test_visible_centroid_separation_edges():
 
 def test_visible_hull_area_synthetic():
     from app import visible_hull_area, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Five visible players per team in
     # every one of 30 frames: four rectangle corners
     # plus the centre, so the hull is the rectangle and
@@ -3008,7 +3008,7 @@ def test_visible_hull_area_edges():
     # on average and no compact frames. That is a scale
     # check on the maths, not a realistic shape example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "visible_hull_area" in demo
     demo_hull = demo["visible_hull_area"]
     assert demo_hull["frames_total"] == 151
@@ -3032,7 +3032,7 @@ def test_visible_hull_area_edges():
 
 def test_visible_core_spread_synthetic():
     from app import visible_core_spread, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Five visible players per team in
     # every one of 30 frames. With five sorted values the
     # quartile ranks are 0.25 * 4 = 1 and 0.75 * 4 = 3,
@@ -3255,7 +3255,7 @@ def test_visible_core_spread_edges():
     # the demo ball shift and noise. That is a scale
     # check on the maths, not a realistic shape example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "visible_core_spread" in demo
     demo_core = demo["visible_core_spread"]
     assert demo_core["frames_total"] == 151
@@ -3283,7 +3283,7 @@ def test_visible_core_spread_edges():
 
 def test_visible_pairwise_spacing_synthetic():
     from app import visible_pairwise_spacing, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Five visible players per team in
     # every one of 30 frames, all on the line y = 34, so
     # each pair distance is the absolute x difference and
@@ -3486,7 +3486,7 @@ def test_visible_pairwise_spacing_edges():
     # scale check on the maths, not a realistic shape
     # example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "visible_pairwise_spacing" in demo
     demo_pairwise = demo["visible_pairwise_spacing"]
     assert demo_pairwise["frames_total"] == 151
@@ -3509,7 +3509,7 @@ def test_visible_pairwise_spacing_edges():
 
 def test_visible_ball_proximity_synthetic():
     from app import visible_ball_proximity, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Nearest opponent distance already
     # exists as opponent pressure (v33), so v43 measures
     # the nearest visible player to the ball instead.
@@ -3727,7 +3727,7 @@ def test_visible_ball_proximity_edges():
     # scale check on the maths, not a realistic contest
     # example.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "visible_ball_proximity" in demo
     demo_proximity = demo["visible_ball_proximity"]
     assert demo_proximity["frames_total"] == 151
@@ -3760,7 +3760,7 @@ def test_visible_ball_proximity_edges():
 
 def test_ball_track_audit_synthetic():
     from app import ball_track_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Possession, ball side overload
     # (v36), visible ball proximity (v43), and detected
     # passes all trust the stored ball position, but
@@ -3939,7 +3939,7 @@ def test_ball_track_audit_edges():
     # nothing flagged. That is a scale check on the
     # maths, not a detection quality claim.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "ball_track_audit" in demo
     audit = demo["ball_track_audit"]
     assert audit["frames_total"] == 151
@@ -3963,7 +3963,7 @@ def test_ball_track_audit_edges():
 
 def test_player_track_audit_synthetic():
     from app import player_track_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Every player stat trusts stored
     # track ids, but nothing reported whether a track
     # stays present through its own span or keeps
@@ -4226,7 +4226,7 @@ def test_player_track_audit_edges():
     # That is a scale check on the maths, not a
     # detection quality claim.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "player_track_audit" in demo
     audit = demo["player_track_audit"]
     assert audit["frames_total"] == 151
@@ -4255,7 +4255,7 @@ def test_player_track_audit_edges():
 
 def test_frame_sampling_audit_synthetic():
     from app import frame_sampling_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Every speed and distance number
     # divides by a stored time step, but nothing checked
     # the timestamps themselves. Hand check over 35
@@ -4478,7 +4478,7 @@ def test_frame_sampling_audit_demo():
     # is 30, which sampled fps must not be confused
     # with.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "frame_sampling_audit" in demo
     audit = demo["frame_sampling_audit"]
     assert audit["frames_total"] == 151
@@ -4513,7 +4513,7 @@ def test_frame_sampling_audit_demo():
 
 def test_detection_count_stability_audit_synthetic():
     from app import detection_count_stability_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Team shape stats trust however
     # many players were stored each frame, but nothing
     # reported whether that count holds steady. Hand
@@ -4818,7 +4818,7 @@ def test_detection_count_stability_audit_demo():
     # the camera crop alone keeps the visible count
     # below 22 for much of a clip.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "detection_count_stability_audit" in demo
     audit = demo["detection_count_stability_audit"]
     assert audit["frames_total"] == 151
@@ -4859,7 +4859,7 @@ def test_detection_count_stability_audit_demo():
 
 def test_pitch_bounds_audit_synthetic():
     from app import pitch_bounds_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Every shape and third stat trusts
     # stored positions sit on the 105 by 68 pitch, but
     # nothing reported how many fall outside it. Hand
@@ -5163,7 +5163,7 @@ def test_pitch_bounds_audit_demo():
     # about real footage, where players step off the
     # pitch and the ball leaves play.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "pitch_bounds_audit" in demo
     audit = demo["pitch_bounds_audit"]
     assert audit["frames_total"] == 151
@@ -5203,7 +5203,7 @@ def test_pitch_bounds_audit_demo():
 
 def test_player_motion_audit_synthetic():
     from app import player_motion_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Distance and top speed silently
     # drop track steps implying over 11 m/s, but nothing
     # reported how many stored steps that gate removes.
@@ -5457,7 +5457,7 @@ def test_player_motion_audit_demo():
     # footage, where detections jump, ids swap, and the
     # camera moves.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "player_motion_audit" in demo
     audit = demo["player_motion_audit"]
     assert audit["frames_total"] == 151
@@ -5484,7 +5484,7 @@ def test_player_motion_audit_demo():
 
 def test_coincident_track_audit_synthetic():
     from app import coincident_track_audit, VERSION
-    assert VERSION == 51
+    assert VERSION == 52
     # Synthetic only. Suppression, stitching, and merging
     # are meant to leave one stored track per player, but
     # nothing reported two different track ids stored at
@@ -5728,7 +5728,7 @@ def test_coincident_track_audit_demo():
     # contest the ball shoulder to shoulder and
     # detections can double up on one player.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "coincident_track_audit" in demo
     audit = demo["coincident_track_audit"]
     assert audit["frames_total"] == 151
@@ -6022,7 +6022,7 @@ def test_frozen_position_audit_demo():
     # standing player can honestly repeat a rounded
     # position and a coasted track can sit frozen.
     demo = demo_result()
-    assert demo["version"] == 51
+    assert demo["version"] == 52
     assert "frozen_position_audit" in demo
     audit = demo["frozen_position_audit"]
     assert audit["frames_total"] == 151
@@ -6054,4 +6054,344 @@ def test_frozen_position_audit_demo():
     assert audit["tracks_with_frozen_step"] == 0
     assert audit["tracks_with_long_run"] == 0
     assert audit["max_frozen_steps_per_track"] == 0
+    assert audit["small_sample"] is False
+
+
+def test_direction_reversal_audit():
+    import math
+    from app import direction_reversal_audit
+    # Synthetic, hand checked. 40 frames half a second
+    # apart, 4 tracks each, so 160 appearances, 156 step
+    # pairs, and 38 turn candidates per track, 152 in
+    # all. Track 1 bounces between (10, 10) and (11, 10):
+    # 39 steps of 1 m alternating east and west, so all
+    # 38 turns are eligible reversals at 180 degrees, one
+    # run of 38 turns lasting 19.5 s, a zigzag run.
+    # Track 2 runs straight east in steps of exactly
+    # 0.5 m, which counts as eligible: 38 turns at 0
+    # degrees, no reversal. Track 3 runs east in 1 m
+    # steps except one step at 150 degrees from east, so
+    # its 38 turns are 36 at 0 degrees and 2 at exactly
+    # 150 degrees, which does not count as a reversal
+    # because the gate is strictly above 150. Track 4
+    # bounces in 0.1 m steps, under the 0.5 m floor, so
+    # all 38 of its turns are excluded for a short step
+    # and given no angle even though the heading flips.
+    # Eligible turns are 114, reversals 38 of 114, 33.3
+    # percent. Heading changes are 74 at 0, 2 at 150,
+    # and 38 at 180 degrees: median 0.0, mean 62.6,
+    # largest 180.0. One run lasts 19.5 s over 38 turns
+    # and is a zigzag run. One of 3 tracks with eligible
+    # turns has a reversal and a zigzag run, 33.3
+    # percent, and the most reversals on one track is
+    # 38.
+    pos3 = [(30.0, 30.0)]
+    for i in range(39):
+        x, y = pos3[-1]
+        if i == 19:
+            pos3.append(
+                (x + math.cos(math.radians(150)),
+                 y + math.sin(math.radians(150))))
+        else:
+            pos3.append((x + 1.0, y))
+    frames = []
+    for i in range(40):
+        frames.append({"t": i * 0.5, "players": [
+            {"track": 1, "team": 0,
+             "pos": [10 + (i % 2), 10]},
+            {"track": 2, "team": 0,
+             "pos": [20 + 0.5 * i, 20]},
+            {"track": 3, "team": 1,
+             "pos": list(pos3[i])},
+            {"track": 4, "team": 1,
+             "pos": [70 + 0.1 * (i % 2), 60]}]})
+    out = direction_reversal_audit(frames)
+    assert out["reversal_angle_deg"] == 150.0
+    assert out["min_step_m"] == 0.5
+    assert out["max_pair_gap_s"] == 1.0
+    assert out["frames_total"] == 40
+    assert out["usable_frames"] == 40
+    assert out["unusable_frames_excluded"] == 0
+    assert out["frames_bad_players"] == 0
+    assert out["frames_bad_time"] == 0
+    assert out["player_entries"] == 160
+    assert out["invalid_track_entries"] == 0
+    assert out["invalid_position_entries"] == 0
+    assert out["unknown_team_entries"] == 0
+    assert out["duplicate_track_entries"] == 0
+    assert out["frames_with_duplicate_track"] == 0
+    assert out["distinct_tracks"] == 4
+    assert out["appearances"] == 160
+    assert out["tracks_with_step_pairs"] == 4
+    assert out["appearance_pairs"] == 156
+    assert out["step_pairs"] == 156
+    assert out["pairs_excluded_long_gap"] == 0
+    assert out["pairs_excluded_nonpositive_dt"] == 0
+    assert out["turn_candidates"] == 152
+    assert out["eligible_turns"] == 114
+    assert out["turns_excluded_short_step"] == 38
+    assert out["turns_excluded_invalid_step"] == 0
+    assert out["reversal_turns"] == 38
+    assert out["reversal_share_of_eligible_pct"] == 33.3
+    assert out["median_heading_change_deg"] == 0.0
+    assert out["mean_heading_change_deg"] == 62.6
+    assert out["max_heading_change_deg"] == 180.0
+    assert out["reversal_runs"] == 1
+    assert out["median_run_duration_s"] == 19.5
+    assert out["mean_run_duration_s"] == 19.5
+    assert out["max_run_duration_s"] == 19.5
+    assert out["max_run_turns"] == 38
+    assert out["zigzag_runs"] == 1
+    assert out["zigzag_share_of_runs_pct"] == 100.0
+    assert out["tracks_with_eligible_turns"] == 3
+    assert out["tracks_with_reversal"] == 1
+    assert out["tracks_with_reversal_share_pct"] == 33.3
+    assert out["tracks_with_zigzag_run"] == 1
+    assert out["tracks_with_zigzag_share_pct"] == 33.3
+    assert out["max_reversals_per_track"] == 38
+    assert out["small_sample"] is False
+    assert "does not prove" in out["note"]
+    assert "exactly 150" in out["note"]
+    assert "identity swap" in out["note"]
+    assert "small sample" in out["note"]
+
+
+def test_direction_reversal_audit_edges():
+    from app import direction_reversal_audit
+    # Exclusions are counted, never guessed. Ten stored
+    # frames: a non dict entry, a frame whose players
+    # value is a string, and a frame with a usable
+    # players list but an unusable t value are excluded
+    # by cause. At t 0 track 1 is at (10, 10) with a
+    # duplicate entry that adds an entry but no
+    # appearance, one entry has no track id, one has an
+    # unusable position, and track 3 with an unknown
+    # team is at (20, 20). Track 1 then steps east 1 m,
+    # has a 1.5 s long gap pair and a nonpositive time
+    # step pair, both excluded, then steps west 1 m over
+    # exactly 1.0 s, which counts, east 1 m, and west
+    # 1 m: the last two turns are eligible reversals at
+    # 180 degrees in one run of 2 turns lasting 2.0 s,
+    # not a zigzag run. Track 3 steps 0.1 m, has the
+    # same long gap and nonpositive pairs, then steps
+    # east 1 m, 0.1 m, and east 1 m, so its last two
+    # turns are excluded for a short step. So 15
+    # entries, 14 appearances, 12 appearance pairs, 8
+    # step pairs, 2 long gap and 2 nonpositive pairs,
+    # 10 turn candidates, 2 eligible, 2 excluded for a
+    # short step, and 6 touching an excluded pair.
+    # Reversals are 2 of 2 eligible turns, 100 percent,
+    # heading change median, mean, and largest 180.0.
+    # One of 1 track with eligible turns has a reversal,
+    # none has a zigzag run, and the most reversals on
+    # one track is 2. Unusable threshold, step floor,
+    # and gap values fall back to 150.0, 0.5, and 1.0.
+    # Two eligible turns is a small sample.
+    messy = direction_reversal_audit([
+        "not a frame",
+        {"t": 0.0, "players": "bad"},
+        {"t": "soon", "players": []},
+        {"t": 0.0, "players": [
+            {"track": 1, "team": 0, "pos": [10, 10]},
+            {"track": 1, "team": 0, "pos": [10, 10]},
+            {"track": None, "team": 0, "pos": [12, 10]},
+            {"track": 2, "team": 0, "pos": ["x", 10]},
+            {"track": 3, "team": 9, "pos": [20, 20]}]},
+        {"t": 0.5, "players": [
+            {"track": 1, "team": 0, "pos": [11, 10]},
+            {"track": 3, "team": 9, "pos": [20, 20.1]}]},
+        {"t": 2.0, "players": [
+            {"track": 1, "team": 0, "pos": [10, 10]},
+            {"track": 3, "team": 9, "pos": [21, 20.1]}]},
+        {"t": 2.0, "players": [
+            {"track": 1, "team": 0, "pos": [11, 10]},
+            {"track": 3, "team": 9, "pos": [21, 20.1]}]},
+        {"t": 3.0, "players": [
+            {"track": 1, "team": 0, "pos": [10, 10]},
+            {"track": 3, "team": 9, "pos": [22, 20.1]}]},
+        {"t": 3.5, "players": [
+            {"track": 1, "team": 0, "pos": [11, 10]},
+            {"track": 3, "team": 9, "pos": [22.1, 20.1]}]},
+        {"t": 4.0, "players": [
+            {"track": 1, "team": 0, "pos": [10, 10]},
+            {"track": 3, "team": 9, "pos": [23.1, 20.1]}]},
+    ], reversal_angle_deg=float("nan"), min_step_m=0,
+        max_pair_gap_s=0)
+    assert messy["reversal_angle_deg"] == 150.0
+    assert messy["min_step_m"] == 0.5
+    assert messy["max_pair_gap_s"] == 1.0
+    assert messy["frames_total"] == 10
+    assert messy["usable_frames"] == 7
+    assert messy["unusable_frames_excluded"] == 3
+    assert messy["frames_bad_players"] == 1
+    assert messy["frames_bad_time"] == 1
+    assert messy["player_entries"] == 15
+    assert messy["invalid_track_entries"] == 1
+    assert messy["invalid_position_entries"] == 1
+    assert messy["unknown_team_entries"] == 7
+    assert messy["duplicate_track_entries"] == 1
+    assert messy["frames_with_duplicate_track"] == 1
+    assert messy["distinct_tracks"] == 2
+    assert messy["appearances"] == 14
+    assert messy["tracks_with_step_pairs"] == 2
+    assert messy["appearance_pairs"] == 12
+    assert messy["step_pairs"] == 8
+    assert messy["pairs_excluded_long_gap"] == 2
+    assert messy["pairs_excluded_nonpositive_dt"] == 2
+    assert messy["turn_candidates"] == 10
+    assert messy["eligible_turns"] == 2
+    assert messy["turns_excluded_short_step"] == 2
+    assert messy["turns_excluded_invalid_step"] == 6
+    assert messy["reversal_turns"] == 2
+    assert messy["reversal_share_of_eligible_pct"] == 100.0
+    assert messy["median_heading_change_deg"] == 180.0
+    assert messy["mean_heading_change_deg"] == 180.0
+    assert messy["max_heading_change_deg"] == 180.0
+    assert messy["reversal_runs"] == 1
+    assert messy["median_run_duration_s"] == 2.0
+    assert messy["mean_run_duration_s"] == 2.0
+    assert messy["max_run_duration_s"] == 2.0
+    assert messy["max_run_turns"] == 2
+    assert messy["zigzag_runs"] == 0
+    assert messy["zigzag_share_of_runs_pct"] == 0.0
+    assert messy["tracks_with_eligible_turns"] == 1
+    assert messy["tracks_with_reversal"] == 1
+    assert messy["tracks_with_reversal_share_pct"] == 100.0
+    assert messy["tracks_with_zigzag_run"] == 0
+    assert messy["tracks_with_zigzag_share_pct"] == 0.0
+    assert messy["max_reversals_per_track"] == 2
+    assert messy["small_sample"] is True
+
+
+def test_direction_reversal_audit_empty():
+    from app import direction_reversal_audit
+    # No frames, and input that is not a list or tuple
+    # at all, invent no audit number and never raise.
+    for empty in (direction_reversal_audit([]),
+                  direction_reversal_audit(None),
+                  direction_reversal_audit(123),
+                  direction_reversal_audit("not frames")):
+        assert empty["frames_total"] == 0
+        assert empty["usable_frames"] == 0
+        assert empty["unusable_frames_excluded"] == 0
+        assert empty["player_entries"] == 0
+        assert empty["distinct_tracks"] == 0
+        assert empty["appearances"] == 0
+        assert empty["step_pairs"] == 0
+        assert empty["turn_candidates"] == 0
+        assert empty["eligible_turns"] == 0
+        assert empty["reversal_turns"] == 0
+        assert empty["reversal_share_of_eligible_pct"] is None
+        assert empty["median_heading_change_deg"] is None
+        assert empty["mean_heading_change_deg"] is None
+        assert empty["max_heading_change_deg"] is None
+        assert empty["reversal_runs"] == 0
+        assert empty["median_run_duration_s"] is None
+        assert empty["max_run_duration_s"] is None
+        assert empty["max_run_turns"] is None
+        assert empty["zigzag_runs"] == 0
+        assert empty["zigzag_share_of_runs_pct"] is None
+        assert empty["tracks_with_reversal_share_pct"] is None
+        assert empty["max_reversals_per_track"] is None
+        assert empty["small_sample"] is True
+    # Frames that are all unusable are counted as
+    # excluded by cause and form no turn candidate.
+    no_usable = direction_reversal_audit(
+        [{"t": 0.0},
+         {"players": []},
+         42])
+    assert no_usable["frames_total"] == 3
+    assert no_usable["usable_frames"] == 0
+    assert no_usable["unusable_frames_excluded"] == 3
+    assert no_usable["frames_bad_players"] == 1
+    assert no_usable["frames_bad_time"] == 1
+    assert no_usable["turn_candidates"] == 0
+    # One track running straight east in 1 m steps: the
+    # reversal share and heading change are real zeros,
+    # but the run stats and zigzag share stay
+    # unavailable because no reversal was observed.
+    straight = direction_reversal_audit([
+        {"t": 0.0, "players": [
+            {"track": 1, "team": 0, "pos": [10, 10]}]},
+        {"t": 0.5, "players": [
+            {"track": 1, "team": 0, "pos": [11, 10]}]},
+        {"t": 1.0, "players": [
+            {"track": 1, "team": 0, "pos": [12, 10]}]}])
+    assert straight["usable_frames"] == 3
+    assert straight["appearances"] == 3
+    assert straight["step_pairs"] == 2
+    assert straight["turn_candidates"] == 1
+    assert straight["eligible_turns"] == 1
+    assert straight["reversal_turns"] == 0
+    assert straight["reversal_share_of_eligible_pct"] == 0.0
+    assert straight["median_heading_change_deg"] == 0.0
+    assert straight["max_heading_change_deg"] == 0.0
+    assert straight["reversal_runs"] == 0
+    assert straight["median_run_duration_s"] is None
+    assert straight["max_run_turns"] is None
+    assert straight["zigzag_runs"] == 0
+    assert straight["zigzag_share_of_runs_pct"] is None
+    assert straight["tracks_with_reversal"] == 0
+    assert straight["tracks_with_reversal_share_pct"] == 0.0
+    assert straight["max_reversals_per_track"] == 0
+    assert straight["small_sample"] is True
+
+
+def test_direction_reversal_audit_demo():
+    from app import demo_result
+    # The demo result carries the audit end to end. The
+    # demo stores 151 frames with all 22 simulated
+    # players in every frame, so 3322 appearances, 3300
+    # step pairs, and 149 turn candidates per track,
+    # 3278 in all. Simulated positions are a home spot
+    # plus a ball pull plus fresh gaussian noise redrawn
+    # every sample, so stored steps are noise dominated
+    # and headings swing widely: 1348 turns clear the
+    # 0.5 m step floor on both steps, 1930 are excluded
+    # for a short step, and 563 of the eligible turns,
+    # 41.8 percent, reverse above 150 degrees, with
+    # median heading change 142.8 degrees. That high
+    # share is the expected fingerprint of redrawn
+    # noise, a scale check on the maths, not an identity
+    # swap claim about real footage, where a real sharp
+    # turn can also reverse heading.
+    demo = demo_result()
+    assert demo["version"] == 52
+    assert "direction_reversal_audit" in demo
+    audit = demo["direction_reversal_audit"]
+    assert audit["frames_total"] == 151
+    assert audit["usable_frames"] == 151
+    assert audit["unusable_frames_excluded"] == 0
+    assert audit["frames_bad_players"] == 0
+    assert audit["frames_bad_time"] == 0
+    assert audit["player_entries"] == 3322
+    assert audit["distinct_tracks"] == 22
+    assert audit["appearances"] == 3322
+    assert audit["tracks_with_step_pairs"] == 22
+    assert audit["appearance_pairs"] == 3300
+    assert audit["step_pairs"] == 3300
+    assert audit["pairs_excluded_long_gap"] == 0
+    assert audit["pairs_excluded_nonpositive_dt"] == 0
+    assert audit["turn_candidates"] == 3278
+    assert audit["eligible_turns"] == 1348
+    assert audit["turns_excluded_short_step"] == 1930
+    assert audit["turns_excluded_invalid_step"] == 0
+    assert audit["reversal_turns"] == 563
+    assert audit["reversal_share_of_eligible_pct"] == 41.8
+    assert audit["median_heading_change_deg"] == 142.8
+    assert audit["mean_heading_change_deg"] == 130.6
+    assert audit["max_heading_change_deg"] == 180.0
+    assert audit["reversal_runs"] == 399
+    assert audit["median_run_duration_s"] == 0.4
+    assert audit["mean_run_duration_s"] == 0.48
+    assert audit["max_run_duration_s"] == 1.4
+    assert audit["max_run_turns"] == 6
+    assert audit["zigzag_runs"] == 30
+    assert audit["zigzag_share_of_runs_pct"] == 7.5
+    assert audit["tracks_with_eligible_turns"] == 22
+    assert audit["tracks_with_reversal"] == 22
+    assert audit["tracks_with_reversal_share_pct"] == 100.0
+    assert audit["tracks_with_zigzag_run"] == 18
+    assert audit["tracks_with_zigzag_share_pct"] == 81.8
+    assert audit["max_reversals_per_track"] == 35
     assert audit["small_sample"] is False

@@ -3661,3 +3661,163 @@ def test_track_passes_carry_air_mass(monkeypatch):
     assert p['air_mass_available'] is False
     assert p['air_mass_maximum_to_minimum_ratio'] is None
     assert 'truncated' in p['air_mass_verdict']
+
+def test_pass_doppler_profile_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    # Hand checked: shift kHz = -frequency MHz * 1000 *
+    # range rate km/s / 299792.458. Ranges 1800, 1200, 900,
+    # 1100, 1700 km on the 2 minute grid give rates -5.0,
+    # -2.5, +1.67, +5.0 km/s. At 145.8 MHz the factor is
+    # 145800 / 299792.458, about 0.48634 kHz per km/s, so
+    # shifts are about +2.43, +1.22, -0.81, -2.43 kHz.
+    # Swing 2.43 - (-2.43) is about 4.86 kHz, mean absolute
+    # shift about 1.72 kHz, received extremes about
+    # 145.80243 and 145.79757 MHz, one zero crossing at the
+    # 900 km closest sample at minute 4.
+    r=app.pass_doppler_profile(
+        [at(0,16,1800),at(2,40,1200),at(4,50,900),
+         at(6,44,1100),at(8,16,1700)])
+    assert r['doppler_profile_available'] is True
+    assert r['doppler_profile_downlink_mhz']==145.8
+    assert r['doppler_profile_first_interval_shift_khz']==2.43
+    assert r['doppler_profile_last_interval_shift_khz']==-2.43
+    assert r['doppler_profile_maximum_shift_khz']==2.43
+    assert r['doppler_profile_maximum_range_rate_km_s']==-5.0
+    assert r['doppler_profile_maximum_interval_start']==at(0,16,1800)[0].isoformat()
+    assert r['doppler_profile_maximum_interval_end']==at(2,40,1200)[0].isoformat()
+    assert r['doppler_profile_minimum_shift_khz']==-2.43
+    assert r['doppler_profile_minimum_range_rate_km_s']==5.0
+    assert r['doppler_profile_minimum_interval_start']==at(6,44,1100)[0].isoformat()
+    assert r['doppler_profile_total_swing_khz']==4.86
+    assert r['doppler_profile_mean_abs_shift_khz']==1.72
+    assert r['doppler_profile_highest_received_mhz']==145.80243
+    assert r['doppler_profile_lowest_received_mhz']==145.79757
+    assert r['doppler_profile_sign_change_count']==1
+    assert r['doppler_profile_single_zero_crossing'] is True
+    assert r['doppler_profile_crossing_start']==at(4,50,900)[0].isoformat()
+    assert r['doppler_profile_crossing_end']==at(4,50,900)[0].isoformat()
+    assert r['doppler_profile_closest_sample_time']==at(4,50,900)[0].isoformat()
+    assert r['doppler_profile_interval_count']==4
+    assert r['doppler_profile_sample_count']==5
+    assert 'sampled Doppler profile' in r['doppler_profile_verdict']
+    assert 'understate' in r['doppler_profile_note']
+    assert 'do not replace the instantaneous' in r['doppler_profile_note']
+
+def test_pass_doppler_profile_scaling_flat_and_irregular():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    samples=[at(0,16,1800),at(2,40,1200),at(4,50,900),
+             at(6,44,1100),at(8,16,1700)]
+    # Doubling the downlink frequency doubles every shift:
+    # swing about 9.73 kHz at 291.6 MHz against 4.86 kHz
+    # at 145.8 MHz, same zero crossing.
+    r=app.pass_doppler_profile(samples,291.6)
+    assert r['doppler_profile_maximum_shift_khz']==4.86
+    assert r['doppler_profile_total_swing_khz']==9.73
+    assert r['doppler_profile_single_zero_crossing'] is True
+    # Flat minimum: rates -5.0, 0, +5.0 km/s. The zero
+    # interval is ignored for sign flips, so still one
+    # crossing, bracketed across the flat stretch.
+    r=app.pass_doppler_profile(
+        [at(0,20,1500),at(2,50,900),at(4,50,900),
+         at(6,20,1500)])
+    assert r['doppler_profile_maximum_shift_khz']==2.43
+    assert r['doppler_profile_minimum_shift_khz']==-2.43
+    assert r['doppler_profile_sign_change_count']==1
+    assert r['doppler_profile_single_zero_crossing'] is True
+    assert r['doppler_profile_crossing_start']==at(2,50,900)[0].isoformat()
+    assert r['doppler_profile_crossing_end']==at(4,50,900)[0].isoformat()
+    assert 'flat stretch' in r['doppler_profile_verdict']
+    # Irregular spacing divides by real elapsed seconds:
+    # 1500 to 1200 km in 60 s is -5.0 km/s (+2.43 kHz),
+    # 1200 to 1800 km in 180 s is +3.33 km/s (-1.62 kHz).
+    r=app.pass_doppler_profile(
+        [at(0,20,1500),at(1,50,1200),at(4,20,1800)])
+    assert r['doppler_profile_first_interval_shift_khz']==2.43
+    assert r['doppler_profile_last_interval_shift_khz']==-1.62
+    assert r['doppler_profile_total_swing_khz']==4.05
+    # Approaching only: no sign change, no crossing claimed.
+    r=app.pass_doppler_profile(
+        [at(0,20,1800),at(2,40,1200),at(4,50,900)])
+    assert r['doppler_profile_minimum_shift_khz']>0
+    assert r['doppler_profile_sign_change_count']==0
+    assert r['doppler_profile_single_zero_crossing'] is False
+    assert r['doppler_profile_crossing_start'] is None
+    assert 'no sampled receding interval' in r['doppler_profile_verdict']
+
+def test_pass_doppler_profile_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,range_km):
+        return (t0+timedelta(minutes=minutes),el,range_km)
+    samples=[at(0,16,1800),at(2,40,1200),at(4,50,900),
+             at(6,44,1100),at(8,16,1700)]
+    r=app.pass_doppler_profile(samples,complete=False)
+    assert r['doppler_profile_available'] is False
+    assert r['doppler_profile_maximum_shift_khz'] is None
+    assert r['doppler_profile_total_swing_khz'] is None
+    assert 'truncated' in r['doppler_profile_verdict']
+    naive=(datetime(2026,1,1),40,1200)
+    cases=[None,[],'nope',[at(0,20,1500),at(2,50,900)],
+           [at(0,20,1500),at(6,50,900),at(8,20,1500)],
+           [at(4,50,900),at(2,40,1200),at(0,16,1800)],
+           [at(0,5,1800),at(2,40,1200),at(4,50,900)],
+           [at(0,16,0),at(2,40,1200),at(4,50,900)],
+           [at(0,16,True),at(2,40,1200),at(4,50,900)],
+           [at(0,16,math.nan),at(2,40,1200),at(4,50,900)],
+           [at(0,16,1800),naive,at(4,50,900)],
+           [(t0,16),at(2,40,1200),at(4,50,900)]]
+    for bad in cases:
+        r=app.pass_doppler_profile(bad)
+        assert r['doppler_profile_available'] is False
+        assert r['doppler_profile_maximum_shift_khz'] is None
+        assert r['doppler_profile_total_swing_khz'] is None
+        assert r['doppler_profile_verdict'].startswith('unavailable, ')
+        assert 'understate' in r['doppler_profile_note']
+    for bad_frequency in [0,-145.8,10001,'145.8',True,math.nan,None]:
+        r=app.pass_doppler_profile(samples,bad_frequency)
+        assert r['doppler_profile_available'] is False
+        assert r['doppler_profile_downlink_mhz'] is None
+        assert r['doppler_profile_verdict'].startswith('unavailable, ')
+
+def test_track_passes_carry_doppler_profile(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['doppler_profile_available'] is True
+    assert p['doppler_profile_downlink_mhz']==145.8
+    # Approaching intervals shift up, receding intervals
+    # shift down, and the swing spans the two extremes.
+    assert p['doppler_profile_maximum_shift_khz']>0
+    assert p['doppler_profile_minimum_shift_khz']<0
+    assert abs(p['doppler_profile_total_swing_khz']
+               -(p['doppler_profile_maximum_shift_khz']
+                 -p['doppler_profile_minimum_shift_khz']))<=0.02
+    assert p['doppler_profile_highest_received_mhz']>145.8
+    assert p['doppler_profile_lowest_received_mhz']<145.8
+    assert p['doppler_profile_single_zero_crossing'] is True
+    assert p['doppler_profile_crossing_start']==p['doppler_profile_closest_sample_time']
+    assert 'sampled Doppler profile' in p['doppler_profile_verdict']
+    assert 'do not replace the instantaneous' in p['doppler_profile_note']
+    # The instantaneous Doppler estimates still sit beside it.
+    assert 'doppler_shift_khz' in p['doppler_peak']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so no Doppler profile is claimed.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['doppler_profile_available'] is False
+    assert p['doppler_profile_total_swing_khz'] is None
+    assert 'truncated' in p['doppler_profile_verdict']
