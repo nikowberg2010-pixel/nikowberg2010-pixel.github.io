@@ -3036,3 +3036,163 @@ def test_track_passes_carry_azimuth_continuity_audit(monkeypatch):
     assert p['azimuth_continuity_available'] is False
     assert p['azimuth_continuity_signed_travel_deg'] is None
     assert 'truncated' in p['azimuth_continuity_verdict']
+
+def test_pass_crossing_timing_sensitivity_hand_checked_equal():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked symmetric case. Rise bracket 4 to 16 degrees
+    # over 2 minutes: slope plus 12 over 2 = plus 6 degrees per
+    # minute, sensitivity 60 over 6 = 10.0 seconds per degree,
+    # 1.0 seconds per 0.1 degree, crossing fraction
+    # (10 minus 4) over 12 = 0.5. Set bracket 16 back to 4
+    # degrees mirrors it: slope minus 6, 10.0 seconds per
+    # degree, fraction (16 minus 10) over 12 = 0.5 measured
+    # through the bracket. Equal sensitivity, ratio 1.0.
+    r=app.pass_crossing_timing_sensitivity(
+        at(-2,4),
+        [at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)],
+        at(10,4))
+    assert r['crossing_timing_available'] is True
+    assert r['crossing_timing_threshold_deg']==10.0
+    assert r['crossing_timing_rise_slope_deg_per_min']==6.0
+    assert r['crossing_timing_set_slope_deg_per_min']==-6.0
+    assert r['crossing_timing_rise_seconds_per_degree']==10.0
+    assert r['crossing_timing_set_seconds_per_degree']==10.0
+    assert r['crossing_timing_rise_seconds_per_tenth_degree']==1.0
+    assert r['crossing_timing_set_seconds_per_tenth_degree']==1.0
+    assert r['crossing_timing_rise_bracket_minutes']==2.0
+    assert r['crossing_timing_set_bracket_minutes']==2.0
+    assert r['crossing_timing_rise_crossing_fraction']==0.5
+    assert r['crossing_timing_set_crossing_fraction']==0.5
+    assert r['crossing_timing_more_sensitive_crossing']=='equal'
+    assert r['crossing_timing_sensitivity_ratio']==1.0
+    assert r['crossing_timing_worst_seconds_per_degree']==10.0
+    assert r['crossing_timing_best_seconds_per_degree']==10.0
+    assert 'equally sensitive' in r['crossing_timing_verdict']
+    assert 'not an error estimate' in r['crossing_timing_note']
+    assert 'TLE age can shift the whole pass' in r['crossing_timing_note']
+
+def test_pass_crossing_timing_sensitivity_shallow_and_irregular():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Hand checked shallow rise, steep set. Rise bracket 7 to
+    # 13 degrees over 2 minutes: slope plus 3 degrees per
+    # minute, 60 over 3 = 20.0 seconds per degree, 2.0 per
+    # 0.1 degree, fraction (10 minus 7) over 6 = 0.5. Set
+    # bracket 16 to minus 8 degrees over 2 minutes: slope
+    # minus 12, 60 over 12 = 5.0 seconds per degree, fraction
+    # (16 minus 10) over 24 = 0.25. The rise crossing is more
+    # sensitive by a ratio of 20 over 5 = 4.0.
+    r=app.pass_crossing_timing_sensitivity(
+        at(-2,7),[at(0,13),at(2,40),at(4,16)],at(6,-8))
+    assert r['crossing_timing_available'] is True
+    assert r['crossing_timing_rise_slope_deg_per_min']==3.0
+    assert r['crossing_timing_set_slope_deg_per_min']==-12.0
+    assert r['crossing_timing_rise_seconds_per_degree']==20.0
+    assert r['crossing_timing_set_seconds_per_degree']==5.0
+    assert r['crossing_timing_rise_seconds_per_tenth_degree']==2.0
+    assert r['crossing_timing_set_seconds_per_tenth_degree']==0.5
+    assert r['crossing_timing_rise_crossing_fraction']==0.5
+    assert r['crossing_timing_set_crossing_fraction']==0.25
+    assert r['crossing_timing_more_sensitive_crossing']=='rise'
+    assert r['crossing_timing_sensitivity_ratio']==4.0
+    assert r['crossing_timing_worst_seconds_per_degree']==20.0
+    assert r['crossing_timing_best_seconds_per_degree']==5.0
+    assert 'rise crossing is more sensitive' in r['crossing_timing_verdict']
+    # Irregular brackets divide by real elapsed minutes. Rise
+    # bracket 1 to 13 degrees over 1 minute: slope plus 12,
+    # 5.0 seconds per degree, fraction 9 over 12 = 0.75. Set
+    # bracket 30 to 4 degrees over 3 minutes: slope minus
+    # 26 over 3 = minus 8.67 degrees per minute, 60 over
+    # 8.6667 = 6.92 seconds per degree, fraction 20 over 26
+    # = 0.769. The set crossing is more sensitive, ratio
+    # 6.9231 over 5 = 1.38.
+    r=app.pass_crossing_timing_sensitivity(
+        at(-1,1),[at(0,13),at(2,30)],at(5,4))
+    assert r['crossing_timing_rise_slope_deg_per_min']==12.0
+    assert r['crossing_timing_set_slope_deg_per_min']==-8.67
+    assert r['crossing_timing_rise_seconds_per_degree']==5.0
+    assert r['crossing_timing_set_seconds_per_degree']==6.92
+    assert r['crossing_timing_rise_bracket_minutes']==1.0
+    assert r['crossing_timing_set_bracket_minutes']==3.0
+    assert r['crossing_timing_rise_crossing_fraction']==0.75
+    assert r['crossing_timing_set_crossing_fraction']==0.769
+    assert r['crossing_timing_more_sensitive_crossing']=='set'
+    assert r['crossing_timing_sensitivity_ratio']==1.38
+
+def test_pass_crossing_timing_sensitivity_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,16),at(2,40),at(4,16)]
+    # Truncated at either window edge: one crossing has no
+    # bracket, so the other crossing is not rated alone.
+    for pre,end in ((None,at(6,4)),(at(-2,4),None),(None,None)):
+        r=app.pass_crossing_timing_sensitivity(pre,samples,end)
+        assert r['crossing_timing_available'] is False
+        assert r['crossing_timing_rise_seconds_per_degree'] is None
+        assert r['crossing_timing_more_sensitive_crossing'] is None
+        assert 'truncated' in r['crossing_timing_verdict']
+    # Missing, unreadable, unbracketed, out of pass, gapped,
+    # out of order, bad threshold and mixed timezone input all
+    # return unavailable, never raise.
+    naive=(datetime(2026,1,1,0,2),40)
+    cases=[(at(-2,4),[],at(6,4)),
+           (at(-2,4),None,at(6,4)),
+           (at(-2,4),'nope',at(6,4)),
+           (at(-2,4),[at(0,math.nan),at(2,40)],at(6,4)),
+           (at(-2,math.inf),samples,at(6,4)),
+           (at(-2,4),[at(0,True),at(2,40)],at(6,4)),
+           (at(-2,12),samples,at(6,4)),
+           (at(-2,4),samples,at(6,12)),
+           (at(-2,4),[at(0,10),at(2,40)],at(6,4)),
+           (at(-2,4),[at(0,95),at(2,40)],at(6,4)),
+           (at(-2,4),[at(0,16),at(6,40)],at(8,4)),
+           (at(-2,4),[at(2,40),at(0,16)],at(6,4)),
+           (at(0,4),samples,at(6,4)),
+           ((t0,4,9),samples,at(6,4)),
+           (('nope',4),samples,at(6,4)),
+           (at(-2,4),[at(0,16),naive,at(4,16)],at(6,4))]
+    for pre,bad,end in cases:
+        r=app.pass_crossing_timing_sensitivity(pre,bad,end)
+        assert r['crossing_timing_available'] is False
+        assert r['crossing_timing_rise_slope_deg_per_min'] is None
+        assert r['crossing_timing_sensitivity_ratio'] is None
+        assert r['crossing_timing_verdict'].startswith('unavailable, ')
+        assert 'not an error estimate' in r['crossing_timing_note']
+    for bad_threshold in (math.nan,True,'10',-1,90):
+        r=app.pass_crossing_timing_sensitivity(
+            at(-2,4),samples,at(6,4),threshold_deg=bad_threshold)
+        assert r['crossing_timing_available'] is False
+
+def test_track_passes_carry_crossing_timing_sensitivity(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['crossing_timing_available'] is True
+    # Rise slope climbs through the threshold and set slope
+    # falls through it, and the sensitivity ordering is sane.
+    assert p['crossing_timing_rise_slope_deg_per_min']>0
+    assert p['crossing_timing_set_slope_deg_per_min']<0
+    assert p['crossing_timing_worst_seconds_per_degree']>=p['crossing_timing_best_seconds_per_degree']
+    assert p['crossing_timing_sensitivity_ratio']>=1.0
+    assert p['crossing_timing_more_sensitive_crossing'] in ('rise','set','equal')
+    assert 'crossing timing sensitivity' in p['crossing_timing_verdict']
+    assert 'not an error estimate' in p['crossing_timing_note']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so no crossing is rated in the pass dict.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['crossing_timing_available'] is False
+    assert p['crossing_timing_rise_seconds_per_degree'] is None
+    assert 'truncated' in p['crossing_timing_verdict']

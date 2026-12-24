@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 47
+VERSION = 48
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -5693,6 +5693,375 @@ def detection_count_stability_audit(frames,
     }
 
 
+def pitch_bounds_audit(frames, far_outside_m=5.0):
+    """Audit stored positions against the pitch bounds (v48).
+
+    Every distance, third, channel, shape, and proximity
+    number trusts that stored player and ball positions
+    sit on the 105 m by 68 m pitch the homography maps
+    onto, yet nothing reported how many stored positions
+    fall outside that rectangle. That is the first check
+    when calibration extrapolates beyond the clicked
+    landmarks: a homography fitted to landmarks in one
+    part of the frame can throw far side detections
+    metres past a touchline or goal line, and those
+    positions then stretch team shape, shift centroids,
+    and land in end thirds as if they were real. A
+    usable frame is a dict whose players value is a
+    list or tuple, the stored frame schema in this app.
+    A frame that is not a dict, or whose players value
+    is missing or not a list or tuple, is excluded and
+    counted, never read as an empty pitch, and its ball
+    value is not audited either. A player entry counts
+    when it is a dict with a usable track id (an integer
+    that is not a bool, or a non empty string) and a
+    usable position (at least two finite numbers), the
+    same entry rule as the player track audit. Entries
+    failing that rule are excluded and counted by
+    cause, an entry with an unknown team label still
+    counts, and a duplicate track id in one frame is
+    counted as its own stored entry, because the other
+    stats read the stored list as stored, with the
+    duplicate entries and frames carrying one reported
+    separately. The ball is audited on the same usable
+    frames: a missing or None ball is no ball, a usable
+    point is a ball sample, and anything else is a bad
+    ball position, counted and excluded.
+
+    A position exactly on a line, x of 0 or 105 or y of
+    0 or 68, is inside, boundary included. Outside is
+    strictly past a line. Each outside entry is counted
+    by side, low x, high x, low y, and high y, and a
+    corner entry past two lines counts on both sides,
+    so the side counts can sum to more than the number
+    of outside entries. The overshoot of an outside
+    entry is the largest single axis distance past a
+    line, max of minus x, x minus 105, minus y, and y
+    minus 68, so a corner entry 5 m past each line has
+    an overshoot of 5 m, not the longer diagonal to the
+    corner. It reports the median, mean, and largest
+    player overshoot, the share of player entries and
+    of usable frames with an outside player, how many
+    distinct tracks ever sit outside, and the observed
+    player x and y range. A far outside entry is
+    strictly more than 5 m past a line, so exactly 5 m
+    is outside but not far. The ball gets the same
+    inside, outside, side, overshoot, and far outside
+    treatment on its own samples, never pooled with
+    players, because the ball legitimately leaves the
+    pitch far more often than a player does.
+
+    Limits, stated plainly. An outside position does
+    not prove calibration or detection failed. Players
+    step off the pitch to take a throw in or a corner,
+    run past a goal line chasing a ball, stand behind
+    the goal, or leave the field for treatment, and the
+    ball is out of play for throw ins, goal kicks, and
+    corners, so a small outside share near a line can
+    be exactly right. A small overshoot can also be
+    ordinary mapping noise: the stored point is a
+    detection centre mapped through the homography, not
+    a surveyed foot position, so a player standing on
+    the line can store a metre past it. The pattern is
+    what matters: many entries far outside, one side
+    carrying almost all of the overshoot, or the same
+    tracks outside for long stretches points at
+    extrapolation beyond the landmarks, a wrong
+    landmark, or detections on people who are not
+    players, while a few entries a metre past a line
+    near a restart do not. The reverse does not hold
+    either: every position inside the rectangle does
+    not prove calibration is right, because a shifted
+    or squeezed homography can keep every stored point
+    on the pitch while putting each one in the wrong
+    place. Stored frames are after stitching, merging,
+    cleaning, and smoothing, so this audits the
+    positions the stats used, not raw detections, and
+    smoothing can pull a raw outside point back inside
+    or push an inside point out. The audit deletes and
+    repairs nothing: every other stat still uses the
+    stored positions exactly as stored, including
+    outside ones, so a large far outside share means
+    shape, third, and channel numbers deserve a look,
+    not automatic distrust of the whole clip. With no
+    usable player entry the player shares, range, and
+    overshoot stats are unavailable, not zero, and with
+    no outside entry the overshoot stats are
+    unavailable rather than zero, because no overshoot
+    was observed. The same rule holds for ball samples
+    and ball overshoot. Fewer than 30 usable frames is
+    flagged small sample, and consecutive frames are
+    not independent observations. Bad input never
+    raises: anything that is not a list or tuple of
+    frames is treated as no frames, and an unusable
+    far outside threshold falls back to its default.
+    Synthetic tests only so far; no real footage result
+    is claimed for v48.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(far_outside_m)
+            and far_outside_m > 0):
+        far_outside_m = 5.0
+    far_outside_m = float(far_outside_m)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    frames_with_outside_player = 0
+    player_outside = 0
+    player_sides = {"low_x": 0, "high_x": 0,
+                    "low_y": 0, "high_y": 0}
+    player_overshoots = []
+    player_far_outside = 0
+    tracks_seen = set()
+    tracks_outside = set()
+    xs = []
+    ys = []
+    ball_samples = 0
+    frames_no_ball = 0
+    frames_bad_ball = 0
+    ball_outside = 0
+    ball_sides = {"low_x": 0, "high_x": 0,
+                  "low_y": 0, "high_y": 0}
+    ball_overshoots = []
+    ball_far_outside = 0
+
+    def audit_point(x, y, sides):
+        overshoot = max(-x, x - PITCH_W, -y, y - PITCH_H)
+        if overshoot <= 0:
+            return None
+        if x < 0:
+            sides["low_x"] += 1
+        if x > PITCH_W:
+            sides["high_x"] += 1
+        if y < 0:
+            sides["low_y"] += 1
+        if y > PITCH_H:
+            sides["high_y"] += 1
+        return overshoot
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            continue
+        usable_frames += 1
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        frame_has_outside = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+            seen_in_frame.add(track_id)
+            tracks_seen.add(track_id)
+            x = float(entry["pos"][0])
+            y = float(entry["pos"][1])
+            xs.append(x)
+            ys.append(y)
+            overshoot = audit_point(x, y, player_sides)
+            if overshoot is not None:
+                player_outside += 1
+                frame_has_outside = True
+                tracks_outside.add(track_id)
+                player_overshoots.append(overshoot)
+                if overshoot > far_outside_m:
+                    player_far_outside += 1
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        if frame_has_outside:
+            frames_with_outside_player += 1
+        ball = frame.get("ball")
+        if ball is None:
+            frames_no_ball += 1
+        elif not usable_point(ball):
+            frames_bad_ball += 1
+        else:
+            ball_samples += 1
+            overshoot = audit_point(float(ball[0]),
+                                    float(ball[1]),
+                                    ball_sides)
+            if overshoot is not None:
+                ball_outside += 1
+                ball_overshoots.append(overshoot)
+                if overshoot > far_outside_m:
+                    ball_far_outside += 1
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(count, total):
+        if not total:
+            return None
+        return rounded(100 * count / total)
+
+    return {
+        "pitch_w_m": PITCH_W,
+        "pitch_h_m": PITCH_H,
+        "far_outside_m": far_outside_m,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "player_entries_inside": player_entries - player_outside,
+        "player_entries_outside": player_outside,
+        "player_outside_share_pct":
+            share_pct(player_outside, player_entries),
+        "frames_with_outside_player":
+            frames_with_outside_player,
+        "frames_with_outside_player_share_pct":
+            share_pct(frames_with_outside_player,
+                      usable_frames),
+        "player_outside_low_x": player_sides["low_x"],
+        "player_outside_high_x": player_sides["high_x"],
+        "player_outside_low_y": player_sides["low_y"],
+        "player_outside_high_y": player_sides["high_y"],
+        "player_overshoot_median_m":
+            rounded(median(player_overshoots), 2),
+        "player_overshoot_mean_m": (
+            rounded(sum(player_overshoots)
+                    / len(player_overshoots), 2)
+            if player_overshoots else None),
+        "player_overshoot_max_m": (
+            rounded(max(player_overshoots), 2)
+            if player_overshoots else None),
+        "player_far_outside_entries": player_far_outside,
+        "player_far_outside_share_of_outside_pct":
+            share_pct(player_far_outside, player_outside),
+        "distinct_tracks": len(tracks_seen),
+        "distinct_tracks_ever_outside": len(tracks_outside),
+        "distinct_tracks_ever_outside_share_pct":
+            share_pct(len(tracks_outside), len(tracks_seen)),
+        "player_min_x_m": rounded(min(xs), 2) if xs else None,
+        "player_max_x_m": rounded(max(xs), 2) if xs else None,
+        "player_min_y_m": rounded(min(ys), 2) if ys else None,
+        "player_max_y_m": rounded(max(ys), 2) if ys else None,
+        "ball_samples": ball_samples,
+        "frames_no_ball": frames_no_ball,
+        "frames_bad_ball": frames_bad_ball,
+        "ball_inside": ball_samples - ball_outside,
+        "ball_outside": ball_outside,
+        "ball_outside_share_pct":
+            share_pct(ball_outside, ball_samples),
+        "ball_outside_low_x": ball_sides["low_x"],
+        "ball_outside_high_x": ball_sides["high_x"],
+        "ball_outside_low_y": ball_sides["low_y"],
+        "ball_outside_high_y": ball_sides["high_y"],
+        "ball_overshoot_median_m":
+            rounded(median(ball_overshoots), 2),
+        "ball_overshoot_mean_m": (
+            rounded(sum(ball_overshoots)
+                    / len(ball_overshoots), 2)
+            if ball_overshoots else None),
+        "ball_overshoot_max_m": (
+            rounded(max(ball_overshoots), 2)
+            if ball_overshoots else None),
+        "ball_far_outside_samples": ball_far_outside,
+        "ball_far_outside_share_of_outside_pct":
+            share_pct(ball_far_outside, ball_outside),
+        "small_sample": usable_frames < 30,
+        "note": ("Pitch bounds audit over usable stored "
+                 "frames: stored player entries and ball "
+                 "samples inside or strictly outside the "
+                 "105 m by 68 m pitch rectangle, boundary "
+                 "included as inside, outside counted by "
+                 "side with a corner entry counting on "
+                 "both sides, overshoot as the largest "
+                 "single axis distance past a line, far "
+                 "outside strictly more than 5 m past a "
+                 "line, distinct tracks ever outside, and "
+                 "the observed player x and y range, with "
+                 "the ball reported on its own samples "
+                 "and never pooled with players. An "
+                 "outside position does not prove "
+                 "calibration or detection failed: "
+                 "players step off for a throw in or a "
+                 "corner, run past a goal line, or stand "
+                 "behind the goal, and the ball is out "
+                 "of play for throw ins, goal kicks, and "
+                 "corners, so a small outside share near "
+                 "a line can be exactly right, and a "
+                 "small overshoot can be ordinary mapping "
+                 "noise. Many entries far outside, one "
+                 "side carrying almost all of the "
+                 "overshoot, or the same tracks outside "
+                 "for long stretches points at "
+                 "extrapolation beyond the landmarks or "
+                 "a wrong landmark. Every position inside "
+                 "does not prove calibration is right, "
+                 "because a shifted or squeezed "
+                 "homography can keep every point on the "
+                 "pitch in the wrong place. Stored frames "
+                 "are after stitching, cleaning, and "
+                 "smoothing, so this audits the positions "
+                 "the stats used, not raw detections. "
+                 "The audit deletes and repairs nothing: "
+                 "other stats still use stored positions "
+                 "as stored, including outside ones. "
+                 "Under 30 usable frames is flagged "
+                 "small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -6669,7 +7038,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "frame_sampling_audit":
                 frame_sampling_audit(frames_out),
             "detection_count_stability_audit":
-                detection_count_stability_audit(frames_out)}
+                detection_count_stability_audit(frames_out),
+            "pitch_bounds_audit":
+                pitch_bounds_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -7638,6 +8009,60 @@ def export():
                          count_audit.get("low_count_fraction", ""),
                          count_audit.get("high_count_multiple", ""),
                          count_audit.get("small_sample", "")])
+    bounds_audit = result.get("pitch_bounds_audit") or {}
+    if bounds_audit:
+        writer.writerow([]); writer.writerow(["pitch_bounds_audit", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "player_entries_inside", "player_entries_outside", "player_outside_share_pct", "frames_with_outside_player", "frames_with_outside_player_share_pct", "player_outside_low_x", "player_outside_high_x", "player_outside_low_y", "player_outside_high_y", "player_overshoot_median_m", "player_overshoot_mean_m", "player_overshoot_max_m", "player_far_outside_entries", "player_far_outside_share_of_outside_pct", "distinct_tracks", "distinct_tracks_ever_outside", "distinct_tracks_ever_outside_share_pct", "player_min_x_m", "player_max_x_m", "player_min_y_m", "player_max_y_m", "ball_samples", "frames_no_ball", "frames_bad_ball", "ball_inside", "ball_outside", "ball_outside_share_pct", "ball_outside_low_x", "ball_outside_high_x", "ball_outside_low_y", "ball_outside_high_y", "ball_overshoot_median_m", "ball_overshoot_mean_m", "ball_overshoot_max_m", "ball_far_outside_samples", "ball_far_outside_share_of_outside_pct", "pitch_w_m", "pitch_h_m", "far_outside_m", "small_sample"])
+        writer.writerow(["pitch_bounds_audit",
+                         bounds_audit.get("frames_total", ""),
+                         bounds_audit.get("usable_frames", ""),
+                         bounds_audit.get("unusable_frames_excluded", ""),
+                         bounds_audit.get("frames_bad_players", ""),
+                         bounds_audit.get("player_entries", ""),
+                         bounds_audit.get("invalid_track_entries", ""),
+                         bounds_audit.get("invalid_position_entries", ""),
+                         bounds_audit.get("unknown_team_entries", ""),
+                         bounds_audit.get("duplicate_track_entries", ""),
+                         bounds_audit.get("frames_with_duplicate_track", ""),
+                         bounds_audit.get("player_entries_inside", ""),
+                         bounds_audit.get("player_entries_outside", ""),
+                         bounds_audit.get("player_outside_share_pct", ""),
+                         bounds_audit.get("frames_with_outside_player", ""),
+                         bounds_audit.get("frames_with_outside_player_share_pct", ""),
+                         bounds_audit.get("player_outside_low_x", ""),
+                         bounds_audit.get("player_outside_high_x", ""),
+                         bounds_audit.get("player_outside_low_y", ""),
+                         bounds_audit.get("player_outside_high_y", ""),
+                         bounds_audit.get("player_overshoot_median_m", ""),
+                         bounds_audit.get("player_overshoot_mean_m", ""),
+                         bounds_audit.get("player_overshoot_max_m", ""),
+                         bounds_audit.get("player_far_outside_entries", ""),
+                         bounds_audit.get("player_far_outside_share_of_outside_pct", ""),
+                         bounds_audit.get("distinct_tracks", ""),
+                         bounds_audit.get("distinct_tracks_ever_outside", ""),
+                         bounds_audit.get("distinct_tracks_ever_outside_share_pct", ""),
+                         bounds_audit.get("player_min_x_m", ""),
+                         bounds_audit.get("player_max_x_m", ""),
+                         bounds_audit.get("player_min_y_m", ""),
+                         bounds_audit.get("player_max_y_m", ""),
+                         bounds_audit.get("ball_samples", ""),
+                         bounds_audit.get("frames_no_ball", ""),
+                         bounds_audit.get("frames_bad_ball", ""),
+                         bounds_audit.get("ball_inside", ""),
+                         bounds_audit.get("ball_outside", ""),
+                         bounds_audit.get("ball_outside_share_pct", ""),
+                         bounds_audit.get("ball_outside_low_x", ""),
+                         bounds_audit.get("ball_outside_high_x", ""),
+                         bounds_audit.get("ball_outside_low_y", ""),
+                         bounds_audit.get("ball_outside_high_y", ""),
+                         bounds_audit.get("ball_overshoot_median_m", ""),
+                         bounds_audit.get("ball_overshoot_mean_m", ""),
+                         bounds_audit.get("ball_overshoot_max_m", ""),
+                         bounds_audit.get("ball_far_outside_samples", ""),
+                         bounds_audit.get("ball_far_outside_share_of_outside_pct", ""),
+                         bounds_audit.get("pitch_w_m", ""),
+                         bounds_audit.get("pitch_h_m", ""),
+                         bounds_audit.get("far_outside_m", ""),
+                         bounds_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -8058,7 +8483,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}${pitchBoundsLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -8084,6 +8509,7 @@ function ballAuditLine(team){if(team!==0)return '';const q=result.ball_track_aud
 function playerAuditLine(team){if(team!==0)return '';const q=result.player_track_audit;if(!q||!q.timed_frames||!q.distinct_tracks||q.within_span_coverage_pct===null)return '';const gap=q.max_return_gap_s===null?'':', longest return gap '+q.max_return_gap_s+' s';return '<br>Player track audit (both teams): '+q.distinct_tracks+' stored tracks in '+q.total_segments+' segments, '+q.multi_segment_tracks+' tracks broken into more than one segment, within span coverage '+q.within_span_coverage_pct+'% ('+q.missing_frames_in_span+' missing frames inside track spans)'+gap+', '+q.short_tracks+' short tracks under 5 appearances, '+q.duplicate_track_entries+' duplicate id entries (absence can mean off screen, substituted, occluded, or camera crop, distinct tracks are not distinct people and an id can swap player while staying present, stored frames are after stitching and cleaning so this audits the tracks the stats used not raw detections, and other stats still include fragmented and short tracks)';}
 function samplingAuditLine(team){if(team!==0)return '';const q=result.frame_sampling_audit;if(!q||q.median_interval_s===null||q.median_interval_s===undefined)return '';const gap=q.long_gap_steps?(', '+q.long_gap_steps+' long gaps over twice the median, longest '+q.longest_long_gap_s+' s, about '+q.estimated_missing_sampled_frames+' missing sampled frames estimated if the median cadence was meant to run through them'):(', no long gaps over twice the median');return '<br>Frame sampling audit (both teams): '+q.timed_frames+' timed frames over a stored span of '+q.stored_span_s+' s, median interval '+q.median_interval_s+' s (about '+q.typical_sampled_fps_est+' sampled fps), '+q.intervals_within_tolerance_share_pct+'% of intervals within 10% of the median, '+q.duplicate_steps+' duplicate and '+q.backwards_steps+' backwards steps'+gap+' (stored frames are sampled frames, so this cannot see dropped source frames between samples and sampled fps is not the source video frame rate, regular timestamps do not prove positions or tracking are right, small jitter can come from timestamps rounded to hundredths, and other stats still use stored timestamps as stored)';}
 function detectionCountLine(team){if(team!==0)return '';const q=result.detection_count_stability_audit;if(!q||!q.usable_frames||q.median_count===null||q.median_count===undefined)return '';const run=q.longest_low_run_frames?(', longest low count run '+q.longest_low_run_frames+' frames'+(q.longest_low_run_s===null?'':' spanning '+q.longest_low_run_s+' s from first to last low frame')):(', no low count run');const change=q.steps_total?(', count unchanged in '+q.unchanged_share_pct+'% of neighbouring steps, mean absolute change '+q.mean_abs_change+' players, largest jump '+q.max_abs_change):(', no neighbouring usable frame pair for a count change');const high=q.frames_high_count===null?'':', '+q.frames_high_count+' high count frames at least one and a half times the median';return '<br>Detection count stability audit (both teams): median '+q.median_count+' detected players per usable frame (mean '+q.mean_count+', range '+q.min_count+' to '+q.max_count+') over '+q.usable_frames+' usable frames, '+q.frames_at_median_share_pct+'% of frames exactly at the median count, '+q.frames_low_count+' low count frames at most half the median including '+q.frames_zero_detections+' with zero detections'+high+run+change+' (a stable count does not prove identities, positions, or calibration are right and the median is this clip median, not a full team target, occlusion, players out of frame, substitutions, a sending off, and camera pan or zoom legitimately change the visible count, a low count can be correct at clip edges or in a close up, stored frames are after stitching and cleaning so this audits the counts the stats used not raw detections, and other stats still use stored frames as stored)';}
+function pitchBoundsLine(team){if(team!==0)return '';const q=result.pitch_bounds_audit;if(!q||!q.usable_frames||!q.player_entries)return '';const over=q.player_entries_outside?(', median overshoot '+q.player_overshoot_median_m+' m, largest '+q.player_overshoot_max_m+' m, '+q.player_far_outside_entries+' far outside entries more than '+q.far_outside_m+' m past a line, sides low x '+q.player_outside_low_x+', high x '+q.player_outside_high_x+', low y '+q.player_outside_low_y+', high y '+q.player_outside_high_y):(', no player overshoot observed');const ball=q.ball_samples?(', ball outside in '+q.ball_outside+' of '+q.ball_samples+' ball samples ('+q.ball_outside_share_pct+'%)'+(q.ball_outside?', largest ball overshoot '+q.ball_overshoot_max_m+' m':'')):(', no usable ball sample');return '<br>Pitch bounds audit (both teams): '+q.player_entries_outside+' of '+q.player_entries+' stored player entries outside the '+q.pitch_w_m+' by '+q.pitch_h_m+' m pitch ('+q.player_outside_share_pct+'%), in '+q.frames_with_outside_player+' of '+q.usable_frames+' usable frames, '+q.distinct_tracks_ever_outside+' of '+q.distinct_tracks+' distinct tracks ever outside, observed player x '+q.player_min_x_m+' to '+q.player_max_x_m+' m and y '+q.player_min_y_m+' to '+q.player_max_y_m+' m'+over+ball+' (an outside position does not prove calibration or detection failed, players step off for a throw in or a corner and the ball is out of play for throw ins, goal kicks, and corners, so a small outside share near a line can be exactly right, many entries far outside or one side carrying almost all of the overshoot points at extrapolation beyond the landmarks, every position inside does not prove calibration is right, stored frames are after stitching and cleaning so this audits the positions the stats used not raw detections, and other stats still use stored positions as stored, including outside ones)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
