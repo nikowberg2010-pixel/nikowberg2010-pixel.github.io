@@ -2196,3 +2196,141 @@ def test_track_passes_carry_elevation_rates(monkeypatch):
     assert p['elevation_rates_available'] is False
     assert p['steepest_climb_deg_per_min'] is None
     assert 'truncated' in p['elevation_rate_verdict']
+
+def test_pass_azimuth_sweep_wrap_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    # Hand checked wrap case. Azimuths 350, 355, 10, 30, 50
+    # degrees at 2 minute steps. Signed smallest turns: plus 5,
+    # plus 15 across north (355 to 10, not minus 345), plus 20,
+    # plus 20. Total plus 60 degrees clockwise across north, not
+    # the minus 300 plain last minus first subtraction gives.
+    # Gross travel is also 60, duration first to last sample is
+    # 8 minutes, average net rate 60 over 8 = 7.5 degrees per
+    # minute. Segment rates 2.5, 7.5, 10.0, 10.0 degrees per
+    # minute, so the steepest is 10.0 clockwise with the 4 to 6
+    # and 6 to 8 minute segments tied, earliest shown.
+    r=app.pass_azimuth_sweep(
+        [at(0,16,350),at(2,40,355),at(4,50,10),at(6,44,30),
+         at(8,16,50)])
+    assert r['azimuth_sweep_available'] is True
+    assert r['azimuth_total_change_deg']==60.0
+    assert r['azimuth_sweep_magnitude_deg']==60.0
+    assert r['azimuth_gross_travel_deg']==60.0
+    assert r['azimuth_sweep_direction']=='clockwise'
+    assert r['azimuth_crosses_north'] is True
+    assert r['azimuth_average_net_rate_deg_per_min']==7.5
+    assert r['steepest_azimuth_rate_deg_per_min']==10.0
+    assert r['steepest_azimuth_signed_rate_deg_per_min']==10.0
+    assert r['steepest_azimuth_segment_start']==at(4,0,0)[0].isoformat()
+    assert r['steepest_azimuth_segment_end']==at(6,0,0)[0].isoformat()
+    assert r['steepest_azimuth_segment_start_azimuth_deg']==10.0
+    assert r['steepest_azimuth_segment_end_azimuth_deg']==30.0
+    assert r['steepest_azimuth_direction']=='clockwise'
+    assert r['steepest_azimuth_tie_count']==2
+    assert r['azimuth_sweep_duration_minutes']==8.0
+    assert r['azimuth_sweep_sample_count']==5
+    assert '60.0 degrees net clockwise across north' in r['azimuth_sweep_verdict']
+    assert 'tie for steepest' in r['azimuth_sweep_verdict']
+    assert 'lower bound on the true peak azimuth rate' in r['azimuth_sweep_note']
+    assert 'grows without bound near the zenith' in r['azimuth_sweep_note']
+
+def test_pass_azimuth_sweep_counterclockwise_and_net_zero():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    # Hand checked counterclockwise: 80 to 60 to 45 degrees is
+    # turns of minus 20 and minus 15, total minus 35 over
+    # 4 minutes, average net minus 8.75 degrees per minute,
+    # steepest segment 10.0 degrees per minute counterclockwise
+    # on the first segment, no north crossing.
+    r=app.pass_azimuth_sweep([at(0,20,80),at(2,40,60),at(4,20,45)])
+    assert r['azimuth_total_change_deg']==-35.0
+    assert r['azimuth_gross_travel_deg']==35.0
+    assert r['azimuth_sweep_direction']=='counterclockwise'
+    assert r['azimuth_crosses_north'] is False
+    assert r['azimuth_average_net_rate_deg_per_min']==-8.75
+    assert r['steepest_azimuth_rate_deg_per_min']==10.0
+    assert r['steepest_azimuth_signed_rate_deg_per_min']==-10.0
+    assert r['steepest_azimuth_direction']=='counterclockwise'
+    assert r['steepest_azimuth_tie_count']==1
+    # Turns that cancel: 350 to 10 to 350 is plus 20 across
+    # north then minus 20 back, net zero but gross travel
+    # 40 degrees, so the pass moved even though the net total
+    # is zero. Both segments run at 10.0 degrees per minute.
+    r=app.pass_azimuth_sweep([at(0,20,350),at(2,40,10),at(4,20,350)])
+    assert r['azimuth_total_change_deg']==0.0
+    assert r['azimuth_gross_travel_deg']==40.0
+    assert r['azimuth_sweep_direction']=='net zero'
+    assert r['azimuth_crosses_north'] is True
+    assert r['steepest_azimuth_tie_count']==2
+    assert r['steepest_azimuth_segment_start_azimuth_deg']==350.0
+    assert r['steepest_azimuth_segment_end_azimuth_deg']==10.0
+
+def test_pass_azimuth_sweep_truncated_and_bad_input_unavailable():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    samples=[at(0,20,80),at(2,40,60),at(4,20,45)]
+    # Truncated at a window edge: the unobserved part could add
+    # sweep or hold a steeper segment, so no observed only sweep
+    # is claimed as the pass sweep.
+    r=app.pass_azimuth_sweep(samples,complete=False)
+    assert r['azimuth_sweep_available'] is False
+    assert r['azimuth_total_change_deg'] is None
+    assert 'truncated' in r['azimuth_sweep_verdict']
+    # Missing, single sample, unreadable, out of pass, zenith,
+    # gapped, out of order and exactly 180 degree segment input
+    # all return unavailable, never raise. The 180 degree case
+    # is 0 to 180, where both directions are equally short.
+    for bad in ([],
+                None,
+                'nope',
+                [at(0,20,80)],
+                [at(0,20,math.nan),at(2,40,60)],
+                [at(0,20,True),at(2,40,60)],
+                [at(0,10,80),at(2,40,60)],
+                [at(0,95,80),at(2,40,60)],
+                [at(0,90,80),at(2,40,60)],
+                [at(0,20,80),at(6,40,60)],
+                [at(2,40,60),at(0,20,80)],
+                [at(0,20,0),at(2,40,180)],
+                [(t0,20),at(2,40,60)]):
+        r=app.pass_azimuth_sweep(bad)
+        assert r['azimuth_sweep_available'] is False
+        assert r['azimuth_total_change_deg'] is None
+        assert r['steepest_azimuth_rate_deg_per_min'] is None
+        assert r['azimuth_sweep_verdict'].startswith('unavailable, ')
+        assert 'lower bound' in r['azimuth_sweep_note']
+
+def test_track_passes_carry_azimuth_sweep(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['azimuth_sweep_available'] is True
+    # Net change cannot exceed gross travel, and the steepest
+    # sampled segment rate is at least the average net rate
+    # magnitude, since it is the largest segment average.
+    assert abs(p['azimuth_total_change_deg'])<=p['azimuth_gross_travel_deg']
+    assert p['steepest_azimuth_rate_deg_per_min']>=abs(
+        p['azimuth_average_net_rate_deg_per_min'])-0.01
+    assert p['azimuth_sweep_sample_count']>=2
+    assert 'azimuth changes by' in p['azimuth_sweep_verdict']
+    assert 'lower bound' in p['azimuth_sweep_note']
+    # Overhead for the whole synthetic window: truncated at both
+    # edges, so the azimuth sweep stays unavailable in the pass
+    # dict instead of claiming the observed part.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['azimuth_sweep_available'] is False
+    assert p['azimuth_total_change_deg'] is None
+    assert 'truncated' in p['azimuth_sweep_verdict']

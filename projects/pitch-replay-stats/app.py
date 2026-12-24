@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 42
+VERSION = 43
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -4342,6 +4342,237 @@ def visible_pairwise_spacing(frames, min_visible_players=5,
     }
 
 
+def visible_ball_proximity(frames, min_visible_players=5,
+                           close_m=2.0):
+    """Nearest visible player to the ball per team (v43).
+
+    Nearest opponent distance already exists as opponent
+    pressure (v33), pooled over player frames, so this is
+    a different question: in each sampled frame, how far
+    is each team closest visible tracked player from the
+    ball, and which team has the single closest visible
+    player. Ball side overload (v36) counts bodies within
+    15 m of the ball but never says how close the closest
+    body is, and the possession estimate only records a
+    team when its nearest player is within 4 m. For each
+    sampled frame with a usable ball position where both
+    teams have at least five visible tracked players, the
+    nearest distance per team is the smallest Euclidean
+    distance from the ball to a visible player of that
+    team. Per team it reports frames used, average
+    visible players, median, mean, smallest, and largest
+    nearest distance, the share of used frames where the
+    nearest visible player is 2 metres or less from the
+    ball, the share of used frames where that team has
+    the strictly closest visible player, the tied share,
+    and the median and mean margin, defined as opponent
+    nearest distance minus own nearest distance, so a
+    positive margin means this team closest visible
+    player was nearer the ball. The 2 metre cut is a
+    defined line for comparison, not a coaching standard,
+    and the boundary is inclusive: exactly 2 counts as
+    close, only values above 2 do not. A tie needs the
+    two nearest distances to be exactly equal, so near
+    ties still count for the nearer team.
+
+    A frame counts only when the ball position is usable
+    and both teams have at least five visible players,
+    the same stricter rule as v36, because the closest
+    team comparison is only fair when both sides are
+    actually visible: a frame where one team is mostly
+    off screen would hand closest to the other team by
+    framing alone. Frames with no ball, frames with an
+    unusable ball position, untimed frames, and frames
+    where either team has too few visible players are
+    excluded and counted separately, and players with
+    unusable positions or unknown team are excluded and
+    counted, never guessed. Shares use used frames as
+    the denominator, so they describe ball known frames
+    where both teams were visible enough to compare, not
+    every sampled frame.
+
+    Only visible tracked players count. An off screen
+    teammate nearer the ball would lower that team
+    nearest distance, so each visible nearest distance
+    is an upper bound on the whole team value, and an
+    off screen player on either side can flip which
+    team looks closest. Camera framing follows the ball,
+    so the players nearest the ball are the ones most
+    likely to be on screen, which softens that limit but
+    does not remove it, and a wrong ball detection moves
+    both distances at once. Nearest to the ball is not
+    possession, control, or who wins the next duel: the
+    closest visible player can be chasing a loose ball
+    or closing down an opponent who already holds it,
+    and goalkeeper and referee count here if tracked
+    into a colour cluster. Consecutive sampled frames
+    are not independent observations, so fewer than 30
+    used frames is flagged small sample. Synthetic tests
+    only so far; no real footage result is claimed for
+    v43.
+    """
+    rows = []
+    unusable_frames_excluded = 0
+    frames_excluded_no_ball = 0
+    frames_excluded_bad_ball = 0
+    frames_excluded_too_few_visible = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        ball = frame.get("ball")
+        if ball is None:
+            frames_excluded_no_ball += 1
+            continue
+        if not usable_point(ball):
+            frames_excluded_bad_ball += 1
+            continue
+        ball_point = (float(ball[0]), float(ball[1]))
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not usable_point(pos):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(
+                (float(pos[0]), float(pos[1])))
+        if (len(by_team[0]) < min_visible_players
+                or len(by_team[1]) < min_visible_players):
+            frames_excluded_too_few_visible += 1
+            continue
+        rows.append({
+            "t": float(frame["t"]),
+            "visible": {team: len(by_team[team])
+                        for team in (0, 1)},
+            "nearest": {team: min(
+                math.dist(point, ball_point)
+                for point in by_team[team])
+                for team in (0, 1)},
+        })
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    count = len(rows)
+    tied = sum(1 for r in rows
+               if r["nearest"][0] == r["nearest"][1])
+
+    def share(part):
+        return (round(100 * part / count, 1)
+                if count else None)
+
+    def finish(team):
+        nearest = [r["nearest"][team] for r in rows]
+        margins = [r["nearest"][1 - team]
+                   - r["nearest"][team] for r in rows]
+        close = sum(1 for value in nearest
+                    if value <= close_m)
+        closest = sum(
+            1 for r in rows
+            if r["nearest"][team] < r["nearest"][1 - team])
+        return {
+            "team": team,
+            "frames_used": count,
+            "avg_visible_players": (
+                rounded(sum(r["visible"][team]
+                            for r in rows) / count)
+                if count else None),
+            "median_nearest_ball_m": rounded(
+                median(nearest)),
+            "mean_nearest_ball_m": (
+                rounded(sum(nearest) / count)
+                if count else None),
+            "min_nearest_ball_m": (
+                rounded(min(nearest)) if count else None),
+            "max_nearest_ball_m": (
+                rounded(max(nearest)) if count else None),
+            "close_frames": close,
+            "close_share_pct": share(close),
+            "closest_frames": closest,
+            "closest_share_pct": share(closest),
+            "tied_frames": tied,
+            "tied_share_pct": share(tied),
+            "median_margin_m": rounded(median(margins)),
+            "mean_margin_m": (
+                rounded(sum(margins) / count)
+                if count else None),
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "close_m": close_m,
+        "frames_total": len(frames or []),
+        "frames_used": count,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_excluded_no_ball": frames_excluded_no_ball,
+        "frames_excluded_bad_ball": frames_excluded_bad_ball,
+        "frames_excluded_too_few_visible":
+            frames_excluded_too_few_visible,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "tied_frames": tied,
+        "tied_share_pct": share(tied),
+        "teams": [finish(0), finish(1)],
+        "note": ("Visible ball proximity is the distance "
+                 "from the ball to each team closest "
+                 "visible tracked player in frames with "
+                 "a usable ball position where both "
+                 "teams have at least five visible "
+                 "players, with the share of frames each "
+                 "team has the strictly closest visible "
+                 "player and the margin over the "
+                 "opponent nearest distance. Visible "
+                 "players only: an off screen teammate "
+                 "nearer the ball would lower the "
+                 "distance, so each nearest distance is "
+                 "an upper bound and an off screen "
+                 "player can flip which team looks "
+                 "closest, even though camera framing "
+                 "follows the ball. Exactly 2 metres "
+                 "counts as close, only above 2 does "
+                 "not. Nearest to the ball is not "
+                 "possession, control, or who wins the "
+                 "next duel. Shares use used frames as "
+                 "the denominator. Under 30 used frames "
+                 "is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -5309,7 +5540,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "visible_core_spread":
                 visible_core_spread(frames_out),
             "visible_pairwise_spacing":
-                visible_pairwise_spacing(frames_out)}
+                visible_pairwise_spacing(frames_out),
+            "visible_ball_proximity":
+                visible_ball_proximity(frames_out)}
 
 
 def demo_result() -> dict:
@@ -6083,6 +6316,35 @@ def export():
                              pairwise.get("unusable_frames_excluded", ""),
                              pairwise.get("invalid_position_excluded", ""),
                              pairwise.get("unknown_team_excluded", "")])
+    proximity = result.get("visible_ball_proximity") or {}
+    if proximity:
+        writer.writerow([]); writer.writerow(["visible_ball_proximity", "team", "frames_used", "avg_visible_players", "median_nearest_ball_m_est_upper_bound", "mean_nearest_ball_m_est_upper_bound", "min_nearest_ball_m_est_upper_bound", "max_nearest_ball_m_est_upper_bound", "close_frames_at_most_2m", "close_share_pct", "closest_frames", "closest_share_pct", "tied_frames", "tied_share_pct", "median_margin_m_est", "mean_margin_m_est", "close_m", "min_visible_players", "small_sample", "frames_total", "unusable_frames_excluded", "frames_excluded_no_ball", "frames_excluded_bad_ball", "frames_excluded_too_few_visible", "invalid_position_excluded", "unknown_team_excluded"])
+        for q in proximity.get("teams", []):
+            writer.writerow(["visible_ball_proximity", q.get("team", ""),
+                             q.get("frames_used", ""),
+                             q.get("avg_visible_players", ""),
+                             q.get("median_nearest_ball_m", ""),
+                             q.get("mean_nearest_ball_m", ""),
+                             q.get("min_nearest_ball_m", ""),
+                             q.get("max_nearest_ball_m", ""),
+                             q.get("close_frames", ""),
+                             q.get("close_share_pct", ""),
+                             q.get("closest_frames", ""),
+                             q.get("closest_share_pct", ""),
+                             q.get("tied_frames", ""),
+                             q.get("tied_share_pct", ""),
+                             q.get("median_margin_m", ""),
+                             q.get("mean_margin_m", ""),
+                             proximity.get("close_m", ""),
+                             proximity.get("min_visible_players", ""),
+                             q.get("small_sample", ""),
+                             proximity.get("frames_total", ""),
+                             proximity.get("unusable_frames_excluded", ""),
+                             proximity.get("frames_excluded_no_ball", ""),
+                             proximity.get("frames_excluded_bad_ball", ""),
+                             proximity.get("frames_excluded_too_few_visible", ""),
+                             proximity.get("invalid_position_excluded", ""),
+                             proximity.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -6503,7 +6765,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -6524,6 +6786,7 @@ function centroidSeparationLine(team){if(team!==0)return '';const q=result.visib
 function hullAreaLine(team){const q=result.visible_hull_area&&result.visible_hull_area.teams?result.visible_hull_area.teams[team]:null;if(!q||!q.frames_used||q.median_hull_area_m2===null)return '';return '<br>Visible hull area: median '+q.median_hull_area_m2+' sq m enclosed by outermost visible players, '+q.compact_share_pct+'% of frames under 500 sq m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates can only grow the hull so area is a lower bound, hull area is not shape quality, control, or territory)';}
 function coreSpreadLine(team){const q=result.visible_core_spread&&result.visible_core_spread.teams?result.visible_core_spread.teams[team]:null;if(!q||!q.frames_used||q.median_core_x_spread_m===null)return '';return '<br>Visible core spread: median middle half x spread '+q.median_core_x_spread_m+' m (median core x '+q.median_q1_x_m+' to '+q.median_q3_x_m+'), median middle half y spread '+q.median_core_y_spread_m+' m, '+q.stretched_core_share_pct+'% of frames core x spread at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates can move the quartiles either way so this is not a bound, core spread ignores the most extreme visible players and is not total depth, width, or shape quality)';}
 function pairwiseSpacingLine(team){const q=result.visible_pairwise_spacing&&result.visible_pairwise_spacing.teams?result.visible_pairwise_spacing.teams[team]:null;if(!q||!q.frames_used||q.median_mean_pair_distance_m===null)return '';return '<br>Visible pairwise spacing: median mean pair distance '+q.median_mean_pair_distance_m+' m over all visible teammate pairs (median pair '+q.median_median_pair_distance_m+' m), '+q.wide_share_pct+'% of frames mean pair distance at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, '+q.avg_pairs_per_frame+' pairs per frame, off screen teammates can move the mean either way so this is not a bound, mean pair distance is not shape quality, control, or territory)';}
+function ballProximityLine(team){const q=result.visible_ball_proximity&&result.visible_ball_proximity.teams?result.visible_ball_proximity.teams[team]:null;if(!q||!q.frames_used||q.median_nearest_ball_m===null)return '';return '<br>Visible ball proximity: median nearest visible player to the ball '+q.median_nearest_ball_m+' m, closest visible player in '+q.closest_share_pct+'% of frames (tied '+q.tied_share_pct+'%), '+q.close_share_pct+'% of frames nearest within 2 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen players make nearest distance an upper bound and can flip which team looks closest, nearest is not possession or control)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>
