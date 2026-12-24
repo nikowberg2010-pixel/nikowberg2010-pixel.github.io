@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 44
+VERSION = 45
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -4760,6 +4760,294 @@ def ball_track_audit(frames, jump_speed_mps=40.0,
     }
 
 
+def player_track_audit(frames, segment_gap_s=1.0,
+                       short_track_appearances=5):
+    """Audit continuity of stored player tracks (v45).
+
+    Every player and team stat trusts stored track ids,
+    but nothing in the result reported whether a track
+    stays present through its own span or keeps dropping
+    out and returning. Quality diagnostics carries one
+    fragmentation ratio (tracks per visible player) for
+    analysed clips, but it cannot show which stored
+    tracks are broken up, how much of each track span is
+    missing, or whether one id appears twice in a frame.
+    This audit works over timed sampled frames in stored
+    order. A track segment breaks when the track is
+    absent from at least one timed sampled frame between
+    appearances, or when consecutive appearances are
+    more than 1 second apart even with no sampled frame
+    between them (a sampling hole): exactly 1 second
+    with no missing sampled frame does not break a
+    segment. It reports distinct tracks, usable player
+    entries, appearances (one per track per frame, so a
+    duplicate id in one frame adds an entry but not an
+    appearance), total and per track segments, tracks
+    with more than one segment, missing timed frames
+    inside each track first to last span, pooled and
+    per track within span coverage, absence runs and
+    return gaps, short tracks under 5 appearances,
+    duplicate id entries, and average and median
+    distinct visible tracks per timed frame.
+
+    Within span coverage deliberately does not penalise
+    a player who enters late or leaves early: frames
+    before the first and after the last appearance are
+    outside the denominator. An absence is not proof of
+    detector failure: the player can be off screen,
+    substituted, occluded, or outside the camera crop.
+    A short track can be a brief genuine appearance.
+    Distinct tracks are not distinct people: one player
+    can be split across several ids, which this audit
+    cannot reunite, and an id can swap to another player
+    while staying present every frame, which continuity
+    alone cannot see. Stored frames are after stitching,
+    merging, cleaning, and smoothing, and short raw
+    fragments are removed upstream, so this audits the
+    tracks the stats actually used, not raw detections,
+    and full continuity does not prove the positions or
+    identities are right. The audit deletes nothing:
+    distance, heatmap, and team stats still include
+    fragmented and short tracks exactly as stored.
+    Untimed frames are excluded and counted. Entries
+    with an unusable track id or position are excluded
+    and counted by cause, never guessed. An entry with
+    an unknown team label still counts for presence and
+    is counted separately, because presence does not
+    need a team. Return gaps with a nonpositive time
+    step are counted and get no gap value. Fewer than
+    30 timed frames is flagged small sample. Synthetic
+    tests only so far; no real footage result is
+    claimed for v45.
+    """
+    timed_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_with_players = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    visible_counts = []
+    appearances_by_track = {}
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        frame_index = timed_frames
+        timed_frames += 1
+        players = frame.get("players")
+        if players is None:
+            players = []
+        if not isinstance(players, (list, tuple)):
+            frames_bad_players += 1
+            visible_counts.append(0)
+            continue
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances_by_track.setdefault(
+                track_id, []).append(
+                    (frame_index, float(frame["t"])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        visible_counts.append(len(seen_in_frame))
+        if seen_in_frame:
+            frames_with_players += 1
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    segments_per_track = []
+    coverage_per_track = []
+    span_per_track = []
+    appearances_per_track = []
+    absence_run_lengths = []
+    return_gaps = []
+    return_gaps_excluded_nonpositive_dt = 0
+    total_appearances = 0
+    total_span_slots = 0
+    total_missing_frames = 0
+    for appearances in appearances_by_track.values():
+        count = len(appearances)
+        appearances_per_track.append(count)
+        total_appearances += count
+        slots = appearances[-1][0] - appearances[0][0] + 1
+        total_span_slots += slots
+        total_missing_frames += slots - count
+        coverage_per_track.append(100 * count / slots)
+        times = [t for _index, t in appearances]
+        span_per_track.append(max(times) - min(times))
+        segments = 1
+        for (index0, t0), (index1, t1) in zip(
+                appearances, appearances[1:]):
+            missing = index1 - index0 - 1
+            dt = t1 - t0
+            if missing > 0 or dt > segment_gap_s:
+                segments += 1
+                if missing > 0:
+                    absence_run_lengths.append(missing)
+                if dt > 0:
+                    return_gaps.append(dt)
+                else:
+                    return_gaps_excluded_nonpositive_dt += 1
+        segments_per_track.append(segments)
+
+    distinct_tracks = len(appearances_by_track)
+    total_segments = sum(segments_per_track)
+    multi_segment_tracks = sum(
+        1 for value in segments_per_track if value > 1)
+    short_tracks = sum(
+        1 for value in appearances_per_track
+        if value < short_track_appearances)
+    return {
+        "segment_gap_s": segment_gap_s,
+        "short_track_appearances": short_track_appearances,
+        "frames_total": len(frames or []),
+        "timed_frames": timed_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_with_players": frames_with_players,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "distinct_tracks": distinct_tracks,
+        "appearances": total_appearances,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "avg_visible_tracks_per_frame": (
+            rounded(sum(visible_counts) / timed_frames)
+            if timed_frames else None),
+        "median_visible_tracks_per_frame":
+            rounded(median(visible_counts)),
+        "total_segments": total_segments,
+        "extra_segments": total_segments - distinct_tracks,
+        "median_segments_per_track":
+            rounded(median(segments_per_track)),
+        "mean_segments_per_track": (
+            rounded(total_segments / distinct_tracks, 2)
+            if distinct_tracks else None),
+        "max_segments_per_track": (
+            max(segments_per_track)
+            if segments_per_track else None),
+        "multi_segment_tracks": multi_segment_tracks,
+        "multi_segment_track_share_pct": (
+            rounded(100 * multi_segment_tracks
+                    / distinct_tracks)
+            if distinct_tracks else None),
+        "span_frame_slots": total_span_slots,
+        "missing_frames_in_span": total_missing_frames,
+        "within_span_coverage_pct": (
+            rounded(100 * total_appearances
+                    / total_span_slots)
+            if total_span_slots else None),
+        "median_track_coverage_pct":
+            rounded(median(coverage_per_track)),
+        "mean_track_coverage_pct": (
+            rounded(sum(coverage_per_track)
+                    / distinct_tracks)
+            if distinct_tracks else None),
+        "absence_runs": len(absence_run_lengths),
+        "median_absence_run_frames":
+            rounded(median(absence_run_lengths)),
+        "max_absence_run_frames": (
+            max(absence_run_lengths)
+            if absence_run_lengths else None),
+        "return_gaps": len(return_gaps),
+        "median_return_gap_s": rounded(median(return_gaps), 2),
+        "max_return_gap_s": (
+            rounded(max(return_gaps), 2)
+            if return_gaps else None),
+        "return_gaps_excluded_nonpositive_dt":
+            return_gaps_excluded_nonpositive_dt,
+        "median_appearances_per_track":
+            rounded(median(appearances_per_track)),
+        "median_track_span_s":
+            rounded(median(span_per_track), 2),
+        "short_tracks": short_tracks,
+        "short_track_share_pct": (
+            rounded(100 * short_tracks / distinct_tracks)
+            if distinct_tracks else None),
+        "small_sample": timed_frames < 30,
+        "note": ("Player track audit over timed sampled "
+                 "frames in stored order: segments per "
+                 "track, missing frames inside each track "
+                 "first to last span, within span "
+                 "coverage, absence runs, return gaps, "
+                 "short tracks, and duplicate id entries. "
+                 "A segment breaks on a missing sampled "
+                 "frame or a gap over 1 second, exactly "
+                 "1 second with no missing frame does not "
+                 "break. Coverage does not penalise "
+                 "entering late or leaving early. An "
+                 "absence can mean off screen, substituted, "
+                 "occluded, or camera crop, not only "
+                 "detector failure. Distinct tracks are "
+                 "not distinct people: one player can be "
+                 "split across ids, and an id can swap "
+                 "player while staying present. Stored "
+                 "frames are after stitching, cleaning, "
+                 "and smoothing, so this audits the tracks "
+                 "the stats used, not raw detections. The "
+                 "audit deletes nothing: other stats still "
+                 "include fragmented and short tracks. "
+                 "Under 30 timed frames is flagged small "
+                 "sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -5730,7 +6018,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                 visible_pairwise_spacing(frames_out),
             "visible_ball_proximity":
                 visible_ball_proximity(frames_out),
-            "ball_track_audit": ball_track_audit(frames_out)}
+            "ball_track_audit": ball_track_audit(frames_out),
+            "player_track_audit":
+                player_track_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -6562,6 +6852,51 @@ def export():
                          audit.get("jump_speed_mps", ""),
                          audit.get("max_pair_gap_s", ""),
                          audit.get("small_sample", "")])
+    player_audit = result.get("player_track_audit") or {}
+    if player_audit:
+        writer.writerow([]); writer.writerow(["player_track_audit", "frames_total", "timed_frames", "unusable_frames_excluded", "frames_bad_players", "frames_with_players", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "distinct_tracks", "appearances", "duplicate_track_entries", "frames_with_duplicate_track", "avg_visible_tracks_per_frame", "median_visible_tracks_per_frame", "total_segments", "extra_segments", "median_segments_per_track", "mean_segments_per_track", "max_segments_per_track", "multi_segment_tracks", "multi_segment_track_share_pct", "span_frame_slots", "missing_frames_in_span", "within_span_coverage_pct", "median_track_coverage_pct", "mean_track_coverage_pct", "absence_runs", "median_absence_run_frames", "max_absence_run_frames", "return_gaps", "median_return_gap_s", "max_return_gap_s", "return_gaps_excluded_nonpositive_dt", "median_appearances_per_track", "median_track_span_s", "short_tracks", "short_track_share_pct", "segment_gap_s", "short_track_appearances", "small_sample"])
+        writer.writerow(["player_track_audit",
+                         player_audit.get("frames_total", ""),
+                         player_audit.get("timed_frames", ""),
+                         player_audit.get("unusable_frames_excluded", ""),
+                         player_audit.get("frames_bad_players", ""),
+                         player_audit.get("frames_with_players", ""),
+                         player_audit.get("player_entries", ""),
+                         player_audit.get("invalid_track_entries", ""),
+                         player_audit.get("invalid_position_entries", ""),
+                         player_audit.get("unknown_team_entries", ""),
+                         player_audit.get("distinct_tracks", ""),
+                         player_audit.get("appearances", ""),
+                         player_audit.get("duplicate_track_entries", ""),
+                         player_audit.get("frames_with_duplicate_track", ""),
+                         player_audit.get("avg_visible_tracks_per_frame", ""),
+                         player_audit.get("median_visible_tracks_per_frame", ""),
+                         player_audit.get("total_segments", ""),
+                         player_audit.get("extra_segments", ""),
+                         player_audit.get("median_segments_per_track", ""),
+                         player_audit.get("mean_segments_per_track", ""),
+                         player_audit.get("max_segments_per_track", ""),
+                         player_audit.get("multi_segment_tracks", ""),
+                         player_audit.get("multi_segment_track_share_pct", ""),
+                         player_audit.get("span_frame_slots", ""),
+                         player_audit.get("missing_frames_in_span", ""),
+                         player_audit.get("within_span_coverage_pct", ""),
+                         player_audit.get("median_track_coverage_pct", ""),
+                         player_audit.get("mean_track_coverage_pct", ""),
+                         player_audit.get("absence_runs", ""),
+                         player_audit.get("median_absence_run_frames", ""),
+                         player_audit.get("max_absence_run_frames", ""),
+                         player_audit.get("return_gaps", ""),
+                         player_audit.get("median_return_gap_s", ""),
+                         player_audit.get("max_return_gap_s", ""),
+                         player_audit.get("return_gaps_excluded_nonpositive_dt", ""),
+                         player_audit.get("median_appearances_per_track", ""),
+                         player_audit.get("median_track_span_s", ""),
+                         player_audit.get("short_tracks", ""),
+                         player_audit.get("short_track_share_pct", ""),
+                         player_audit.get("segment_gap_s", ""),
+                         player_audit.get("short_track_appearances", ""),
+                         player_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -6982,7 +7317,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -7005,6 +7340,7 @@ function coreSpreadLine(team){const q=result.visible_core_spread&&result.visible
 function pairwiseSpacingLine(team){const q=result.visible_pairwise_spacing&&result.visible_pairwise_spacing.teams?result.visible_pairwise_spacing.teams[team]:null;if(!q||!q.frames_used||q.median_mean_pair_distance_m===null)return '';return '<br>Visible pairwise spacing: median mean pair distance '+q.median_mean_pair_distance_m+' m over all visible teammate pairs (median pair '+q.median_median_pair_distance_m+' m), '+q.wide_share_pct+'% of frames mean pair distance at least 20 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, '+q.avg_pairs_per_frame+' pairs per frame, off screen teammates can move the mean either way so this is not a bound, mean pair distance is not shape quality, control, or territory)';}
 function ballProximityLine(team){const q=result.visible_ball_proximity&&result.visible_ball_proximity.teams?result.visible_ball_proximity.teams[team]:null;if(!q||!q.frames_used||q.median_nearest_ball_m===null)return '';return '<br>Visible ball proximity: median nearest visible player to the ball '+q.median_nearest_ball_m+' m, closest visible player in '+q.closest_share_pct+'% of frames (tied '+q.tied_share_pct+'%), '+q.close_share_pct+'% of frames nearest within 2 m over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen players make nearest distance an upper bound and can flip which team looks closest, nearest is not possession or control)';}
 function ballAuditLine(team){if(team!==0)return '';const q=result.ball_track_audit;if(!q||!q.timed_frames||q.ball_coverage_pct===null)return '';const speed=q.speed_pairs?(', median implied ball speed '+q.median_implied_speed_mps+' m/s, max '+q.max_implied_speed_mps+' m/s, '+q.flagged_jump_pairs+' of '+q.speed_pairs+' sample pairs flagged above 40 m/s'):(', no sample pairs close enough in time for an implied speed');const gap=q.max_gap_s===null?'':', longest gap between ball samples '+q.max_gap_s+' s';return '<br>Ball track audit (both teams): usable stored ball position in '+q.ball_coverage_pct+'% of '+q.timed_frames+' timed frames'+gap+speed+' (coverage counts stored positions, which can include smoothed or briefly coasted positions, a flag above 40 m/s is a prompt to check the replay not proof of a wrong detection, and other ball stats still include flagged positions)';}
+function playerAuditLine(team){if(team!==0)return '';const q=result.player_track_audit;if(!q||!q.timed_frames||!q.distinct_tracks||q.within_span_coverage_pct===null)return '';const gap=q.max_return_gap_s===null?'':', longest return gap '+q.max_return_gap_s+' s';return '<br>Player track audit (both teams): '+q.distinct_tracks+' stored tracks in '+q.total_segments+' segments, '+q.multi_segment_tracks+' tracks broken into more than one segment, within span coverage '+q.within_span_coverage_pct+'% ('+q.missing_frames_in_span+' missing frames inside track spans)'+gap+', '+q.short_tracks+' short tracks under 5 appearances, '+q.duplicate_track_entries+' duplicate id entries (absence can mean off screen, substituted, occluded, or camera crop, distinct tracks are not distinct people and an id can swap player while staying present, stored frames are after stitching and cleaning so this audits the tracks the stats used not raw detections, and other stats still include fragmented and short tracks)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

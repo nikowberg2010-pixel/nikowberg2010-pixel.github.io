@@ -2482,3 +2482,195 @@ def test_track_passes_carry_angular_speed(monkeypatch):
     assert p['angular_speed_available'] is False
     assert p['angular_path_deg'] is None
     assert 'truncated' in p['angular_speed_verdict']
+
+def test_pass_culmination_symmetry_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Synthetic hand check. Brackets of 4 degrees around samples
+    # 16, 40, 50, 44, 16 cross 10 degrees at minus 1 and plus 9
+    # minutes. The parabola through 40, 50, 44 has second
+    # difference minus 16 and vertex offset 0.5 times (40 minus
+    # 44) over minus 16 = 0.125 steps, so culmination is 0.25
+    # minutes after the 4 minute sample at 50.125 degrees. Rise
+    # side 5.25 minutes, fall side 4.75, total 10.0, fall minus
+    # rise minus 0.5, asymmetry 5.0 percent, peak fraction
+    # 0.525, fall to rise ratio 0.90. Mirrored samples before
+    # culmination: 16 degrees at 0 mirrors to 8.5 minutes where
+    # interpolation gives 13, 40 at 2 mirrors to 6.5 giving 37,
+    # 50 at 4 mirrors to 4.5 giving 48.5, differences 3, 3 and
+    # 1.5, mean 2.5, max 3.0 across 3 pairs.
+    r=app.pass_culmination_symmetry(
+        at(-2,4),[at(0,16),at(2,40),at(4,50),at(6,44),at(8,16)],
+        at(10,4))
+    assert r['symmetry_available'] is True
+    assert r['culmination_time']==(
+        t0+timedelta(minutes=4,seconds=15)).isoformat()
+    assert r['culmination_elevation_deg']==50.12
+    assert r['culmination_refined'] is True
+    assert r['culmination_peak_tie_count']==1
+    assert r['symmetry_rise_minutes']==5.25
+    assert r['symmetry_fall_minutes']==4.75
+    assert r['symmetry_total_minutes']==10.0
+    assert r['symmetry_fall_minus_rise_minutes']==-0.5
+    assert r['symmetry_peak_fraction']==0.525
+    assert r['symmetry_asymmetry_pct']==5.0
+    assert r['symmetry_fall_to_rise_ratio']==0.9
+    assert r['symmetry_mirror_pair_count']==3
+    assert r['symmetry_mirror_mean_abs_difference_deg']==2.5
+    assert r['symmetry_mirror_max_abs_difference_deg']==3.0
+    assert r['symmetry_classification']=='nearly symmetric in time'
+    assert r['symmetry_sample_count']==5
+    assert 'peak at 52.5 percent' in r['symmetry_verdict']
+    assert 'mirrored elevation differs by 2.5 degrees' in (
+        r['symmetry_verdict'])
+    assert 'does not mean symmetric range' in r['symmetry_note']
+    assert 'TLE age can shift the whole pass' in r['symmetry_note']
+
+def test_pass_culmination_symmetry_asymmetric_and_exact():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Synthetic longer rise. Samples 16, 30, 50, 16 between
+    # brackets of 4 cross 10 degrees at minus 1 and plus 7. The
+    # parabola through 30, 50, 16 peaks about 3.74 minutes in,
+    # so the rise side is about 4.74 minutes and the fall side
+    # about 3.26, asymmetry about 18.5 percent. Only the 30
+    # degree sample mirrors inside the pass, to about 5.48
+    # minutes where interpolation gives about 24.81 degrees, a
+    # difference of about 5.19. The 16 degree sample mirrors
+    # past the set crossing and is excluded, not extrapolated.
+    r=app.pass_culmination_symmetry(
+        at(-2,4),[at(0,16),at(2,30),at(4,50),at(6,16)],at(8,4))
+    assert r['symmetry_rise_minutes']==4.74
+    assert r['symmetry_fall_minutes']==3.26
+    assert r['symmetry_asymmetry_pct']==18.5
+    assert r['symmetry_classification']=='longer rise than fall'
+    assert r['symmetry_mirror_pair_count']==1
+    assert r['symmetry_mirror_mean_abs_difference_deg']==5.19
+    # Mirror image pass: longer fall by the same amounts.
+    r=app.pass_culmination_symmetry(
+        at(-2,4),[at(0,16),at(2,50),at(4,30),at(6,16)],at(8,4))
+    assert r['symmetry_rise_minutes']==3.26
+    assert r['symmetry_fall_minutes']==4.74
+    assert r['symmetry_classification']=='longer fall than rise'
+    # Exactly symmetric synthetic pass: crossings at minus 1
+    # and plus 9, culmination at 4, both sides 5.0 minutes,
+    # mirrored elevations match exactly.
+    r=app.pass_culmination_symmetry(
+        at(-2,4),[at(0,16),at(2,40),at(4,50),at(6,40),at(8,16)],
+        at(10,4))
+    assert r['symmetry_rise_minutes']==5.0
+    assert r['symmetry_fall_minutes']==5.0
+    assert r['symmetry_asymmetry_pct']==0.0
+    assert r['symmetry_peak_fraction']==0.5
+    assert r['symmetry_fall_to_rise_ratio']==1.0
+    assert r['symmetry_mirror_mean_abs_difference_deg']==0.0
+    assert r['symmetry_mirror_pair_count']==2
+
+def test_pass_culmination_symmetry_tie_single_irregular():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    # Tied peak samples at 2 and 4 minutes: culmination is the
+    # midpoint at 3 minutes, flagged not refined, crossings at
+    # minus 1 and plus 7 give two 4.0 minute sides, and the
+    # mirrored samples match exactly.
+    r=app.pass_culmination_symmetry(
+        at(-2,4),[at(0,16),at(2,50),at(4,50),at(6,16)],at(8,4))
+    assert r['culmination_peak_tie_count']==2
+    assert r['culmination_refined'] is False
+    assert r['culmination_time']==at(3,0)[0].isoformat()
+    assert r['symmetry_rise_minutes']==4.0
+    assert r['symmetry_fall_minutes']==4.0
+    assert r['symmetry_mirror_mean_abs_difference_deg']==0.0
+    # Single sample pass: crossings at minus 1 and plus 1,
+    # culmination at the sample, symmetric timing but no mirror
+    # pair exists, so no mirrored difference is invented.
+    r=app.pass_culmination_symmetry(at(-2,4),[at(0,16)],at(2,4))
+    assert r['symmetry_available'] is True
+    assert r['symmetry_rise_minutes']==1.0
+    assert r['symmetry_fall_minutes']==1.0
+    assert r['symmetry_mirror_pair_count']==0
+    assert r['symmetry_mirror_mean_abs_difference_deg'] is None
+    assert 'no sampled mirror pair' in r['symmetry_verdict']
+    # Irregular spacing around the peak: no parabola is fitted,
+    # the highest sample at 3 minutes stands, crossings at
+    # minus 1 and plus 6 give 4.0 against 3.0 minutes, and the
+    # 16 degree sample mirrors to the set crossing at 10
+    # degrees, a 6.0 degree difference.
+    r=app.pass_culmination_symmetry(
+        at(-2,4),[at(0,16),at(3,50),at(5,16)],at(7,4))
+    assert r['culmination_refined'] is False
+    assert r['culmination_time']==at(3,0)[0].isoformat()
+    assert r['symmetry_rise_minutes']==4.0
+    assert r['symmetry_fall_minutes']==3.0
+    assert r['symmetry_asymmetry_pct']==14.3
+    assert r['symmetry_mirror_mean_abs_difference_deg']==6.0
+
+def test_pass_culmination_symmetry_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el): return (t0+timedelta(minutes=minutes),el)
+    samples=[at(0,16),at(2,50),at(4,16)]
+    # Truncated at either window edge, missing, unreadable, out
+    # of pass, unbracketed, gapped and out of order input all
+    # return unavailable, never raise and never split only the
+    # observed part.
+    cases=[(None,samples,at(6,4)),(at(-2,4),samples,None),
+           (at(-2,4),[],at(6,4)),(at(-2,4),None,at(6,4)),
+           (at(-2,4),'nope',at(6,4)),
+           (at(-2,4),[at(0,math.nan),at(2,50)],at(6,4)),
+           (at(-2,4),[at(0,True),at(2,50)],at(6,4)),
+           (at(-2,4),[at(0,10),at(2,50)],at(6,4)),
+           (at(-2,4),[at(0,95),at(2,50)],at(6,4)),
+           (at(-2,20),samples,at(6,4)),
+           (at(-2,4),samples,at(6,20)),
+           (at(-2,4),[at(0,16),at(6,50)],at(8,4)),
+           (at(-2,4),[at(2,50),at(0,16)],at(6,4)),
+           (at(-2,4),[(t0,16,90),at(2,50)],at(6,4)),
+           ('nope',samples,at(6,4))]
+    for pre,bad,end in cases:
+        r=app.pass_culmination_symmetry(pre,bad,end)
+        assert r['symmetry_available'] is False
+        assert r['symmetry_rise_minutes'] is None
+        assert r['culmination_time'] is None
+        assert r['symmetry_verdict'].startswith('unavailable, ')
+        assert 'does not mean symmetric' in r['symmetry_note']
+    r=app.pass_culmination_symmetry(
+        at(-2,4),samples,at(6,4),threshold_deg=math.inf)
+    assert r['symmetry_available'] is False
+
+def test_track_passes_carry_culmination_symmetry(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['symmetry_available'] is True
+    # Rise and fall sides add to the total, and the peak
+    # fraction sits between the crossings.
+    assert abs(p['symmetry_rise_minutes']
+               +p['symmetry_fall_minutes']
+               -p['symmetry_total_minutes'])<0.02
+    assert 0<p['symmetry_peak_fraction']<1
+    assert p['symmetry_classification'] in (
+        'nearly symmetric in time','longer rise than fall',
+        'longer fall than rise')
+    assert 'culmination at' in p['symmetry_verdict']
+    assert 'does not mean symmetric' in p['symmetry_note']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so symmetry stays unavailable in the pass
+    # dict instead of splitting the observed part.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['symmetry_available'] is False
+    assert p['symmetry_rise_minutes'] is None
+    assert 'truncated' in p['symmetry_verdict']
