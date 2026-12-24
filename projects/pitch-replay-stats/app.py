@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 34
+VERSION = 35
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -2784,6 +2784,179 @@ def teammate_support(frames, min_visible_players=5,
     }
 
 
+def pitch_channel_occupancy(frames, min_visible_players=5):
+    """Visible player channel occupancy per team (v35).
+
+    Pass completion by channel (v26) says where passes
+    start. It does not say where the visible players
+    actually were. This splits the 68 m pitch width into
+    three equal channels of about 22.7 m: low y under
+    22.7 m, central from 22.7 m to under 45.3 m, and high
+    y at 45.3 m or more, using exact thirds of the pitch
+    width for the boundaries. For each sampled frame and
+    team, every visible tracked player counts once in the
+    channel their mapped y position falls in, and those
+    player frames are pooled per team. Per team this
+    reports frames used, average visible players, player
+    frames, the player frame count and share in each
+    channel, and the dominant channel with its share. A
+    tie for the largest share is reported as tied, never
+    broken by channel order. Shares are rounded to one
+    decimal, so they can sum to 99.9 or 100.1 percent.
+    Clip orientation is not known, so the wide channels
+    are named low y and high y, never left or right flank,
+    the same naming as v26. A mapped y just off the pitch
+    still lands in the nearest wide channel instead of
+    vanishing from the count, also as in v26.
+
+    Only visible tracked players count, so the shares
+    describe the visible players, not whole team shape.
+    Camera framing decides who is visible: a crop that
+    follows the ball on one side will load that side
+    channel and hide far side players who would pull the
+    shares back toward even, and a tight crop can make a
+    team look central when its wide players are simply
+    off screen. Occupancy is also not width held with
+    intent, not a formation, and not where a team attacks,
+    because it pools every visible player, goalkeeper
+    included, in every sampled frame regardless of who
+    has the ball. Frames are excluded per team when that
+    team has fewer than five visible players, because
+    channel shares from two or three players are not a
+    team pattern; the other team still counts in that
+    frame. Consecutive sampled frames are not independent
+    observations, so fewer than 30 used frames is flagged
+    small sample. Untimed frames, players with unusable
+    positions, and players with unknown team are excluded
+    and counted, never guessed. Synthetic tests only so
+    far; no real footage result is claimed for v35.
+    """
+    rows = {0: [], 1: []}
+    too_few = {0: 0, 1: 0}
+    unusable_frames_excluded = 0
+    invalid_position_excluded = 0
+    unknown_team_excluded = 0
+    channel_width = PITCH_H / 3
+
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    for frame in frames or []:
+        if not isinstance(frame, dict) or not usable_number(
+                frame.get("t")):
+            unusable_frames_excluded += 1
+            continue
+        by_team = {0: [], 1: []}
+        for player in frame.get("players") or []:
+            if not isinstance(player, dict):
+                invalid_position_excluded += 1
+                continue
+            team = player.get("team")
+            if team not in (0, 1) or isinstance(team, bool):
+                unknown_team_excluded += 1
+                continue
+            pos = player.get("pos")
+            if not (isinstance(pos, (list, tuple))
+                    and len(pos) >= 2
+                    and usable_number(pos[0])
+                    and usable_number(pos[1])):
+                invalid_position_excluded += 1
+                continue
+            by_team[team].append(float(pos[1]))
+        for team in (0, 1):
+            ys = by_team[team]
+            if len(ys) < min_visible_players:
+                too_few[team] += 1
+                continue
+            counts = {"low_y": 0, "central": 0, "high_y": 0}
+            for y in ys:
+                if y < channel_width:
+                    counts["low_y"] += 1
+                elif y < 2 * channel_width:
+                    counts["central"] += 1
+                else:
+                    counts["high_y"] += 1
+            rows[team].append({
+                "t": float(frame["t"]),
+                "visible": len(ys),
+                "counts": counts,
+            })
+
+    def rounded(value):
+        if value is None:
+            return None
+        result = round(value, 1)
+        return 0.0 if result == 0 else result
+
+    def finish(team):
+        team_rows = rows[team]
+        count = len(team_rows)
+        player_frames = sum(r["visible"] for r in team_rows)
+        counts = {name: sum(r["counts"][name]
+                            for r in team_rows)
+                  for name in ("low_y", "central", "high_y")}
+
+        def share(part):
+            return (round(100 * part / player_frames, 1)
+                    if player_frames else None)
+
+        dominant_channel = None
+        dominant_share = None
+        if player_frames:
+            top = max(counts.values())
+            leaders = [name for name, value in counts.items()
+                       if value == top]
+            dominant_channel = (leaders[0]
+                                if len(leaders) == 1 else "tied")
+            dominant_share = share(top)
+        return {
+            "team": team,
+            "frames_used": count,
+            "frames_excluded_too_few_visible": too_few[team],
+            "avg_visible_players": (
+                rounded(player_frames / count)
+                if count else None),
+            "player_frames": player_frames,
+            "low_y_player_frames": counts["low_y"],
+            "low_y_share_pct": share(counts["low_y"]),
+            "central_player_frames": counts["central"],
+            "central_share_pct": share(counts["central"]),
+            "high_y_player_frames": counts["high_y"],
+            "high_y_share_pct": share(counts["high_y"]),
+            "dominant_channel": dominant_channel,
+            "dominant_share_pct": dominant_share,
+            "small_sample": count < 30,
+        }
+
+    return {
+        "min_visible_players": min_visible_players,
+        "pitch_width_m": PITCH_H,
+        "channel_width_m": rounded(channel_width),
+        "frames_total": len(frames or []),
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "invalid_position_excluded": invalid_position_excluded,
+        "unknown_team_excluded": unknown_team_excluded,
+        "teams": [finish(0), finish(1)],
+        "note": ("Channel occupancy uses visible tracked "
+                 "players only, pooled as player frames "
+                 "across the low y, central, and high y "
+                 "thirds of the 68 m pitch width. The "
+                 "shares describe the visible players, "
+                 "not whole team shape: camera framing "
+                 "decides who is visible, so a crop that "
+                 "follows the ball loads the ball side "
+                 "channel and hides far side players. "
+                 "Clip orientation is not known, so wide "
+                 "channels are named low y and high y, "
+                 "never left or right flank. Frames are "
+                 "excluded per team when that team has "
+                 "fewer than five visible players. Under "
+                 "30 used frames is flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -3735,7 +3908,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "team_stretch": team_stretch(frames_out),
             "team_centroid": team_centroid(frames_out),
             "opponent_pressure": opponent_pressure(frames_out),
-            "teammate_support": teammate_support(frames_out)}
+            "teammate_support": teammate_support(frames_out),
+            "pitch_channel_occupancy":
+                pitch_channel_occupancy(frames_out)}
 
 
 def demo_result() -> dict:
@@ -4339,6 +4514,31 @@ def export():
                              support.get("unusable_frames_excluded", ""),
                              support.get("invalid_position_excluded", ""),
                              support.get("unknown_team_excluded", "")])
+    occupancy = result.get("pitch_channel_occupancy") or {}
+    if occupancy:
+        writer.writerow([]); writer.writerow(["pitch_channel_occupancy", "team", "frames_used", "frames_excluded_too_few_visible", "avg_visible_players", "player_frames", "low_y_player_frames", "low_y_share_pct", "central_player_frames", "central_share_pct", "high_y_player_frames", "high_y_share_pct", "dominant_channel", "dominant_share_pct", "pitch_width_m", "channel_width_m", "min_visible_players", "small_sample", "frames_total", "unusable_frames_excluded", "invalid_position_excluded", "unknown_team_excluded"])
+        for q in occupancy.get("teams", []):
+            writer.writerow(["pitch_channel_occupancy", q.get("team", ""),
+                             q.get("frames_used", ""),
+                             q.get("frames_excluded_too_few_visible", ""),
+                             q.get("avg_visible_players", ""),
+                             q.get("player_frames", ""),
+                             q.get("low_y_player_frames", ""),
+                             q.get("low_y_share_pct", ""),
+                             q.get("central_player_frames", ""),
+                             q.get("central_share_pct", ""),
+                             q.get("high_y_player_frames", ""),
+                             q.get("high_y_share_pct", ""),
+                             q.get("dominant_channel", ""),
+                             q.get("dominant_share_pct", ""),
+                             occupancy.get("pitch_width_m", ""),
+                             occupancy.get("channel_width_m", ""),
+                             occupancy.get("min_visible_players", ""),
+                             q.get("small_sample", ""),
+                             occupancy.get("frames_total", ""),
+                             occupancy.get("unusable_frames_excluded", ""),
+                             occupancy.get("invalid_position_excluded", ""),
+                             occupancy.get("unknown_team_excluded", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -4759,7 +4959,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -4773,6 +4973,7 @@ function stretchLine(team){const q=result.team_stretch&&result.team_stretch.team
 function centroidLine(team){const q=result.team_centroid&&result.team_centroid.teams?result.team_centroid.teams[team]:null;if(!q||!q.frames_used||q.median_centroid_x_m===null)return '';const trend=q.final_minus_first_centroid_x_m===null?'':', centroid x change first to final third '+(q.final_minus_first_centroid_x_m>=0?'+':'')+q.final_minus_first_centroid_x_m+' m';return '<br>Team centroid: median x '+q.median_centroid_x_m+' m, median y '+q.median_centroid_y_m+' m, centroid in low x third '+q.low_x_third_share_pct+'% of frames, middle '+q.middle_third_share_pct+'%, high x '+q.high_x_third_share_pct+'% over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, crop biases it toward the visible side, attacking direction not assumed)'+trend;}
 function pressureLine(team){const q=result.opponent_pressure&&result.opponent_pressure.teams?result.opponent_pressure.teams[team]:null;if(!q||!q.frames_used||q.median_nearest_opponent_m===null)return '';const trend=q.final_minus_first_nearest_opponent_m===null?'':', median change first to final third '+(q.final_minus_first_nearest_opponent_m>=0?'+':'')+q.final_minus_first_nearest_opponent_m+' m';return '<br>Opponent pressure: median nearest opponent '+q.median_nearest_opponent_m+' m, '+q.tight_share_pct+'% of player frames under 2 m (tight), '+q.free_share_pct+'% over 5 m (free) over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible vs '+q.avg_visible_opponents+' opponents, off screen opponents make distances an upper bound, crop biases toward the ball side)'+trend;}
 function supportLine(team){const q=result.teammate_support&&result.teammate_support.teams?result.teammate_support.teams[team]:null;if(!q||!q.frames_used||q.median_support_distance_m===null)return '';const trend=q.final_minus_first_support_distance_m===null?'':', median change first to final third '+(q.final_minus_first_support_distance_m>=0?'+':'')+q.final_minus_first_support_distance_m+' m';return '<br>Teammate support: median nearest teammate '+q.median_support_distance_m+' m, '+q.close_support_share_pct+'% of player frames under 5 m (close support), '+q.isolated_share_pct+'% over 15 m (isolated) over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, off screen teammates make distances an upper bound, support distance is not pass option quality)'+trend;}
+function occupancyLine(team){const q=result.pitch_channel_occupancy&&result.pitch_channel_occupancy.teams?result.pitch_channel_occupancy.teams[team]:null;if(!q||!q.frames_used||q.low_y_share_pct===null)return '';const dom=q.dominant_channel==='tied'?'no single dominant channel (tied at '+q.dominant_share_pct+'%)':'dominant channel '+q.dominant_channel.replace('_',' ')+' at '+q.dominant_share_pct+'%';return '<br>Channel occupancy: low y '+q.low_y_share_pct+'%, central '+q.central_share_pct+'%, high y '+q.high_y_share_pct+'% of player frames, '+dom+' over '+q.frames_used+' frames (visible players only, avg '+q.avg_visible_players+' visible, shares describe visible players not whole team shape, camera framing biases who is visible, low y and high y are pitch sides not left or right flank)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

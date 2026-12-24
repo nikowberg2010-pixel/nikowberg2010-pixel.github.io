@@ -1293,3 +1293,140 @@ def test_track_carries_repeat_ground_track(monkeypatch):
     assert current['repeat_residual_longitude_shift_deg_per_cycle'] is None
     assert current['is_near_repeat_ground_track'] is False
     assert 'unavailable' in current['repeat_ground_track_verdict']
+
+def test_tle_freshness_bands_from_sample_epoch():
+    import app
+    from datetime import datetime, timezone
+    # Hand computed from the sample TLE epoch field 24001.50000000:
+    # year 24 is 2024, day 1.5 is January 1 at 12:00 UTC, because
+    # day of year is 1 based and the .5 fraction is half a day.
+    epoch=datetime(2024,1,1,12,tzinfo=timezone.utc)
+    at_epoch=app.tle_freshness_estimate(app.SAMPLE_TLE[0],epoch)
+    assert at_epoch['tle_epoch_utc']=='2024-01-01T12:00:00+00:00'
+    assert at_epoch['tle_epoch_year']==2024
+    assert at_epoch['tle_epoch_day_of_year']==1.5
+    assert at_epoch['tle_age_hours']==0.0
+    assert at_epoch['tle_freshness_band']=='fresh'
+    # Band boundaries are the stated rule: fresh under 24 hours,
+    # aging from 24 to 72 hours inclusive, stale over 72 hours.
+    fresh=app.tle_freshness_estimate(
+        app.SAMPLE_TLE[0],datetime(2024,1,2,11,tzinfo=timezone.utc))
+    assert fresh['tle_age_hours']==23.0
+    assert fresh['tle_freshness_band']=='fresh'
+    aging=app.tle_freshness_estimate(
+        app.SAMPLE_TLE[0],datetime(2024,1,2,12,tzinfo=timezone.utc))
+    assert aging['tle_age_hours']==24.0
+    assert aging['tle_freshness_age_days']==1.0
+    assert aging['tle_freshness_band']=='aging'
+    still_aging=app.tle_freshness_estimate(
+        app.SAMPLE_TLE[0],datetime(2024,1,4,12,tzinfo=timezone.utc))
+    assert still_aging['tle_age_hours']==72.0
+    assert still_aging['tle_freshness_band']=='aging'
+    stale=app.tle_freshness_estimate(
+        app.SAMPLE_TLE[0],datetime(2024,1,4,13,tzinfo=timezone.utc))
+    assert stale['tle_age_hours']==73.0
+    assert stale['tle_freshness_band']=='stale'
+    # The honesty note says error grows and pass times drift, and
+    # it must not dress that up as a precise error distance.
+    assert 'error grows with TLE age' in stale['tle_freshness_note']
+    assert 'pass times drift' in stale['tle_freshness_note']
+    assert 'no precise error distance' in stale['tle_freshness_note']
+    assert 'km' not in stale['tle_freshness_note']
+    # A naive now is read as UTC, same as the orbit phase estimate.
+    naive=app.tle_freshness_estimate(app.SAMPLE_TLE[0],datetime(2024,1,2,12))
+    assert naive['tle_age_hours']==24.0
+    # Default now is the current UTC time, so the 2024 sample TLE
+    # is honestly stale whenever this test runs after that epoch.
+    default=app.tle_freshness_estimate(app.SAMPLE_TLE[0])
+    assert default['tle_age_hours']>72
+    assert default['tle_freshness_band']=='stale'
+
+def test_tle_freshness_year_pivot_and_leap_day():
+    import app, pytest
+    from datetime import datetime, timezone
+    # Synthetic lines carrying only the epoch columns read here.
+    def line1(yy,day):
+        return f"1 00000U 98067A   {yy:02d}{day:012.8f}  .00016717  00000-0  10270-3 0  9000"
+    # Two digit year pivot: 57 to 99 is 1957 to 1999, 00 to 56 is
+    # 2000 to 2056. Each check sits exactly on its epoch, age zero,
+    # so a wrong century would show up as a huge age instead.
+    for yy,year in ((57,1957),(99,1999),(0,2000),(56,2056)):
+        r=app.tle_freshness_estimate(
+            line1(yy,1.0),datetime(year,1,1,tzinfo=timezone.utc))
+        assert r['tle_epoch_year']==year
+        assert r['tle_epoch_utc']==f'{year}-01-01T00:00:00+00:00'
+        assert r['tle_age_hours']==0.0
+        assert r['tle_freshness_band']=='fresh'
+    # Leap year day conversion: in 2024, January has 31 days, so
+    # day 60 is February 29 and day 60.5 is noon that day. One day
+    # later at noon on March 1 the age is exactly 24 hours.
+    leap=app.tle_freshness_estimate(
+        line1(24,60.5),datetime(2024,3,1,12,tzinfo=timezone.utc))
+    assert leap['tle_epoch_utc']=='2024-02-29T12:00:00+00:00'
+    assert leap['tle_age_hours']==24.0
+    assert leap['tle_freshness_band']=='aging'
+    # The same day 60.5 in non leap 2023 lands a day later on the
+    # calendar, March 1 at noon, because February has 28 days.
+    non_leap=app.tle_freshness_estimate(
+        line1(23,60.5),datetime(2023,3,1,12,tzinfo=timezone.utc))
+    assert non_leap['tle_epoch_utc']=='2023-03-01T12:00:00+00:00'
+    assert non_leap['tle_age_hours']==0.0
+    # Day 366 is December 31 in leap 2024, age 24 hours at the
+    # start of 2025, and it does not exist in non leap 2023.
+    day366=app.tle_freshness_estimate(
+        line1(24,366.0),datetime(2025,1,1,tzinfo=timezone.utc))
+    assert day366['tle_epoch_utc']=='2024-12-31T00:00:00+00:00'
+    assert day366['tle_age_hours']==24.0
+    with pytest.raises(ValueError):
+        app.tle_freshness_estimate(
+            line1(23,366.0),datetime(2024,1,1,tzinfo=timezone.utc))
+    with pytest.raises(ValueError):
+        app.tle_freshness_estimate(
+            line1(24,367.0),datetime(2025,1,1,tzinfo=timezone.utc))
+    with pytest.raises(ValueError):
+        app.tle_freshness_estimate(
+            line1(24,0.5),datetime(2024,1,1,tzinfo=timezone.utc))
+
+def test_tle_freshness_future_epoch_flagged():
+    import app, pytest
+    from datetime import datetime, timezone
+    # Sample epoch is January 1 2024 at 12:00 UTC, so midnight at
+    # the start of that day is 12 hours before the epoch. That is
+    # flagged future dated, never rounded down to fresh.
+    future=app.tle_freshness_estimate(
+        app.SAMPLE_TLE[0],datetime(2024,1,1,0,tzinfo=timezone.utc))
+    assert future['tle_age_hours']==-12.0
+    assert future['tle_freshness_age_days']==-0.5
+    assert future['tle_freshness_band']=='future-dated'
+    assert future['is_tle_future_dated'] is True
+    assert 'flagged' in future['tle_freshness_verdict']
+    assert 'error grows with TLE age' in future['tle_freshness_note']
+    with pytest.raises(ValueError):
+        app.tle_freshness_estimate(
+            'not a tle',datetime(2024,1,1,tzinfo=timezone.utc))
+
+def test_track_carries_tle_freshness(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    # The sample TLE epoch is in 2024, so at run time its age in
+    # hours is honestly large and the band is stale, beside the
+    # older tle_age_days field from the orbit phase estimate.
+    assert current['tle_epoch_utc']=='2024-01-01T12:00:00+00:00'
+    assert current['tle_epoch_year']==2024
+    assert current['tle_age_hours']>72
+    assert current['tle_freshness_band']=='stale'
+    assert current['is_tle_future_dated'] is False
+    assert 'error grows with TLE age' in current['tle_freshness_note']
+    assert current['tle_age_days']>365
+    # Unreadable epoch reports unavailable with null values, the
+    # same honesty pattern as the sibling estimates in track().
+    def unreadable(line1,now=None): raise ValueError('unreadable')
+    monkeypatch.setattr(app,'tle_freshness_estimate',unreadable)
+    current=app.track('ISS (ZARYA)',38.8943,-77.4311)['current']
+    assert current['tle_epoch_utc'] is None
+    assert current['tle_age_hours'] is None
+    assert current['tle_freshness_band'] is None
+    assert current['is_tle_future_dated'] is False
+    assert 'unavailable' in current['tle_freshness_verdict']
