@@ -2351,6 +2351,282 @@ def pass_azimuth_sweep(samples,complete=True):
             'azimuth_sweep_verdict':verdict,
             'azimuth_sweep_note':note}
 
+def pass_azimuth_continuity_audit(samples,complete=True):
+    """Continuity audit of the sampled azimuth series for one pass.
+
+    The azimuth sweep reports the net turn and steepest segment,
+    but it does not audit the series itself: whether the bearing
+    wraps across north, whether it ever reverses direction, how
+    large the biggest single step is, or how much of the motion
+    agrees with the overall direction. This reads the same
+    (time, elevation_deg, azimuth_deg) samples above 10 degrees
+    on the 2 minute grid, with no extra propagation. Each step
+    is unwrapped with the signed smallest turn, ((end minus
+    start plus 180) mod 360) minus 180, so 355 to 10 degrees is
+    plus 15 across north, not minus 345, and the unwrapped path
+    can run past 360 or below 0. Signed travel is the sum of
+    the unwrapped steps, absolute travel is its magnitude, and
+    gross travel is the sum of the step magnitudes, so turns
+    that cancel still show. A wrap crossing is a step whose raw
+    recorded azimuth difference is over 180 degrees in
+    magnitude, which is exactly where plain subtraction would
+    jump across the 0/360 seam. Direction reversals use a
+    stated deadband: only steps larger than 0.1 degrees count,
+    steps at or below 0.1 degrees are ignored entirely and
+    neither count as a reversal nor reset the direction, and a
+    reversal is each retained step whose sign differs from the
+    previous retained step. The largest single step is the
+    biggest unwrapped step magnitude, earliest on a tie, with
+    its interval. Mean absolute azimuth rate is gross travel
+    divided by the actual elapsed minutes from the first to
+    the last sample time, so irregular spacing is weighted by
+    real time, not an assumed cadence. Monotonic share is the
+    fraction of retained steps whose sign agrees with the sign
+    of the signed travel; if the signed travel is zero there
+    is no overall direction, so the share is None rather than
+    an invented number. Hand check: azimuths 350, 355, 10, 30,
+    50 degrees at 2 minute steps unwrap to 350, 355, 370, 390,
+    410, signed and gross travel plus 60 degrees, one wrap
+    crossing on the 355 to 10 step, no reversals, largest step
+    20 degrees tied on two steps, mean absolute rate 60 over
+    8 minutes equals 7.5 degrees per minute, and all four
+    retained steps agree with the clockwise direction.
+
+    Honest limits: azimuth swings fast near an overhead pass
+    and is ill defined near the zenith, where a small position
+    change swings the bearing a long way, and at exactly 90
+    degrees elevation azimuth is undefined, so a sample there
+    reports unavailable. The 2 minute sampling smooths the
+    true rate, so the mean absolute rate and the largest step
+    describe the sampled series, not the fastest true swing
+    between samples. A wrap crossing is normal geometry for a
+    pass through north, not an error, and this audit counts it
+    rather than flagging it. A reversal can be a sampling or
+    geometry artifact near culmination, especially on a high
+    pass, so a reversal count alone does not mean the satellite
+    turned around. A step of exactly 180 degrees is ambiguous,
+    clockwise and counterclockwise are equally short, and a
+    true turn over 180 degrees inside one step near the zenith
+    would alias to the smaller turn and cannot be detected
+    from these samples alone. The audit covers the first to
+    the last sample above 10 degrees, not the exact rise and
+    set crossings, and TLE age can shift the whole pass. A
+    pass truncated at the edge of the sampled window has an
+    unobserved part that could add travel, a wrap crossing or
+    a reversal, so it reports unavailable instead of auditing
+    only the observed part. Missing, unreadable, out of order
+    or gapped samples, samples outside the above threshold
+    pass, and a single sample pass with no step to audit get
+    the same unavailable treatment. Bad input never raises.
+    """
+    note=('continuity audit of the unwrapped 2 minute azimuth '
+          'samples above 10 degrees, first to last sample, with '
+          'no extra propagation; a wrap crossing across north '
+          'is normal geometry, not an error, reversals use a '
+          '0.1 degree deadband and can be sampling or geometry '
+          'artifacts near culmination, azimuth swings fast near '
+          'overhead passes and is ill defined near the zenith, '
+          '2 minute sampling smooths the true rate so the mean '
+          'absolute rate describes the sampled series, and TLE '
+          'age can shift the whole pass')
+    def unavailable(reason):
+        return {'azimuth_continuity_sample_count':None,
+                'azimuth_continuity_step_count':None,
+                'azimuth_continuity_signed_travel_deg':None,
+                'azimuth_continuity_absolute_travel_deg':None,
+                'azimuth_continuity_gross_travel_deg':None,
+                'azimuth_continuity_direction':None,
+                'azimuth_continuity_unwrapped_start_deg':None,
+                'azimuth_continuity_unwrapped_end_deg':None,
+                'azimuth_continuity_wrap_crossing_count':None,
+                'azimuth_continuity_reversal_count':None,
+                'azimuth_continuity_reversal_deadband_deg':None,
+                'azimuth_continuity_retained_step_count':None,
+                'azimuth_continuity_ignored_step_count':None,
+                'azimuth_continuity_largest_step_deg':None,
+                'azimuth_continuity_largest_step_signed_deg':None,
+                'azimuth_continuity_largest_step_start':None,
+                'azimuth_continuity_largest_step_end':None,
+                'azimuth_continuity_largest_step_start_azimuth_deg':None,
+                'azimuth_continuity_largest_step_end_azimuth_deg':None,
+                'azimuth_continuity_largest_step_tie_count':None,
+                'azimuth_continuity_mean_abs_rate_deg_per_min':None,
+                'azimuth_continuity_duration_minutes':None,
+                'azimuth_continuity_monotonic_agreeing_step_count':None,
+                'azimuth_continuity_monotonic_share':None,
+                'azimuth_continuity_monotonic_share_pct':None,
+                'azimuth_continuity_available':False,
+                'azimuth_continuity_verdict':'unavailable, '+reason,
+                'azimuth_continuity_note':note}
+    if complete is not True:
+        return unavailable('the pass is truncated at the edge of '
+                           'the sampled window, so an unobserved '
+                           'part could add travel, a wrap crossing '
+                           'or a reversal and no azimuth continuity '
+                           'audit is claimed')
+    if not isinstance(samples,(tuple,list)) or not samples:
+        return unavailable('the azimuth samples for this pass are '
+                           'missing, so no azimuth continuity audit '
+                           'is claimed')
+    parsed=[]
+    for sample in samples:
+        if not isinstance(sample,(tuple,list)) or len(sample)!=3:
+            return unavailable('the azimuth samples for this pass '
+                               'could not be read, so no azimuth '
+                               'continuity audit is claimed')
+        when,elevation_deg,azimuth=sample
+        if not isinstance(when,datetime) or any(
+                isinstance(v,bool) or not isinstance(v,(int,float))
+                or not math.isfinite(v)
+                for v in (elevation_deg,azimuth)):
+            return unavailable('the azimuth samples for this pass '
+                               'could not be read, so no azimuth '
+                               'continuity audit is claimed')
+        if not 10<float(elevation_deg)<=90:
+            return unavailable('an azimuth sample for this pass is '
+                               'outside the above threshold pass, so '
+                               'no azimuth continuity audit is '
+                               'claimed')
+        if float(elevation_deg)==90:
+            return unavailable('a sample sits at exactly 90 degrees '
+                               'elevation, where azimuth is '
+                               'undefined, so no azimuth continuity '
+                               'audit is claimed')
+        parsed.append((when,float(elevation_deg),
+                       float(azimuth)%360))
+    if len(parsed)<2:
+        return unavailable('the pass has only one sample above '
+                           '10 degrees, so there is no step to '
+                           'audit azimuth continuity from')
+    steps=[]
+    for (t0,el0,az0),(t1,el1,az1) in zip(parsed,parsed[1:]):
+        try:
+            step_minutes=(t1-t0).total_seconds()/60
+        except TypeError:
+            return unavailable('the azimuth samples for this pass '
+                               'could not be read, so no azimuth '
+                               'continuity audit is claimed')
+        if step_minutes<=0:
+            return unavailable('the azimuth samples for this pass '
+                               'are out of order, so no azimuth '
+                               'continuity audit is claimed')
+        if step_minutes>3:
+            return unavailable('a gap over 3 minutes between '
+                               'samples means samples are missing, '
+                               'so the observed azimuth series is '
+                               'not audited as the pass series')
+        turn=((az1-az0+180)%360)-180
+        if abs(turn)==180:
+            return unavailable('one sampled azimuth step turns '
+                               'exactly 180 degrees, where clockwise '
+                               'and counterclockwise are equally '
+                               'short, so the step direction is '
+                               'ambiguous and no azimuth continuity '
+                               'audit is claimed')
+        steps.append((t0,t1,az0,az1,turn,abs(az1-az0)>180))
+    signed=sum(step[4] for step in steps)
+    gross=sum(abs(step[4]) for step in steps)
+    duration=(parsed[-1][0]-parsed[0][0]).total_seconds()/60
+    wrap_crossings=sum(1 for step in steps if step[5])
+    deadband=0.1
+    retained=[step[4] for step in steps
+              if abs(step[4])>deadband+1e-9]
+    reversals=sum(1 for before,after in zip(retained,retained[1:])
+                  if (before<0)!=(after<0))
+    largest_size=max(abs(step[4]) for step in steps)
+    largest=next(step for step in steps
+                 if abs(step[4])==largest_size)
+    largest_ties=sum(1 for step in steps
+                     if abs(step[4])==largest_size)
+    if signed>0:
+        direction='clockwise'
+    elif signed<0:
+        direction='counterclockwise'
+    else:
+        direction='net zero'
+    if signed==0 or not retained:
+        agreeing=None; share=None
+    else:
+        agreeing=sum(1 for turn in retained
+                     if (turn<0)==(signed<0))
+        share=agreeing/len(retained)
+    def clock(when):
+        return when.strftime('%H:%M')
+    verdict=('azimuth continuity audit over '+str(len(parsed))+
+             ' samples: signed unwrapped travel '+
+             str(round(signed,1))+' degrees '+direction+
+             ', gross travel '+str(round(gross,1))+' degrees, '+
+             str(wrap_crossings)+' wrap '+
+             ('crossing' if wrap_crossings==1 else 'crossings')+
+             ' across north, '+str(reversals)+' direction '+
+             ('reversal' if reversals==1 else 'reversals')+
+             ' outside the 0.1 degree deadband, largest single '
+             'step '+str(round(largest_size,1))+' degrees from '+
+             str(round(largest[2],1))+' to '+
+             str(round(largest[3],1))+' degrees between '+
+             clock(largest[0])+' and '+clock(largest[1])+
+             ' sample times, mean absolute azimuth rate '+
+             str(round(gross/duration,2))+' degrees per minute '
+             'over '+str(round(duration,1))+' minutes')
+    if share is None:
+        verdict+=(', monotonic share not claimed because '+
+                  ('the signed travel is zero, so there is no '
+                   'overall direction' if signed==0 else
+                   'no step clears the 0.1 degree deadband'))
+    else:
+        verdict+=(', '+str(agreeing)+' of '+str(len(retained))+
+                  ' retained steps agree with the overall '
+                  'direction, a monotonic share of '+
+                  str(round(share*100,1))+' percent')
+    if largest_ties>1:
+        verdict+=(', earliest step shown where '+
+                  str(largest_ties)+' sampled steps tie for '
+                  'largest')
+    return {'azimuth_continuity_sample_count':len(parsed),
+            'azimuth_continuity_step_count':len(steps),
+            'azimuth_continuity_signed_travel_deg':round(signed,1),
+            'azimuth_continuity_absolute_travel_deg':round(
+                abs(signed),1),
+            'azimuth_continuity_gross_travel_deg':round(gross,1),
+            'azimuth_continuity_direction':direction,
+            'azimuth_continuity_unwrapped_start_deg':round(
+                parsed[0][2],1),
+            'azimuth_continuity_unwrapped_end_deg':round(
+                parsed[0][2]+signed,1),
+            'azimuth_continuity_wrap_crossing_count':wrap_crossings,
+            'azimuth_continuity_reversal_count':reversals,
+            'azimuth_continuity_reversal_deadband_deg':deadband,
+            'azimuth_continuity_retained_step_count':len(retained),
+            'azimuth_continuity_ignored_step_count':(
+                len(steps)-len(retained)),
+            'azimuth_continuity_largest_step_deg':round(
+                largest_size,1),
+            'azimuth_continuity_largest_step_signed_deg':round(
+                largest[4],1),
+            'azimuth_continuity_largest_step_start':
+                largest[0].isoformat(),
+            'azimuth_continuity_largest_step_end':
+                largest[1].isoformat(),
+            'azimuth_continuity_largest_step_start_azimuth_deg':
+                round(largest[2],1),
+            'azimuth_continuity_largest_step_end_azimuth_deg':
+                round(largest[3],1),
+            'azimuth_continuity_largest_step_tie_count':
+                largest_ties,
+            'azimuth_continuity_mean_abs_rate_deg_per_min':round(
+                gross/duration,2),
+            'azimuth_continuity_duration_minutes':round(
+                duration,2),
+            'azimuth_continuity_monotonic_agreeing_step_count':
+                agreeing,
+            'azimuth_continuity_monotonic_share':(
+                None if share is None else round(share,3)),
+            'azimuth_continuity_monotonic_share_pct':(
+                None if share is None else round(share*100,1)),
+            'azimuth_continuity_available':True,
+            'azimuth_continuity_verdict':verdict,
+            'azimuth_continuity_note':note}
+
 def pass_angular_speed(samples,complete=True):
     """Apparent angular speed across the sky for one pass.
 
@@ -3221,6 +3497,14 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
         azimuth_sweep=pass_azimuth_sweep(
             p.get('azimuth_samples'),
             complete=(p['pre_sample'] is not None and end_is_crossing))
+        # Continuity audit of the same azimuth series: wrap
+        # crossings, reversals outside a stated deadband,
+        # largest step and monotonic share. Truncated at either
+        # window edge means an unobserved part could add a
+        # crossing or reversal, so it reports unavailable there.
+        azimuth_continuity=pass_azimuth_continuity_audit(
+            p.get('azimuth_samples'),
+            complete=(p['pre_sample'] is not None and end_is_crossing))
         # Apparent angular speed across the sky from the same
         # elevation and azimuth samples. Truncated at either
         # window edge means an unobserved part could add path,
@@ -3247,7 +3531,8 @@ def track(name,obs_lat,obs_lon,downlink_mhz=DEFAULT_DOWNLINK_MHZ):
         end_dir=direction(end_pos,obs_lat,obs_lon)
         return {'start':p['start'].isoformat(),'end':end_dt.isoformat(),
                 **timing,**durations,**closest,**mean_elevation,
-                **elevation_rates,**azimuth_sweep,**angular_speed,
+                **elevation_rates,**azimuth_sweep,**azimuth_continuity,
+                **angular_speed,
                 **symmetry,**range_rate_profile,
                 'max_elevation_deg':round(p['max_el'],1),'peak':p['max_time'].isoformat(),
                 'peak_slant_range_km':slant_range_km(p['max_pos'],obs_lat,obs_lon),
@@ -3340,7 +3625,7 @@ function draw(){const c=document.getElementById('map'),x=c.getContext('2d');x.fi
 function render(){const c=data.current;document.getElementById('stats').innerHTML=[
  ['Latitude',c.lat+'°'],['Longitude',c.lon+'°'],['Altitude',c.alt_km+' km'],['Speed',c.speed_kmh.toLocaleString()+' km/h'],['Elevation from you',c.elevation_deg+'°'],['Direction from you',c.compass+' ('+c.azimuth_deg+'°)'],['Distance from you',c.slant_range_km.toLocaleString()+' km'],['Signal light time',c.signal_one_way_ms+' ms one way, '+c.signal_round_trip_ms+' ms round trip, '+c.signal_delay_verdict],['Doppler at '+c.downlink_mhz+' MHz',(c.doppler_shift_khz>0?'+':'')+c.doppler_shift_khz+' kHz, '+c.doppler_direction],['Horizon footprint radius',c.horizon_footprint_radius_km.toLocaleString()+' km'],['Earth surface in view',c.visible_earth_fraction_pct+'% (spherical Earth)'],['Sunlight',c.eclipse_verdict],['Your sky',c.sky_darkness+', Sun '+c.observer_sun_elevation_deg+'° (negative is below your horizon)'],['Visibility estimate',c.visibility_verdict+' (geometry only, clouds and haze still decide)'],['Orbital period estimate',c.orbital_period_min+' min per orbit, '+c.orbits_per_day+' orbits per day (circular orbit estimate from altitude)'],['Ground track shift',c.ground_track_shift_deg_per_orbit+'° west each orbit as Earth rotates under it'],['Ground track longitude shift per orbit (TLE estimate)',c.total_ground_track_shift_deg_per_orbit===null?c.ground_track_shift_verdict:c.total_ground_track_shift_deg_per_orbit+'° per orbit (Earth rotation '+c.earth_rotation_shift_deg_per_orbit+'°, nodal regression '+c.nodal_shift_deg_per_orbit+'°, period '+c.tle_orbital_period_min+' min from TLE mean motion '+c.mean_motion_rev_per_day+' rev per day), after one day '+c.ground_track_shift_deg_per_day_wrapped+'° with integer rotations removed ('+c.ground_track_shift_deg_per_day_unwrapped+'° unwrapped), '+c.ground_track_shift_verdict+' (ascending node ground track estimate, not a pass prediction for a specific observer)'],['Sun synchronous inclination check (J2 estimate)',c.actual_inclination_deg===null?c.sun_sync_verdict:'actual inclination '+c.actual_inclination_deg+'°, '+(c.required_sun_sync_inclination_deg===null?'no inclination at this altitude and eccentricity can be sun synchronous':'required sun synchronous inclination '+c.required_sun_sync_inclination_deg+'°, difference '+c.sun_sync_inclination_difference_deg+'°')+', nodal rate '+c.sun_sync_actual_nodal_rate_deg_per_day+'° per day against required +'+c.sun_sync_required_nodal_rate_deg_per_day+'° per day, '+c.sun_sync_verdict+' (two body plus first order J2 secular estimate from TLE mean elements, higher order gravity and drag ignored, required inclination shifts as the orbit decays, not a precision mission design tool)'],['Repeat ground track resonance estimate',c.repeat_orbits===null?c.repeat_ground_track_verdict:c.repeat_orbits+' orbits in '+c.repeat_cycle_days+' Earth rotations relative to the ascending node (about '+c.repeat_cycle_solar_days+' solar days), best ratio '+c.repeat_ratio_orbits_per_day+' orbits per nodal day against an effective '+c.repeat_effective_orbits_per_day+' (TLE mean motion '+c.repeat_orbits_per_day+' rev per solar day adjusted for nodal regression '+c.repeat_nodal_regression_deg_per_day+'° per day), residual longitude shift '+c.repeat_residual_longitude_shift_deg_per_cycle+'° per cycle, '+c.repeat_ground_track_verdict+' (search 1 to '+c.repeat_search_max_cycle_days+' nodal days, near repeat tolerance '+c.repeat_tolerance_deg+'° per cycle, mean elements, two body period plus first order J2 nodal regression only, drag and maneuvers break the repeat, ascending node pattern estimate, not a pass prediction)'],['Circular orbit speed at this altitude',c.orbital_velocity_km_s+' km/s ('+c.orbital_velocity_kmh.toLocaleString()+' km/h, circular orbit estimate from altitude, compare the SGP4 speed above)'],['Specific orbital energy',c.specific_orbital_energy_mj_per_kg+' MJ per kg total (kinetic '+c.kinetic_energy_mj_per_kg+', potential '+c.potential_energy_mj_per_kg+'), negative because the orbit is bound, '+c.orbital_energy_verdict+' (circular orbit estimate)'],['Eclipse per orbit estimate',c.eclipse_minutes_per_orbit+' min in Earth shadow each orbit ('+c.eclipse_fraction_pct+'% of the orbit'+(c.orbit_beta_angle_deg===null?', maximum for this altitude':', beta angle '+c.orbit_beta_angle_deg+'°')+'), '+c.eclipse_season_verdict+' (circular orbit, cylindrical shadow estimate)'],['Orbit plane precession (J2 nodal regression estimate)',c.nodal_regression_deg_per_day===null?c.nodal_regression_verdict:c.nodal_regression_deg_per_day+'° per day '+c.orbit_plane_direction+(c.orbit_plane_rotation_days===null?'':', full plane rotation in about '+c.orbit_plane_rotation_days+' days')+', '+c.nodal_regression_verdict+' (sun synchronous target is +'+c.sun_sync_target_deg_per_day+'° per day eastward, first order J2 estimate from the TLE)'],['Apogee and perigee estimate',c.apogee_altitude_km===null?c.orbit_shape_verdict:'apogee '+c.apogee_altitude_km.toLocaleString()+' km, perigee '+c.perigee_altitude_km.toLocaleString()+' km, altitude swing '+c.altitude_swing_km.toLocaleString()+' km, eccentricity '+c.eccentricity+', '+c.orbit_shape_verdict+' (from TLE mean elements, estimate)'],['Orbit phase estimate',c.mean_anomaly_deg===null?c.orbit_phase_verdict:'mean anomaly '+c.mean_anomaly_deg+'°, true anomaly '+c.true_anomaly_deg+'° from perigee, '+c.minutes_since_perigee+' min since perigee, next apogee in '+c.minutes_to_next_apogee+' min, next perigee in '+c.minutes_to_next_perigee+' min, '+c.orbit_phase_verdict+' (mean anomaly propagated from a TLE '+c.tle_age_days+' days old, estimate)'],['Perigee drift (J2 apsidal precession estimate)',c.apsidal_precession_deg_per_day===null?c.apsidal_precession_verdict:c.apsidal_precession_deg_per_day+'° per day, perigee '+c.perigee_drift_direction+(c.perigee_full_rotation_days===null?'':', full rotation inside the orbit plane in about '+c.perigee_full_rotation_days+' days')+', '+c.apsidal_precession_verdict+' (critical inclination is '+c.critical_inclination_deg+'°, first order J2 estimate from the TLE)'],['Drag decay estimate',c.altitude_loss_m_per_day===null?c.drag_decay_verdict:'losing about '+c.altitude_loss_m_per_day+' m of altitude per day ('+c.altitude_loss_km_per_month+' km per month), period shortening by '+c.period_shortening_s_per_day+' s per day, rough lifetime about '+c.rough_lifetime_years+' years without reboost, '+c.drag_decay_verdict+' (order of magnitude only from the TLE mean motion derivative, assuming a '+c.assumed_scale_height_km+' km density scale height, solar activity and reboosts can change it a lot)'],['Perigee and apogee speed (vis viva estimate)',c.perigee_speed_km_s===null?c.vis_viva_speed_verdict:'fastest '+c.perigee_speed_km_s+' km/s at perigee, slowest '+c.apogee_speed_km_s+' km/s at apogee, swing '+c.speed_swing_m_per_s+' m/s, ratio '+c.perigee_to_apogee_speed_ratio+', '+c.vis_viva_speed_verdict+' (two body estimate from TLE mean elements)'],['Specific angular momentum and areal velocity (Kepler second law estimate)',c.specific_angular_momentum_km2_s===null?c.angular_momentum_verdict:'h '+c.specific_angular_momentum_km2_s.toLocaleString()+' km²/s per kg, areal velocity '+c.areal_velocity_km2_s.toLocaleString()+' km²/s swept by the Earth to satellite line, semi latus rectum '+c.semi_latus_rectum_km.toLocaleString()+' km, ellipse area '+c.orbit_ellipse_area_million_km2.toLocaleString()+' million km², '+c.angular_momentum_verdict+' (two body estimate from TLE mean elements)'],['TLE epoch age and freshness',c.tle_age_hours===null?c.tle_freshness_verdict+' ('+c.tle_freshness_note+')':'epoch '+c.tle_epoch_utc+', age '+c.tle_age_hours+' hours ('+c.tle_freshness_age_days+' days), '+c.tle_freshness_band+', '+c.tle_freshness_verdict+' ('+c.tle_freshness_note+', bands are a rule of thumb: fresh under 24 hours, aging 24 to 72 hours, stale over 72 hours, future dated flagged)'],['TLE integrity check',c.tle_integrity_valid?'passed, both lines 69 characters, catalog '+c.tle_catalog_number_line1+' on both lines, checksums '+c.tle_line1_checksum_actual+' and '+c.tle_line2_checksum_actual+' agree with the line contents':'FAILED: '+c.tle_integrity_problems.join('; ')+' ('+c.tle_integrity_note+')'],['Point on Earth below it',c.subpoint_formatted],['Ground distance to that point',c.ground_distance_to_subpoint_km.toLocaleString()+' km'+(c.nearly_overhead?', nearly overhead':'')]]
  .map(([k,v])=>`<div class="card"><div class="stat">${v}</div>${k}</div>`).join('');
- document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Culmination symmetry: ${p.symmetry_verdict} (${p.symmetry_note}). Range rate profile: ${p.range_rate_verdict} (${p.range_rate_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
+ document.getElementById('passes').innerHTML=data.passes.length?data.passes.map(p=>`<p><b>${new Date(p.start).toLocaleString()}</b> to ${new Date(p.end).toLocaleTimeString()}, peak ${p.max_elevation_deg}° at ${new Date(p.peak).toLocaleTimeString()}, distance at peak elevation sample ${p.peak_slant_range_km.toLocaleString()} km (signal delay there ${p.peak_signal.signal_round_trip_ms} ms round trip), over ${p.peak_subpoint.subpoint_formatted} at peak, ${p.peak_subpoint.ground_distance_to_subpoint_km.toLocaleString()} km away on the ground. Closest approach: ${p.closest_approach_verdict} (${p.closest_approach_note}). Elevation time: ${p.elevation_duration_verdict} (${p.elevation_duration_note}). Mean elevation: ${p.mean_elevation_verdict} (${p.mean_elevation_note}). Elevation rate: ${p.elevation_rate_verdict} (${p.elevation_rate_note}). Azimuth sweep: ${p.azimuth_sweep_verdict} (${p.azimuth_sweep_note}). Azimuth continuity audit: ${p.azimuth_continuity_verdict} (${p.azimuth_continuity_note}). Angular speed across the sky: ${p.angular_speed_verdict} (${p.angular_speed_note}). Culmination symmetry: ${p.symmetry_verdict} (${p.symmetry_note}). Range rate profile: ${p.range_rate_verdict} (${p.range_rate_note}). Direction summary: ${p.direction_summary.pass_direction_verdict} (${p.direction_summary.pass_direction_note}). Doppler at ${p.doppler_start.downlink_mhz} MHz swings ${p.doppler_start.doppler_shift_khz} kHz at rise to ${p.doppler_end.doppler_shift_khz} kHz at set. At peak it is ${p.peak_eclipse.eclipse_status}, your sky is ${p.peak_visibility.sky_darkness} with the Sun at ${p.peak_visibility.observer_sun_elevation_deg}°, so the visibility estimate is: ${p.peak_visibility.visibility_verdict}. ${p.refined_start&&p.refined_peak&&p.refined_end?'Refined timing estimate: rises '+new Date(p.refined_start).toLocaleTimeString()+', peaks '+new Date(p.refined_peak).toLocaleTimeString()+' at '+p.refined_max_elevation_deg+'°, sets '+new Date(p.refined_end).toLocaleTimeString()+', above 10 degrees for '+p.refined_duration_minutes+' minutes ('+p.pass_timing_note+').':p.pass_timing_note}</p>`).join(''):'No pass above 10 degrees in the next 24 hours.';
  document.getElementById('source').textContent=data.source+'. TLE epoch field: '+data.tle_epoch;}
 load();setInterval(load,60000);
 </script>'''

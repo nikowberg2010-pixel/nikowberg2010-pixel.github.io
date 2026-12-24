@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 46
+VERSION = 47
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -5309,6 +5309,390 @@ def frame_sampling_audit(frames, long_gap_multiple=2.0,
     }
 
 
+def detection_count_stability_audit(frames,
+                                    low_count_fraction=0.5,
+                                    high_count_multiple=1.5):
+    """Audit how stable the detected player count is (v47).
+
+    Every team shape, spacing, and occupancy number is
+    built from however many players were stored in each
+    sampled frame, and the player track audit (v45)
+    reports only the average and median visible tracks
+    per frame. Nothing reported whether the count itself
+    holds steady, collapses for a run of frames, or
+    jumps between neighbouring frames, which is the
+    first thing to check before trusting a shape stat
+    from a clip where detection kept dropping players.
+    A usable frame is a dict whose players value is a
+    list or tuple, the stored frame schema in this app.
+    A frame that is not a dict, or whose players value
+    is missing or not a list or tuple, is excluded and
+    counted, never read as zero players. The count for
+    a usable frame is the number of distinct usable
+    track ids in it: an entry counts when it is a dict
+    with a usable track id (an integer that is not a
+    bool, or a non empty string) and a usable position
+    (at least two finite numbers), the same entry rule
+    as the player track audit. Entries failing that
+    rule are excluded and counted by cause, a duplicate
+    id in one frame adds an entry but not to the count,
+    and an entry with an unknown team label still
+    counts, because a detected player does not need a
+    team to be present. A usable timestamp is not
+    required for a frame to count, so frames with a
+    missing or unusable timestamp still contribute
+    their count and are reported separately; only the
+    longest low run span in seconds needs timestamps.
+
+    Over usable frame counts in stored order it reports
+    the median, mean, minimum, maximum, and 10th and
+    90th percentiles by nearest rank, the share of
+    frames exactly at the median count, and the shares
+    strictly below and strictly above the median, which
+    with the at median share add to 100 percent apart
+    from rounding. A low count frame is at most half
+    the median count, boundary included, so exactly
+    half the median is low. A high count frame is at
+    least one and a half times the median count,
+    boundary included. When the median count is zero
+    the high threshold would be zero and every frame
+    would read as high, so the high threshold, count,
+    and share are unavailable, not zero. Zero detection
+    frames are reported on their own. The longest run
+    of consecutive low count frames is reported in
+    frames and, when the first and last timestamps of
+    that run are usable and run forward, as the span
+    from the first to the last timestamp of the run,
+    which excludes the sampling interval after the last
+    low frame. Ties for the longest run go to the run
+    with the longest usable span, then the earliest.
+    Count changes are taken only between frames that
+    are neighbours in the stored sequence and both
+    usable, so an excluded frame breaks a step and a
+    low run instead of being silently spanned. It
+    reports the mean and median absolute change, the
+    largest absolute jump, and the shares of steps
+    unchanged, increasing, and decreasing.
+
+    Limits, stated plainly. A stable count does not
+    prove the identities, positions, or calibration
+    are right: the same count can hide one player
+    swapped for another, a shadow counted while a real
+    player is missed, or every position shifted by a
+    bad homography. An unstable count does not prove
+    detection failed either. Occlusion, players moving
+    out of frame, substitutions, a sending off, and a
+    camera pan or zoom that changes how much of the
+    pitch is visible all legitimately change the
+    visible count, and a low count can be correct at
+    the edges of a clip, during a close up, or in a
+    passage where play is crowded into one corner of
+    the frame. The median is the median of this clip,
+    not a target of 22: a tight crop can hold a stable
+    count of 12 all clip and still be missing half the
+    match, so stability is about change inside the
+    clip, not completeness against a full team. Stored
+    frames are after stitching, merging, cleaning, and
+    smoothing, and short raw fragments are removed
+    upstream, so this audits the counts the stats used,
+    not raw detections, and a count held steady by
+    coasting a track through a miss will look stable
+    here. The audit deletes and repairs nothing: every
+    other stat still uses the stored frames exactly as
+    stored, so low count runs and large jumps mean
+    shape and spacing numbers around them deserve a
+    look, not automatic distrust of the whole clip.
+    With no usable frame the count stats and shares are
+    unavailable, not zero, and with no neighbouring
+    usable pair the change stats are unavailable.
+    Fewer than 30 usable frames is flagged small
+    sample, and consecutive frames are not independent
+    observations. Bad input never raises: anything that
+    is not a list or tuple of frames is treated as no
+    frames, and an unusable threshold falls back to
+    its default. Synthetic tests only so far; no real
+    footage result is claimed for v47.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(low_count_fraction)
+            and 0 < low_count_fraction <= 1):
+        low_count_fraction = 0.5
+    if not (usable_number(high_count_multiple)
+            and high_count_multiple > 1):
+        high_count_multiple = 1.5
+    low_count_fraction = float(low_count_fraction)
+    high_count_multiple = float(high_count_multiple)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    counts = []
+    times = []
+    adjacent = []
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_with_usable_timestamp = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    previous_usable = False
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            previous_usable = False
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            previous_usable = False
+            continue
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            if entry.get("team") not in (0, 1):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+        adjacent.append(previous_usable)
+        previous_usable = True
+        counts.append(len(seen_in_frame))
+        if usable_number(frame.get("t")):
+            frames_with_usable_timestamp += 1
+            times.append(float(frame["t"]))
+        else:
+            times.append(None)
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def percentile(values, pct):
+        if not values:
+            return None
+        ordered = sorted(values)
+        rank = max(1, math.ceil(pct / 100 * len(ordered)))
+        return ordered[rank - 1]
+
+    def rounded(value, places=1):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    usable_frames = len(counts)
+    median_count = median(counts)
+    low_threshold = (low_count_fraction * median_count
+                     if median_count is not None else None)
+    high_threshold = (high_count_multiple * median_count
+                      if median_count else None)
+    # Counts are whole numbers and the median is whole or
+    # a half, so threshold boundaries are exact; the tiny
+    # epsilon only guards a custom threshold fraction.
+    eps = 1e-9
+
+    def is_low(count):
+        return (low_threshold is not None
+                and count <= low_threshold + eps)
+
+    at_median = sum(1 for count in counts
+                    if count == median_count)
+    below_median = sum(1 for count in counts
+                       if median_count is not None
+                       and count < median_count)
+    above_median = sum(1 for count in counts
+                       if median_count is not None
+                       and count > median_count)
+    low_frames = sum(1 for count in counts if is_low(count))
+    high_frames = (sum(1 for count in counts
+                       if count >= high_threshold - eps)
+                   if high_threshold is not None else None)
+    zero_frames = sum(1 for count in counts if count == 0)
+
+    low_runs = 0
+    longest_low_run_frames = 0
+    longest_low_run_s = None
+    run_start = None
+    for index in range(usable_frames + 1):
+        in_run = (index < usable_frames
+                  and is_low(counts[index])
+                  and (run_start is None
+                       or adjacent[index]))
+        if in_run and run_start is None:
+            run_start = index
+            low_runs += 1
+        elif not in_run and run_start is not None:
+            run_frames = index - run_start
+            first_t = times[run_start]
+            last_t = times[index - 1]
+            run_span = (last_t - first_t
+                        if first_t is not None
+                        and last_t is not None
+                        and last_t >= first_t else None)
+            if (run_frames > longest_low_run_frames
+                    or (run_frames == longest_low_run_frames
+                        and run_span is not None
+                        and (longest_low_run_s is None
+                             or run_span
+                             > longest_low_run_s))):
+                longest_low_run_frames = run_frames
+                longest_low_run_s = run_span
+            run_start = (index if index < usable_frames
+                         and is_low(counts[index]) else None)
+            if run_start is not None:
+                low_runs += 1
+
+    changes = [counts[index] - counts[index - 1]
+               for index in range(1, usable_frames)
+               if adjacent[index]]
+    abs_changes = [abs(change) for change in changes]
+    unchanged_steps = sum(1 for change in changes
+                          if change == 0)
+    increase_steps = sum(1 for change in changes
+                         if change > 0)
+    decrease_steps = sum(1 for change in changes
+                         if change < 0)
+
+    def share_pct(count):
+        if not usable_frames or count is None:
+            return None
+        return rounded(100 * count / usable_frames)
+
+    def step_share_pct(count):
+        if not changes:
+            return None
+        return rounded(100 * count / len(changes))
+
+    return {
+        "low_count_fraction": low_count_fraction,
+        "high_count_multiple": high_count_multiple,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded": unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_with_usable_timestamp":
+            frames_with_usable_timestamp,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries": invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "detected_player_frames": sum(counts),
+        "median_count": rounded(median_count),
+        "mean_count": (
+            rounded(sum(counts) / usable_frames, 2)
+            if usable_frames else None),
+        "min_count": min(counts) if counts else None,
+        "max_count": max(counts) if counts else None,
+        "p10_count": percentile(counts, 10),
+        "p90_count": percentile(counts, 90),
+        "frames_at_median_count": at_median,
+        "frames_at_median_share_pct": share_pct(at_median),
+        "frames_below_median": below_median,
+        "frames_below_median_share_pct":
+            share_pct(below_median),
+        "frames_above_median": above_median,
+        "frames_above_median_share_pct":
+            share_pct(above_median),
+        "low_count_threshold": rounded(low_threshold, 2),
+        "frames_low_count": low_frames,
+        "frames_low_count_share_pct": share_pct(low_frames),
+        "high_count_threshold": rounded(high_threshold, 2),
+        "frames_high_count": high_frames,
+        "frames_high_count_share_pct": share_pct(high_frames),
+        "frames_zero_detections": zero_frames,
+        "frames_zero_detections_share_pct":
+            share_pct(zero_frames),
+        "low_runs": low_runs,
+        "longest_low_run_frames": longest_low_run_frames,
+        "longest_low_run_s": rounded(longest_low_run_s, 3),
+        "steps_total": len(changes),
+        "unchanged_steps": unchanged_steps,
+        "unchanged_share_pct": step_share_pct(unchanged_steps),
+        "increase_steps": increase_steps,
+        "increase_share_pct": step_share_pct(increase_steps),
+        "decrease_steps": decrease_steps,
+        "decrease_share_pct": step_share_pct(decrease_steps),
+        "mean_abs_change": (
+            rounded(sum(abs_changes) / len(abs_changes), 2)
+            if abs_changes else None),
+        "median_abs_change": rounded(median(abs_changes)),
+        "max_abs_change": (
+            max(abs_changes) if abs_changes else None),
+        "small_sample": usable_frames < 30,
+        "note": ("Detection count stability audit over "
+                 "usable stored frames in stored order: "
+                 "distinct usable track ids per frame, "
+                 "median, mean, extremes, and 10th and "
+                 "90th percentile counts, share of frames "
+                 "at, below, and above the median count, "
+                 "low count frames at most half the "
+                 "median, boundary included, high count "
+                 "frames at least one and a half times "
+                 "the median, zero detection frames, "
+                 "longest consecutive low count run in "
+                 "frames and in first to last timestamp "
+                 "span, and count changes between "
+                 "neighbouring usable frames. A stable "
+                 "count does not prove identities, "
+                 "positions, or calibration are right, "
+                 "and the median is this clip median, "
+                 "not a full team target. Occlusion, "
+                 "players out of frame, substitutions, "
+                 "a sending off, and camera pan or zoom "
+                 "legitimately change the visible count, "
+                 "and a low count can be correct at clip "
+                 "edges or in a close up. Stored frames "
+                 "are after stitching, cleaning, and "
+                 "smoothing, so this audits the counts "
+                 "the stats used, not raw detections. "
+                 "The audit deletes and repairs nothing: "
+                 "other stats still use stored frames as "
+                 "stored. Under 30 usable frames is "
+                 "flagged small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -6283,7 +6667,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "player_track_audit":
                 player_track_audit(frames_out),
             "frame_sampling_audit":
-                frame_sampling_audit(frames_out)}
+                frame_sampling_audit(frames_out),
+            "detection_count_stability_audit":
+                detection_count_stability_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -7200,6 +7586,58 @@ def export():
                          sampling_audit.get("long_gap_multiple", ""),
                          sampling_audit.get("jitter_tolerance_pct", ""),
                          sampling_audit.get("small_sample", "")])
+    count_audit = result.get("detection_count_stability_audit") or {}
+    if count_audit:
+        writer.writerow([]); writer.writerow(["detection_count_stability_audit", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_with_usable_timestamp", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "detected_player_frames", "median_count", "mean_count", "min_count", "max_count", "p10_count", "p90_count", "frames_at_median_count", "frames_at_median_share_pct", "frames_below_median", "frames_below_median_share_pct", "frames_above_median", "frames_above_median_share_pct", "low_count_threshold", "frames_low_count", "frames_low_count_share_pct", "high_count_threshold", "frames_high_count", "frames_high_count_share_pct", "frames_zero_detections", "frames_zero_detections_share_pct", "low_runs", "longest_low_run_frames", "longest_low_run_s", "steps_total", "unchanged_steps", "unchanged_share_pct", "increase_steps", "increase_share_pct", "decrease_steps", "decrease_share_pct", "mean_abs_change", "median_abs_change", "max_abs_change", "low_count_fraction", "high_count_multiple", "small_sample"])
+        writer.writerow(["detection_count_stability_audit",
+                         count_audit.get("frames_total", ""),
+                         count_audit.get("usable_frames", ""),
+                         count_audit.get("unusable_frames_excluded", ""),
+                         count_audit.get("frames_bad_players", ""),
+                         count_audit.get("frames_with_usable_timestamp", ""),
+                         count_audit.get("player_entries", ""),
+                         count_audit.get("invalid_track_entries", ""),
+                         count_audit.get("invalid_position_entries", ""),
+                         count_audit.get("unknown_team_entries", ""),
+                         count_audit.get("duplicate_track_entries", ""),
+                         count_audit.get("frames_with_duplicate_track", ""),
+                         count_audit.get("detected_player_frames", ""),
+                         count_audit.get("median_count", ""),
+                         count_audit.get("mean_count", ""),
+                         count_audit.get("min_count", ""),
+                         count_audit.get("max_count", ""),
+                         count_audit.get("p10_count", ""),
+                         count_audit.get("p90_count", ""),
+                         count_audit.get("frames_at_median_count", ""),
+                         count_audit.get("frames_at_median_share_pct", ""),
+                         count_audit.get("frames_below_median", ""),
+                         count_audit.get("frames_below_median_share_pct", ""),
+                         count_audit.get("frames_above_median", ""),
+                         count_audit.get("frames_above_median_share_pct", ""),
+                         count_audit.get("low_count_threshold", ""),
+                         count_audit.get("frames_low_count", ""),
+                         count_audit.get("frames_low_count_share_pct", ""),
+                         count_audit.get("high_count_threshold", ""),
+                         count_audit.get("frames_high_count", ""),
+                         count_audit.get("frames_high_count_share_pct", ""),
+                         count_audit.get("frames_zero_detections", ""),
+                         count_audit.get("frames_zero_detections_share_pct", ""),
+                         count_audit.get("low_runs", ""),
+                         count_audit.get("longest_low_run_frames", ""),
+                         count_audit.get("longest_low_run_s", ""),
+                         count_audit.get("steps_total", ""),
+                         count_audit.get("unchanged_steps", ""),
+                         count_audit.get("unchanged_share_pct", ""),
+                         count_audit.get("increase_steps", ""),
+                         count_audit.get("increase_share_pct", ""),
+                         count_audit.get("decrease_steps", ""),
+                         count_audit.get("decrease_share_pct", ""),
+                         count_audit.get("mean_abs_change", ""),
+                         count_audit.get("median_abs_change", ""),
+                         count_audit.get("max_abs_change", ""),
+                         count_audit.get("low_count_fraction", ""),
+                         count_audit.get("high_count_multiple", ""),
+                         count_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
@@ -7620,7 +8058,7 @@ function renderDiagnostics(){const d=result.diagnostics;
  <p>Average ${d.average_players_per_frame} players per sampled frame. Players found in ${d.frames_with_players_pct??'-'}% of frames. Camera tracking covered ${d.camera_tracked_pct??'-'}% of frames. ${d.calibration_points} landmarks used. Track fragmentation ${d.track_fragmentation??'-'} tracks per visible player. 2D dot jump max ${d.max_jump_m??'-'} m, mean ${d.mean_jump_m??'-'} m per frame. Player count is detections kept per sampled frame after duplicate suppression, capped at 23.</p>
  <ul>${(d.suggestions||[]).map(x=>`<li>${x}</li>`).join('')}</ul>`;}
 function renderTeams(){$('teamCards').innerHTML=result.teams.map(t=>`<div class="card"><h3>${t.name}</h3>
- <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}</p></div>`).join('');}
+ <div class="stat">${t.space_control_pct}%</div><div>space control</div><p>Possession est. ${t.possession_est_pct}%<br>Width ${t.width_m} m<br>Length ${t.length_m} m<br>Line height ${t.line_height_m} m<br>Average position ${t.avg_pos.join(', ')}${tempoLine(t.team)}${boxLine(t.team)}${lengthLine(t.team)}${directionLine(t.team)}${thirdLine(t.team)}${channelLine(t.team)}${phaseLine(t.team)}${streakLine(t.team)}${speedLine(t.team)}${compactnessLine(t.team)}${stretchLine(t.team)}${centroidLine(t.team)}${pressureLine(t.team)}${supportLine(t.team)}${occupancyLine(t.team)}${pitchThirdLine(t.team)}${lineGapLine(t.team)}${centroidSeparationLine(t.team)}${hullAreaLine(t.team)}${coreSpreadLine(t.team)}${pairwiseSpacingLine(t.team)}${ballProximityLine(t.team)}${ballAuditLine(t.team)}${playerAuditLine(t.team)}${samplingAuditLine(t.team)}${detectionCountLine(t.team)}</p></div>`).join('');}
 function boxLine(team){const q=result.penalty_box_entries&&result.penalty_box_entries.teams?result.penalty_box_entries.teams[team]:null;if(!q||!q.completed)return '';return '<br>Penalty box entries by pass: '+q.entries+' of '+q.completed+' completed passes ('+q.entry_share_pct+'%, low x box '+q.low_x_entries+', high x box '+q.high_x_entries+')';}
 function lengthLine(team){const q=result.pass_completion_by_length&&result.pass_completion_by_length.teams?result.pass_completion_by_length.teams[team]:null;if(!q||!q.attempted||q.short_completion_pct===null||q.long_plus_completion_pct===null)return '';return '<br>Completion by length: short '+q.short_completion_pct+'% ('+q.short_attempted+' tried), long 20 m plus '+q.long_plus_completion_pct+'% ('+q.long_plus_attempted+' tried), drop off '+q.drop_off_pct_points+' points';}
 function directionLine(team){const q=result.pass_completion_by_direction&&result.pass_completion_by_direction.teams?result.pass_completion_by_direction.teams[team]:null;if(!q||!q.attempted)return '';const part=(label,att,pct)=>att===null||att===undefined||pct===null?'':label+' '+pct+'% ('+att+' tried)';const bits=[part('toward high x',q.toward_high_x_attempted,q.toward_high_x_completion_pct),part('lateral',q.lateral_attempted,q.lateral_completion_pct),part('toward low x',q.toward_low_x_attempted,q.toward_low_x_completion_pct)].filter(Boolean);return bits.length?'<br>Completion by direction: '+bits.join(', '):'';}
@@ -7645,6 +8083,7 @@ function ballProximityLine(team){const q=result.visible_ball_proximity&&result.v
 function ballAuditLine(team){if(team!==0)return '';const q=result.ball_track_audit;if(!q||!q.timed_frames||q.ball_coverage_pct===null)return '';const speed=q.speed_pairs?(', median implied ball speed '+q.median_implied_speed_mps+' m/s, max '+q.max_implied_speed_mps+' m/s, '+q.flagged_jump_pairs+' of '+q.speed_pairs+' sample pairs flagged above 40 m/s'):(', no sample pairs close enough in time for an implied speed');const gap=q.max_gap_s===null?'':', longest gap between ball samples '+q.max_gap_s+' s';return '<br>Ball track audit (both teams): usable stored ball position in '+q.ball_coverage_pct+'% of '+q.timed_frames+' timed frames'+gap+speed+' (coverage counts stored positions, which can include smoothed or briefly coasted positions, a flag above 40 m/s is a prompt to check the replay not proof of a wrong detection, and other ball stats still include flagged positions)';}
 function playerAuditLine(team){if(team!==0)return '';const q=result.player_track_audit;if(!q||!q.timed_frames||!q.distinct_tracks||q.within_span_coverage_pct===null)return '';const gap=q.max_return_gap_s===null?'':', longest return gap '+q.max_return_gap_s+' s';return '<br>Player track audit (both teams): '+q.distinct_tracks+' stored tracks in '+q.total_segments+' segments, '+q.multi_segment_tracks+' tracks broken into more than one segment, within span coverage '+q.within_span_coverage_pct+'% ('+q.missing_frames_in_span+' missing frames inside track spans)'+gap+', '+q.short_tracks+' short tracks under 5 appearances, '+q.duplicate_track_entries+' duplicate id entries (absence can mean off screen, substituted, occluded, or camera crop, distinct tracks are not distinct people and an id can swap player while staying present, stored frames are after stitching and cleaning so this audits the tracks the stats used not raw detections, and other stats still include fragmented and short tracks)';}
 function samplingAuditLine(team){if(team!==0)return '';const q=result.frame_sampling_audit;if(!q||q.median_interval_s===null||q.median_interval_s===undefined)return '';const gap=q.long_gap_steps?(', '+q.long_gap_steps+' long gaps over twice the median, longest '+q.longest_long_gap_s+' s, about '+q.estimated_missing_sampled_frames+' missing sampled frames estimated if the median cadence was meant to run through them'):(', no long gaps over twice the median');return '<br>Frame sampling audit (both teams): '+q.timed_frames+' timed frames over a stored span of '+q.stored_span_s+' s, median interval '+q.median_interval_s+' s (about '+q.typical_sampled_fps_est+' sampled fps), '+q.intervals_within_tolerance_share_pct+'% of intervals within 10% of the median, '+q.duplicate_steps+' duplicate and '+q.backwards_steps+' backwards steps'+gap+' (stored frames are sampled frames, so this cannot see dropped source frames between samples and sampled fps is not the source video frame rate, regular timestamps do not prove positions or tracking are right, small jitter can come from timestamps rounded to hundredths, and other stats still use stored timestamps as stored)';}
+function detectionCountLine(team){if(team!==0)return '';const q=result.detection_count_stability_audit;if(!q||!q.usable_frames||q.median_count===null||q.median_count===undefined)return '';const run=q.longest_low_run_frames?(', longest low count run '+q.longest_low_run_frames+' frames'+(q.longest_low_run_s===null?'':' spanning '+q.longest_low_run_s+' s from first to last low frame')):(', no low count run');const change=q.steps_total?(', count unchanged in '+q.unchanged_share_pct+'% of neighbouring steps, mean absolute change '+q.mean_abs_change+' players, largest jump '+q.max_abs_change):(', no neighbouring usable frame pair for a count change');const high=q.frames_high_count===null?'':', '+q.frames_high_count+' high count frames at least one and a half times the median';return '<br>Detection count stability audit (both teams): median '+q.median_count+' detected players per usable frame (mean '+q.mean_count+', range '+q.min_count+' to '+q.max_count+') over '+q.usable_frames+' usable frames, '+q.frames_at_median_share_pct+'% of frames exactly at the median count, '+q.frames_low_count+' low count frames at most half the median including '+q.frames_zero_detections+' with zero detections'+high+run+change+' (a stable count does not prove identities, positions, or calibration are right and the median is this clip median, not a full team target, occlusion, players out of frame, substitutions, a sending off, and camera pan or zoom legitimately change the visible count, a low count can be correct at clip edges or in a close up, stored frames are after stitching and cleaning so this audits the counts the stats used not raw detections, and other stats still use stored frames as stored)';}
 function tempoLine(team){const q=result.pass_tempo&&result.pass_tempo.teams?result.pass_tempo.teams[team]:null;if(!q||q.median_gap_s===null)return '';return '<br>Pass tempo: median '+q.median_gap_s+' s between completed passes ('+q.median_tempo_passes_per_min+' per min at that spacing, '+q.completed_timed+' timed passes)';}
 function renderPlayers(){if(!result.players.length){$('players').innerHTML='<tr><td colspan="9">No tracks passed detection. The 2D pitch and team cards still show, but player stats need visible players and a good calibration.</td></tr>';return;}
  $('players').innerHTML=result.players.map((p,i)=>`<tr>

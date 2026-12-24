@@ -2857,3 +2857,182 @@ def test_track_passes_carry_range_rate_profile(monkeypatch):
     assert p['range_rate_available'] is False
     assert p['range_rate_min_km_s'] is None
     assert 'truncated' in p['range_rate_verdict']
+
+def test_pass_azimuth_continuity_audit_wrap_hand_checked():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    # Hand checked wrap case. Azimuths 350, 355, 10, 30, 50
+    # degrees at 2 minute steps unwrap to 350, 355, 370, 390,
+    # 410: steps plus 5, plus 15 across north, plus 20, plus
+    # 20. Signed and gross travel are both plus 60 degrees,
+    # absolute travel 60, one wrap crossing on the 355 to 10
+    # step where raw subtraction jumps minus 345, no reversals,
+    # largest step 20 degrees tied on the 4 to 6 and 6 to 8
+    # minute steps with the earliest shown, mean absolute rate
+    # 60 gross degrees over 8 actual minutes = 7.5 degrees per
+    # minute, and all 4 retained steps agree with the overall
+    # clockwise direction, a monotonic share of 1.0.
+    r=app.pass_azimuth_continuity_audit(
+        [at(0,16,350),at(2,40,355),at(4,50,10),at(6,44,30),
+         at(8,16,50)])
+    assert r['azimuth_continuity_available'] is True
+    assert r['azimuth_continuity_sample_count']==5
+    assert r['azimuth_continuity_step_count']==4
+    assert r['azimuth_continuity_signed_travel_deg']==60.0
+    assert r['azimuth_continuity_absolute_travel_deg']==60.0
+    assert r['azimuth_continuity_gross_travel_deg']==60.0
+    assert r['azimuth_continuity_direction']=='clockwise'
+    assert r['azimuth_continuity_unwrapped_start_deg']==350.0
+    assert r['azimuth_continuity_unwrapped_end_deg']==410.0
+    assert r['azimuth_continuity_wrap_crossing_count']==1
+    assert r['azimuth_continuity_reversal_count']==0
+    assert r['azimuth_continuity_reversal_deadband_deg']==0.1
+    assert r['azimuth_continuity_retained_step_count']==4
+    assert r['azimuth_continuity_ignored_step_count']==0
+    assert r['azimuth_continuity_largest_step_deg']==20.0
+    assert r['azimuth_continuity_largest_step_signed_deg']==20.0
+    assert r['azimuth_continuity_largest_step_start']==at(4,0,0)[0].isoformat()
+    assert r['azimuth_continuity_largest_step_end']==at(6,0,0)[0].isoformat()
+    assert r['azimuth_continuity_largest_step_start_azimuth_deg']==10.0
+    assert r['azimuth_continuity_largest_step_end_azimuth_deg']==30.0
+    assert r['azimuth_continuity_largest_step_tie_count']==2
+    assert r['azimuth_continuity_mean_abs_rate_deg_per_min']==7.5
+    assert r['azimuth_continuity_duration_minutes']==8.0
+    assert r['azimuth_continuity_monotonic_agreeing_step_count']==4
+    assert r['azimuth_continuity_monotonic_share']==1.0
+    assert r['azimuth_continuity_monotonic_share_pct']==100.0
+    assert '1 wrap crossing across north' in r['azimuth_continuity_verdict']
+    assert 'normal geometry, not an error' in r['azimuth_continuity_note']
+    assert 'ill defined near the zenith' in r['azimuth_continuity_note']
+    assert 'smooths the true rate' in r['azimuth_continuity_note']
+
+def test_pass_azimuth_continuity_audit_reversals_and_deadband():
+    import app
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    # Hand checked reversal and deadband case at irregular
+    # times 0, 2, 4, 5, 7, 8 minutes. Azimuths 100, 110,
+    # 110.1, 105, 105.08, 115 give steps plus 10, plus 0.1,
+    # minus 5.1, plus 0.08, plus 9.92. Steps at or below the
+    # 0.1 degree deadband are ignored, so the retained steps
+    # are plus 10, minus 5.1 and plus 9.92: two reversals,
+    # and the ignored steps neither count nor reset the
+    # direction. Signed travel 115 minus 100 = plus 15, gross
+    # 10 + 0.1 + 5.1 + 0.08 + 9.92 = 25.2 degrees, no wrap
+    # crossings, largest step 10 degrees on the first step,
+    # mean absolute rate 25.2 over the actual 8 minutes =
+    # 3.15 degrees per minute, and 2 of 3 retained steps agree
+    # with the overall clockwise direction, share 0.667.
+    r=app.pass_azimuth_continuity_audit(
+        [at(0,20,100),at(2,40,110),at(4,50,110.1),at(5,44,105),
+         at(7,30,105.08),at(8,16,115)])
+    assert r['azimuth_continuity_available'] is True
+    assert r['azimuth_continuity_sample_count']==6
+    assert r['azimuth_continuity_signed_travel_deg']==15.0
+    assert r['azimuth_continuity_absolute_travel_deg']==15.0
+    assert r['azimuth_continuity_gross_travel_deg']==25.2
+    assert r['azimuth_continuity_wrap_crossing_count']==0
+    assert r['azimuth_continuity_reversal_count']==2
+    assert r['azimuth_continuity_retained_step_count']==3
+    assert r['azimuth_continuity_ignored_step_count']==2
+    assert r['azimuth_continuity_largest_step_deg']==10.0
+    assert r['azimuth_continuity_largest_step_start']==at(0,0,0)[0].isoformat()
+    assert r['azimuth_continuity_largest_step_end']==at(2,0,0)[0].isoformat()
+    assert r['azimuth_continuity_largest_step_tie_count']==1
+    assert r['azimuth_continuity_mean_abs_rate_deg_per_min']==3.15
+    assert r['azimuth_continuity_duration_minutes']==8.0
+    assert r['azimuth_continuity_monotonic_agreeing_step_count']==2
+    assert r['azimuth_continuity_monotonic_share']==0.667
+    assert r['azimuth_continuity_monotonic_share_pct']==66.7
+    assert '2 direction reversals' in r['azimuth_continuity_verdict']
+    assert 'artifacts near culmination' in r['azimuth_continuity_note']
+    # Turns that cancel across north: 350 to 10 to 350 is
+    # plus 20 then minus 20, signed travel zero but gross 40,
+    # two wrap crossings, one reversal, mean absolute rate
+    # 40 over 4 minutes = 10.0, and no monotonic share is
+    # claimed because there is no overall direction.
+    r=app.pass_azimuth_continuity_audit(
+        [at(0,20,350),at(2,40,10),at(4,20,350)])
+    assert r['azimuth_continuity_signed_travel_deg']==0.0
+    assert r['azimuth_continuity_absolute_travel_deg']==0.0
+    assert r['azimuth_continuity_gross_travel_deg']==40.0
+    assert r['azimuth_continuity_direction']=='net zero'
+    assert r['azimuth_continuity_wrap_crossing_count']==2
+    assert r['azimuth_continuity_reversal_count']==1
+    assert r['azimuth_continuity_mean_abs_rate_deg_per_min']==10.0
+    assert r['azimuth_continuity_monotonic_share'] is None
+    assert r['azimuth_continuity_monotonic_agreeing_step_count'] is None
+    assert 'monotonic share not claimed' in r['azimuth_continuity_verdict']
+
+def test_pass_azimuth_continuity_audit_truncated_and_bad_input():
+    import app, math
+    from datetime import timedelta
+    t0=datetime(2026,1,1,tzinfo=timezone.utc)
+    def at(minutes,el,az): return (t0+timedelta(minutes=minutes),el,az)
+    samples=[at(0,20,80),at(2,40,60),at(4,20,45)]
+    # Truncated at a window edge: the unobserved part could
+    # add travel, a wrap crossing or a reversal, so the
+    # observed part is not audited as the whole pass.
+    r=app.pass_azimuth_continuity_audit(samples,complete=False)
+    assert r['azimuth_continuity_available'] is False
+    assert r['azimuth_continuity_signed_travel_deg'] is None
+    assert r['azimuth_continuity_wrap_crossing_count'] is None
+    assert 'truncated' in r['azimuth_continuity_verdict']
+    # Missing, single sample, unreadable, out of pass, zenith,
+    # gapped, out of order, exactly 180 degree step and mixed
+    # timezone input all return unavailable, never raise.
+    naive=(datetime(2026,1,1,0,2),40,60)
+    for bad in ([],
+                None,
+                'nope',
+                [at(0,20,80)],
+                [at(0,20,math.nan),at(2,40,60)],
+                [at(0,math.inf,80),at(2,40,60)],
+                [at(0,20,True),at(2,40,60)],
+                [at(0,10,80),at(2,40,60)],
+                [at(0,95,80),at(2,40,60)],
+                [at(0,90,80),at(2,40,60)],
+                [at(0,20,80),at(6,40,60)],
+                [at(2,40,60),at(0,20,80)],
+                [at(0,20,0),at(2,40,180)],
+                [(t0,20),at(2,40,60)],
+                [('nope',20,80),at(2,40,60)],
+                [at(0,20,80),naive,at(4,20,45)]):
+        r=app.pass_azimuth_continuity_audit(bad)
+        assert r['azimuth_continuity_available'] is False
+        assert r['azimuth_continuity_signed_travel_deg'] is None
+        assert r['azimuth_continuity_largest_step_deg'] is None
+        assert r['azimuth_continuity_monotonic_share'] is None
+        assert r['azimuth_continuity_verdict'].startswith('unavailable, ')
+        assert 'normal geometry, not an error' in r['azimuth_continuity_note']
+
+def test_track_passes_carry_azimuth_continuity_audit(monkeypatch):
+    import app
+    monkeypatch.setattr(app,'fetch_tle',lambda norad:(*app.SAMPLE_TLE,'test source'))
+    calls={'n':0}
+    def fake_position(sat,dt):
+        calls['n']+=1
+        return {'lat':38.8943,'lon':-110+calls['n']*0.4,'alt_km':420,'speed_kmh':27600}
+    monkeypatch.setattr(app,'position',fake_position)
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['azimuth_continuity_available'] is True
+    # The audit reads the same samples as the azimuth sweep,
+    # so the counts agree and gross travel covers the signed
+    # travel magnitude.
+    assert p['azimuth_continuity_sample_count']==p['azimuth_sweep_sample_count']
+    assert p['azimuth_continuity_step_count']==p['azimuth_continuity_sample_count']-1
+    assert p['azimuth_continuity_gross_travel_deg']>=p['azimuth_continuity_absolute_travel_deg']-0.1
+    assert p['azimuth_continuity_mean_abs_rate_deg_per_min']>=0
+    assert 'azimuth continuity audit' in p['azimuth_continuity_verdict']
+    assert 'normal geometry, not an error' in p['azimuth_continuity_note']
+    # Overhead for the whole synthetic window: truncated at
+    # both edges, so the audit stays unavailable in the pass
+    # dict instead of auditing only the observed part.
+    monkeypatch.setattr(app,'position',lambda sat,dt:{'lat':38.8943,'lon':-77.4311,'alt_km':420,'speed_kmh':27600})
+    p=app.track('ISS (ZARYA)',38.8943,-77.4311)['passes'][0]
+    assert p['azimuth_continuity_available'] is False
+    assert p['azimuth_continuity_signed_travel_deg'] is None
+    assert 'truncated' in p['azimuth_continuity_verdict']
